@@ -18,6 +18,7 @@ import (
 	"github.com/mostlygeek/llama-swap/internal/config"
 	"github.com/mostlygeek/llama-swap/internal/event"
 	"github.com/mostlygeek/llama-swap/internal/logmon"
+	"github.com/mostlygeek/llama-swap/internal/placement"
 	"github.com/mostlygeek/llama-swap/internal/swaputil"
 )
 
@@ -131,6 +132,9 @@ type ProcessCommand struct {
 	// Written only by run(); read by ServeHTTP via atomic load.
 	handler atomic.Pointer[http.HandlerFunc]
 
+	launch     atomic.Pointer[placement.Launch]
+	routerTTL  atomic.Int64
+	waitReason atomic.Pointer[string]
 	// lastUse is the unix-nano timestamp of the most recent activity baseline.
 	// It is initialized when the process becomes Ready and updated after ServeHTTP completes.
 	lastUse  atomic.Int64
@@ -169,6 +173,20 @@ func New(
 	return p, nil
 }
 
+func (p *ProcessCommand) SetLaunch(l *placement.Launch) { p.launch.Store(l) }
+func (p *ProcessCommand) Launch() *placement.Launch     { return p.launch.Load() }
+func (p *ProcessCommand) SetIdleTimeout(seconds int)    { p.routerTTL.Store(int64(seconds)) }
+func (p *ProcessCommand) Idle() (int, time.Time, int64) {
+	return int(p.routerTTL.Load()), time.Unix(0, p.lastUse.Load()), p.inflight.Load()
+}
+func (p *ProcessCommand) SetWaitReason(s string) { p.waitReason.Store(&s) }
+func (p *ProcessCommand) WaitReason() string {
+	if s := p.waitReason.Load(); s != nil {
+		return *s
+	}
+	return ""
+}
+
 func (p *ProcessCommand) Logger() *logmon.Monitor { return p.processLogger }
 
 // run is the single-writer goroutine that owns all mutable lifecycle state
@@ -197,6 +215,9 @@ func (p *ProcessCommand) run() {
 			} else {
 				next.ReadySince = time.Now()
 			}
+		}
+		if s == StateStopped || s == StateShutdown {
+			p.launch.Store(nil)
 		}
 		p.status.Store(next)
 		if old != s {
@@ -367,7 +388,7 @@ func (p *ProcessCommand) run() {
 
 					// Start TTL goroutine if configured — self-terminates
 					// when state leaves StateReady.
-					if p.config.UnloadAfter > 0 {
+					if p.routerTTL.Load() == 0 && p.config.UnloadAfter > 0 {
 						ttlDuration := time.Duration(p.config.UnloadAfter) * time.Second
 						go func() {
 							ticker := time.NewTicker(time.Second)
@@ -471,9 +492,23 @@ func (p *ProcessCommand) doStart(startCtx context.Context, healthCheckTimeout ti
 		return startResult{err: fmt.Errorf("upstream proxy missing")}
 	}
 
-	args, err := p.config.SanitizedCommand()
-	if err != nil {
-		return startResult{err: fmt.Errorf("unable to get sanitized command: %w", err)}
+	var args []string
+	var extraEnv []string
+	if p.config.Placement != nil {
+		launch := p.launch.Load()
+		if launch == nil {
+			return startResult{err: errors.New("managed worker requires a GPU reservation")}
+		}
+		args = launch.Argv
+		for k, v := range launch.Env {
+			extraEnv = append(extraEnv, k+"="+v)
+		}
+	} else {
+		var err error
+		args, err = p.config.SanitizedCommand()
+		if err != nil {
+			return startResult{err: fmt.Errorf("unable to get sanitized command: %w", err)}
+		}
 	}
 
 	proxyURL, err := url.Parse(p.config.Proxy)
@@ -536,7 +571,7 @@ func (p *ProcessCommand) doStart(startCtx context.Context, healthCheckTimeout ti
 	cmd := exec.CommandContext(cmdCtx, args[0], args[1:]...)
 	cmd.Stderr = p.processLogger
 	cmd.Stdout = p.processLogger
-	cmd.Env = append(cmd.Environ(), p.config.Env...)
+	cmd.Env = append(append(cmd.Environ(), p.config.Env...), extraEnv...)
 	cmd.Cancel = func() error { return p.sendStopSignal(cmd) }
 	cmd.WaitDelay = p.waitDelay
 	setProcAttributes(cmd)

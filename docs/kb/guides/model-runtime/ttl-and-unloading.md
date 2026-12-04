@@ -18,8 +18,8 @@ unload stops the container, not only the local `docker run` client process.
 ## The two settings
 
 ```yaml
-# global default, in seconds. 0 = never unload automatically
-globalTTL: 0
+# default idle period in seconds
+globalTTL: 300
 
 models:
   qwen-coder:
@@ -32,16 +32,18 @@ models:
 | value | behaviour |
 | --- | --- |
 | `-1` (default) | inherit `globalTTL` |
-| `0` | never unload automatically |
+| `0` | inherit the finite default (legacy configurations) |
 | `> 0` | unload after this many seconds of inactivity |
 
 So `globalTTL: 600` with no per-model `ttl` unloads every model after 10
-minutes idle. A model that should stay resident sets `ttl: 0` to opt out.
+minutes idle. A legacy global value of zero uses 300 seconds.
+
+Open Models → Local and click a model's idle timeout. Enter a positive number of seconds to apply it immediately, including to an already idle worker. Choose **Use config** to remove the override. The service saves overrides by local model ID in SQLite. With in-memory activity logging, it keeps a separate settings database in the user's FancyLM config directory.
 
 The timer measures **inactivity**, not lifetime — it resets on every request.
 Websocket traffic is not a request here when `compat.ignoreWebsockets` is on,
 which it always is for ComfyUI, so a long render you watch over its websocket
-counts as idle and can be unloaded. Use a longer `ttl`, or `ttl: 0`; see
+counts as idle and can be unloaded. Use a longer `ttl`; see
 `guides/upstreams/comfyui`.
 
 ## `unloadTimeout` is a different thing
@@ -109,14 +111,12 @@ affected. A config reload keeps the pause; restarting llama-swap clears it.
 ## Picking a value
 
 - **Single GPU, one model at a time.** TTL buys you little — swapping already
-  evicts the old model. `globalTTL: 0` is fine.
+  evicts the old model. The default timeout also reclaims the last resident.
 - **Several models resident together** (see `guides/routing/groups-and-matrix`). TTL is how
   you reclaim VRAM from the ones that have gone quiet. Something in the 300–900
   second range is a reasonable start.
 - **Slow-loading models** (large weights, vLLM). A short TTL is expensive — you
-  pay a long cold start on the next request. Give them a long TTL or `ttl: 0`
-  and let the router evict them only when it must.
-- **Keeping a small model always warm.** `ttl: 0` plus a `persistent` group.
+  pay a long cold start on the next request. Choose a longer idle timeout to reduce cold starts.
 
 ## Related
 

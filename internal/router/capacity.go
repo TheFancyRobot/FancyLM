@@ -17,8 +17,12 @@ type Capacity struct{ *baseRouter }
 // process lifecycle and scheduler with capacity-based eviction planning.
 func NewCapacity(conf config.Config, logs *logmon.Group) (*Capacity, error) {
 	capacity := conf.Routing.Router.Settings.Capacity
-	if err := config.ValidateCapacity(capacity, conf.Models); err != nil {
-		return nil, err
+	if conf.Routing.Router.Use == "gpu" {
+		capacity = nil
+	} else {
+		if err := config.ValidateCapacity(capacity, conf.Models); err != nil {
+			return nil, err
+		}
 	}
 	planner := &capacitySwapper{capacity: capacity, models: conf.Models, logger: logs.ProxyLogs}
 	processes := make(map[string]process.Process, len(conf.Models))
@@ -59,6 +63,9 @@ type capacitySwapper struct {
 // EvictionFor plans evictions for a resident snapshot, caching the decision for
 // the scheduler's subsequent OnSwapStart call on the same event-loop goroutine.
 func (s *capacitySwapper) EvictionFor(target string, running []string) []string {
+	if s.capacity == nil {
+		return nil
+	}
 	if s.lastValid && s.lastTarget == target && slices.Equal(s.lastRunning, running) {
 		return s.lastEvict
 	}
@@ -238,6 +245,9 @@ func (s *capacitySwapper) evictionFor(target string, running []string) []string 
 
 // OnSwapStart logs the cached eviction plan when the scheduler begins a swap.
 func (s *capacitySwapper) OnSwapStart(target string, running []string) {
+	if s.capacity == nil {
+		return
+	}
 	evict := s.EvictionFor(target, running)
 	if len(evict) > 0 {
 		s.logger.Infof("capacity: model=%s evict=%v pools=%v search_nodes=%d search_limited=%t", target, evict, s.capacity.Pools, s.searchNodes, s.searchLimited)

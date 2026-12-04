@@ -528,7 +528,7 @@
       {:else if messages.length === 0}
         <EmptyState full>
           <div class="w-full max-w-xl px-4 text-center">
-            <p class="text-foreground text-sm font-medium">Ask llama-swap about llama-swap</p>
+            <p class="text-foreground text-sm font-medium">Ask about FancyLM</p>
             <p class="mt-1 text-sm">
               Choose a topic below or ask a question to get started.
             </p>
@@ -624,7 +624,7 @@
       <ChatComposer
         bind:ref={inputRef}
         bind:value={userInput}
-        placeholder="Ask about llama-swap..."
+        placeholder="Ask about FancyLM..."
         onkeydown={handleKeyDown}
         disabled={isStreaming || conversation.loading || !$selectedModelStore}
         streaming={isStreaming}

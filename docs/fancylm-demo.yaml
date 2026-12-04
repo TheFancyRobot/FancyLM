@@ -1,0 +1,17 @@
+# Run from the repository root with make demo.
+startPort: 18100
+globalTTL: 60
+store:
+  path: .dev/fancylm/activity.sqlite
+gpuPlacement:
+  simulatedGPUs: [8192, 8192]
+  reserveMiB: 512
+  waitSeconds: 20
+models:
+  small-chat:
+    placement: {engine: simulated, simulatedMiB: 4096}
+  small-code:
+    placement: {engine: simulated, simulatedMiB: 4096}
+  large-chat:
+    ttl: 30
+    placement: {engine: simulated, simulatedMiB: 12288}

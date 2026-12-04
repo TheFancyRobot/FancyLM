@@ -1,0 +1,159 @@
+"""CPU-only lifecycle test. Run after make demo-build, from any directory."""
+from concurrent.futures import ThreadPoolExecutor
+import http.client
+import json
+from pathlib import Path
+import shlex
+import socket
+import subprocess
+import tempfile
+import time
+from urllib.error import HTTPError, URLError
+from urllib.request import Request, urlopen
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def ports(count):
+    # Verify the entire worker range is available before launching the fork.
+    while True:
+        sockets = []
+        try:
+            for i in range(count):
+                sock = socket.socket()
+                sockets.append(sock)
+                sock.bind(("127.0.0.1", start + i if i else 0))
+                if i == 0:
+                    start = sock.getsockname()[1]
+                    if start + count > 65535:
+                        break
+            else:
+                return start
+        except OSError:
+            pass
+        finally:
+            for sock in sockets:
+                sock.close()
+
+
+def wait_for(check, timeout=12):
+    until = time.monotonic() + timeout
+    while time.monotonic() < until:
+        try:
+            result = check()
+            if result:
+                return result
+        except (OSError, URLError):
+            pass
+        time.sleep(0.07)
+    raise AssertionError(f"timed out waiting for {check}")
+
+
+def exercise(directory):
+    port = ports(7)
+    base = f"http://127.0.0.1:{port}"
+    config = directory / "config.yaml"
+    worker = directory / "worker"
+    worker.write_text("#!/bin/sh\nexec " + shlex.quote(str(ROOT / "build/fake-model")) + ' -tokens 24 -tps 6 "$@"\n')
+    worker.chmod(0o700)
+    models = {"a": 5000, "b": 5000, "wide": 13000, "huge": 18000}
+    settings = {
+        "startPort": port + 1,
+        "globalTTL": 25,
+        "store": {"path": str(directory / "demo.sqlite")},
+        "gpuPlacement": {"simulatedGPUs": [8192, 8192], "reserveMiB": 512, "waitSeconds": 7},
+        "models": {name: {"placement": {"engine": "simulated", "simulatedMiB": size, "executable": str(worker)}} for name, size in models.items()},
+    }
+    settings["models"]["broken"] = {"placement": {"engine": "simulated", "simulatedMiB": 500, "executable": str(directory / "missing-worker")}}
+    config.write_text(json.dumps(settings))
+
+    def request(path, data=None, method=None):
+        body = None if data is None else json.dumps(data).encode()
+        with urlopen(Request(base + path, data=body, method=method, headers={"Content-Type": "application/json"}), timeout=20) as r:
+            return r.read()
+
+    def status():
+        return json.loads(request("/api/placement"))
+
+    def load(model):
+        return request("/upstream/" + model + "/health")
+
+    def ttl(model, seconds):
+        return request("/api/models/idle-timeout/" + model, {"seconds": seconds}, "PUT")
+
+    def run():
+        return subprocess.Popen([str(ROOT / "build/fancylm"), "-config", str(config), "-listen", f"127.0.0.1:{port}"],
+                                cwd=ROOT, stdout=log, stderr=subprocess.STDOUT)
+
+    def stop(proc):
+        proc.terminate()
+        proc.wait(12)
+
+    with (directory / "router.log").open("w+") as log:
+        proc = run()
+        try:
+            assert wait_for(status)["simulated"]
+            with ThreadPoolExecutor(3) as pool:
+                list(pool.map(load, ["a", "b"]))
+                snap = status()
+                assert sorted(c["freeMiB"] for c in snap["cards"]) == [3192, 3192], snap
+                assert snap["models"]["a"]["cards"].keys() != snap["models"]["b"]["cards"].keys()
+                stream = pool.submit(request, "/v1/chat/completions", {
+                    "model": "a", "stream": True, "messages": [{"role": "user", "content": "hello"}]})
+                wait_for(lambda: status()["models"]["a"]["active"] == 1)
+                ttl("a", 1)
+                wide = pool.submit(load, "wide")
+                time.sleep(2)
+                snap = status()
+                assert snap["models"]["a"]["active"] == 1 and snap["models"]["wide"]["waiting"], snap
+                assert b"[DONE]" in stream.result()
+                wide.result()
+            snap = status()
+            assert len(snap["models"]["wide"]["cards"]) == 2 and snap["models"]["a"]["state"] == "stopped", snap
+            ttl("wide", 1)
+            wait_for(lambda: status()["models"]["wide"]["state"] == "stopped")
+            assert all(c["freeMiB"] == 8192 for c in status()["cards"])
+            try:
+                load("broken")
+                raise AssertionError("missing executable started")
+            except HTTPError as exc:
+                assert exc.code >= 500
+            snap = status()
+            assert not snap["models"]["broken"].get("cards")
+            assert all(c["freeMiB"] == 8192 for c in snap["cards"])
+            for value in (0, -1, 1.2):
+                try:
+                    ttl("a", value)
+                    raise AssertionError(f"accepted invalid timeout {value}")
+                except HTTPError as exc:
+                    assert exc.code == 400
+            # Abandon an unplaceable cold start and watch its reservation disappear.
+            conn = http.client.HTTPConnection("127.0.0.1", port)
+            conn.request("GET", "/upstream/huge/health")
+            wait_for(lambda: status()["models"]["huge"]["waiting"])
+            conn.close()
+            wait_for(lambda: not status()["models"]["huge"].get("waiting"), 4)
+            try:
+                load("huge")
+                raise AssertionError("oversized model loaded")
+            except HTTPError as exc:
+                assert exc.code == 503, (exc.code, exc.read())
+            stop(proc)
+            proc = run()
+            snap = wait_for(status)
+            assert snap["models"]["a"]["seconds"] == 1 and snap["models"]["a"]["source"] == "override", snap
+            ttl("a", None)
+            assert status()["models"]["a"]["seconds"] == 25
+            print("PASS: concurrent admission, multi-GPU placement, active-stream protection, pressure eviction, idle unload, startup rollback, cancellation, 503, durable timeout and reset")
+        except BaseException:
+            log.flush()
+            print((directory / "router.log").read_text()[-10000:])
+            raise
+        finally:
+            if proc.poll() is None:
+                stop(proc)
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory(prefix="fancylm-test-") as tmp:
+        exercise(Path(tmp))

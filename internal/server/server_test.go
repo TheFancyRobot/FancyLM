@@ -19,6 +19,8 @@ import (
 	"github.com/mostlygeek/llama-swap/internal/hint"
 	"github.com/mostlygeek/llama-swap/internal/logmon"
 	"github.com/mostlygeek/llama-swap/internal/mcptools"
+	"github.com/mostlygeek/llama-swap/internal/perf"
+	"github.com/mostlygeek/llama-swap/internal/placement"
 	"github.com/mostlygeek/llama-swap/internal/process"
 	"github.com/mostlygeek/llama-swap/internal/router"
 	"github.com/mostlygeek/llama-swap/internal/store"
@@ -96,7 +98,11 @@ func (s *stubRouter) Unload(timeout time.Duration, models ...string) {
 		s.onUnload()
 	}
 }
-func (s *stubRouter) SetStartGate(func() error) {}
+func (*stubRouter) SetPerformance(*perf.Controller)           {}
+func (*stubRouter) SetIdleTimeout(string, int)                {}
+func (*stubRouter) GPUCards(context.Context) []placement.Card { return nil }
+func (*stubRouter) ModelRuntime(string) router.ModelRuntime   { return router.ModelRuntime{} }
+func (s *stubRouter) SetStartGate(func() error)               {}
 func (s *stubRouter) ProcessLogger(modelID string) (*logmon.Monitor, bool) {
 	if s.loggers != nil {
 		if lg, ok := s.loggers[modelID]; ok {

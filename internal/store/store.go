@@ -4,12 +4,21 @@
 // interfaces here so a backend can be swapped or faked without touching them.
 package store
 
-import "context"
+import (
+	"context"
+	"github.com/mostlygeek/llama-swap/internal/modellibrary"
+)
 
 // Store is the root of data access. It groups one repository per kind of
 // persisted data and owns the lifecycle of the databases behind them.
 // Captures live in their own database, separate from activity and cache.
 type Store interface {
+	ModelLabels(context.Context) (map[string]string, error)
+	SaveModelSettings(context.Context, string, string, *int) error
+	ModelLibrary(context.Context) (modellibrary.Library, error)
+	SaveModelLibrary(context.Context, modellibrary.Library) error
+	IdleTimeouts(context.Context) (map[string]int, error)
+	SaveIdleTimeout(context.Context, string, *int) error
 	// Activity returns the repository for request activity log rows.
 	Activity() ActivityRepository
 

@@ -12,6 +12,7 @@ import (
 	"github.com/mostlygeek/llama-swap/internal/config"
 	"github.com/mostlygeek/llama-swap/internal/hint"
 	"github.com/mostlygeek/llama-swap/internal/logmon"
+	"github.com/mostlygeek/llama-swap/internal/perf"
 	"github.com/mostlygeek/llama-swap/internal/process"
 	"github.com/mostlygeek/llama-swap/internal/router/scheduler"
 	"github.com/mostlygeek/llama-swap/internal/swaputil"
@@ -33,6 +34,11 @@ type unloadReq struct {
 // scheduler.Swapper describing how eviction sets are decided. baseRouter
 // implements scheduler.Effects so the scheduler can call back for side-effects.
 type baseRouter struct {
+	performance   atomic.Pointer[perf.Controller]
+	startGPU      chan struct{}
+	idleCh        chan idleEviction
+	gpuFreshAfter time.Time // accessed only while holding startGPU
+
 	name      string
 	config    config.Config
 	processes map[string]process.Process
@@ -87,6 +93,7 @@ func newBaseRouter(
 	shutdownCtx, shutdownFn := context.WithCancel(context.Background())
 	procCtx, procCancel := context.WithCancel(context.Background())
 	b := &baseRouter{
+		startGPU: make(chan struct{}, 1), idleCh: make(chan idleEviction),
 		name:        name,
 		config:      conf,
 		processes:   processes,
@@ -120,9 +127,15 @@ func (b *baseRouter) notifyProcessed() {
 
 func (b *baseRouter) run() {
 	defer close(b.runDone)
+	tick := time.NewTicker(time.Second)
+	defer tick.Stop()
 
 	for {
 		select {
+		case <-tick.C:
+			b.unloadExpired()
+		case check := <-b.idleCh:
+			check.done <- b.tryEvict(check.id, false)
 		case req := <-b.shutdownCh:
 			b.handleShutdown(req)
 			return
@@ -315,7 +328,12 @@ func (b *baseRouter) doSwap(ctx context.Context, modelID string, generation uint
 	// process nobody was ever going to start (issue #946). EnsureReady makes
 	// the same decision inside the process, where the state is owned.
 	target := b.processes[modelID]
-	err := target.EnsureReady(ctx, timeout)
+	var err error
+	if b.config.Models[modelID].Placement != nil {
+		err = b.startPlaced(ctx, modelID, timeout)
+	} else {
+		err = target.EnsureReady(ctx, timeout)
+	}
 	if err != nil && ctx.Err() == nil {
 		// Cancellation during unload or shutdown is expected.
 		b.logger.Warnf("%s: starting %s failed: %v", b.name, modelID, err)

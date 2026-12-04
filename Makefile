@@ -1,5 +1,5 @@
 # Define variables for the application
-APP_NAME = llama-swap
+APP_NAME = fancylm
 BUILD_DIR = build
 
 # Get closest tag or if that fails (no git repo or no tags) then devel
@@ -32,7 +32,7 @@ endif
 
 LDFLAGS = -X main.commit=${GIT_HASH} -X main.version=${GIT_VERSION} -X main.date=${BUILD_DATE}
 
-# Default target: build llama-swap for the platform running make
+# Default target: build FancyLM for the platform running make
 native: ui src
 	@echo "Building $(APP_NAME) for $(GOOS)-$(GOARCH)..."
 	GOOS=$(GOOS) GOARCH=$(GOARCH) go build -tags embed_ui,embed_src -ldflags="$(LDFLAGS)" -o $(BUILD_DIR)/$(APP_NAME)-$(GOOS)-$(GOARCH)$(EXE)
@@ -217,3 +217,17 @@ eval-docs-agent:
 .PHONY: all native clean ui src simple-responder simple-responder-windows test test-all test-chart test-cmd test-dev test-ui test-windows wol-proxy kubeswap eval-docs-agent release
 .PHONY: mac linux windows freebsd
 .PHONY: darwin-arm64 linux-arm64 linux-amd64 windows-amd64 freebsd-amd64
+
+# Run a second instance with synthetic cards and CPU workers.
+DEMO_LISTEN ?= $(or $(strip $(file <.dev/fancylm/listen)),127.0.0.1:8011)
+.PHONY: demo demo-build demo-state
+demo-build: ui src
+	go build -o build/fake-model ./cmd/fake-model
+	go build -tags embed_ui,embed_src -ldflags="$(LDFLAGS)" -o build/fancylm .
+
+demo-state:
+	@if [ -d .dev/fancyllm ] && [ ! -e .dev/fancylm ]; then ln -s fancyllm .dev/fancylm; fi
+	@mkdir -p .dev/fancylm
+
+demo: demo-build demo-state
+	./build/fancylm -config docs/fancylm-demo.yaml -listen "$(DEMO_LISTEN)"

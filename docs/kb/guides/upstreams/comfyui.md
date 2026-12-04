@@ -120,8 +120,7 @@ difference. `/wsapi` and `/api/jobs/12` are different paths and are not ignored.
   `/comfyui/` first.
 - **The model unloads while you are working.** Websocket traffic is ignored, so
   it does not reset the TTL timer. Watching a long render over the websocket
-  counts as idle. Use a longer `ttl`, or `ttl: 0` to disable automatic
-  unloading, and rely on a swap to free the VRAM.
+  counts as idle. Choose a `ttl` longer than the expected render.
 - **ComfyUI never becomes ready.** The default `checkEndpoint` is `/health`,
   which ComfyUI does not serve. Set `checkEndpoint: /`, or `none` to skip the
   check. See `guides/model-runtime/troubleshooting-model-wont-load`.

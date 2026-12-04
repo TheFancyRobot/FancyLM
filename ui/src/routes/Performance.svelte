@@ -344,7 +344,7 @@
       {#if gpuRows.length === 0}
         {#if !gpuOff}
           <Card.Root class="p-4 text-sm text-muted-foreground">
-            No GPU readings. Check the llama-swap logs for monitor errors.
+            No GPU readings. Check the FancyLM logs for monitor errors.
           </Card.Root>
         {/if}
       {:else}
@@ -535,7 +535,7 @@
               </span>
             </div>
             <div class="flex flex-wrap items-center gap-x-3 gap-y-1 tabular-nums">
-              <span class="legend" title="Memory programs are using, including llama-swap and the models it runs"
+              <span class="legend" title="Memory programs are using, including FancyLM and the models it runs"
                 ><i class="swatch" style:background={C1}></i>apps
                 <span class="text-foreground"
                   >{memBreakdown.used === undefined ? "–" : formatBytes(memBreakdown.used)}</span

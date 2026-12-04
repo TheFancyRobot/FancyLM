@@ -195,7 +195,8 @@ func (s *Server) handleListModels(w http.ResponseWriter, r *http.Request) {
 		if upstream != hint.Unknown {
 			internalMetadata["upstream"] = string(upstream)
 		}
-		data = append(data, newRecord(id, mc.Name, mc.Description, mc.Metadata, caps, status, internalMetadata))
+		name := s.modelName(id, mc.Name)
+		data = append(data, newRecord(id, name, mc.Description, mc.Metadata, caps, status, internalMetadata))
 
 		if s.cfg.IncludeAliasesInList {
 			for _, alias := range mc.Aliases {
@@ -206,7 +207,7 @@ func (s *Server) handleListModels(w http.ResponseWriter, r *http.Request) {
 					}
 					data = append(data, newRecord(
 						alias,
-						mc.Name,
+						name,
 						mc.Description,
 						mc.Metadata,
 						caps,
@@ -354,13 +355,17 @@ func (s *Server) handleRunning(w http.ResponseWriter, r *http.Request) {
 	list := make([]runningModel, 0, len(states))
 	for id, state := range states {
 		mc := s.cfg.Models[id]
+		ttl := s.local.ModelRuntime(id).Seconds
+		if ttl == 0 {
+			ttl = mc.UnloadAfter
+		}
 		list = append(list, runningModel{
 			Model:       id,
 			State:       string(state),
 			Cmd:         mc.Cmd,
 			Proxy:       mc.Proxy,
-			TTL:         mc.UnloadAfter,
-			Name:        mc.Name,
+			TTL:         ttl,
+			Name:        s.modelName(id, mc.Name),
 			Description: mc.Description,
 		})
 	}
@@ -425,7 +430,7 @@ func (s *Server) startPreload() {
 			req = req.WithContext(swaputil.SetContext(req.Context(), swaputil.ReqContextData{Model: modelID, ModelID: modelID, Metadata: make(map[string]string)}))
 
 			dw := &discardResponseWriter{status: http.StatusOK}
-			s.local.ServeHTTP(dw, req)
+			s.serveLocal(dw, req)
 
 			success := s.local.RunningModels()[modelID] == process.StateReady
 			if !success {

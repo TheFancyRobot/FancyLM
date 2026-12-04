@@ -1027,7 +1027,7 @@ models:
 		assert.Equal(t, 600, config.Models["model1"].UnloadAfter)
 	})
 
-	t.Run("globalTTL defaults to 0", func(t *testing.T) {
+	t.Run("globalTTL defaults to 300", func(t *testing.T) {
 		content := `
 models:
   model1:
@@ -1035,8 +1035,8 @@ models:
 `
 		config, err := LoadConfigFromReader(strings.NewReader(content))
 		assert.NoError(t, err)
-		assert.Equal(t, 0, config.GlobalTTL)
-		assert.Equal(t, 0, config.Models["model1"].UnloadAfter)
+		assert.Equal(t, 300, config.GlobalTTL)
+		assert.Equal(t, 300, config.Models["model1"].UnloadAfter)
 	})
 
 	t.Run("negative globalTTL rejected", func(t *testing.T) {

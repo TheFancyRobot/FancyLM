@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"flag"
 	"fmt"
@@ -12,6 +13,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -24,6 +26,7 @@ import (
 	"github.com/mostlygeek/llama-swap/internal/hw"
 	"github.com/mostlygeek/llama-swap/internal/logmon"
 	"github.com/mostlygeek/llama-swap/internal/mcptools/sourcecode"
+	"github.com/mostlygeek/llama-swap/internal/modellibrary"
 	"github.com/mostlygeek/llama-swap/internal/perf"
 	"github.com/mostlygeek/llama-swap/internal/perf/monitor"
 	"github.com/mostlygeek/llama-swap/internal/process"
@@ -79,8 +82,53 @@ func configStorePaths(cfg config.Config) storePaths {
 	}
 }
 
-func openStore(paths storePaths) (*sqlite.Store, error) {
-	return sqlite.New(paths.activity, paths.captures)
+func openStore(paths storePaths, configFile, configDir string) (*sqlite.Store, error) {
+	st, err := sqlite.New(paths.activity, paths.captures)
+	if err != nil || paths.activity != "" {
+		return st, err
+	}
+	// Keep request logs ephemeral when only UI settings need persistence.
+	path, err := modelSettingsPath(configFile, configDir)
+	if err == nil {
+		err = os.MkdirAll(filepath.Dir(path), 0700)
+	}
+	if err == nil {
+		err = st.UseIdleFile(path)
+	}
+	if err != nil {
+		st.Close()
+		return nil, fmt.Errorf("open idle settings: %w", err)
+	}
+	return st, nil
+}
+
+func modelSettingsPath(configFile, configDir string) (string, error) {
+	dir, err := os.UserConfigDir()
+	if err != nil {
+		return "", err
+	}
+	if configFile != "" {
+		configFile, err = filepath.Abs(configFile)
+		if err != nil {
+			return "", err
+		}
+	}
+	if configDir != "" {
+		configDir, err = filepath.Abs(configDir)
+		if err != nil {
+			return "", err
+		}
+	}
+	digest := sha256.Sum256([]byte(configFile + "\x00" + configDir))
+	name := fmt.Sprintf("idle-%x.sqlite", digest[:12])
+	// Reuse an existing database in place, including its SQLite sidecars.
+	legacy := filepath.Join(dir, "fancyllm", name)
+	if _, err := os.Stat(legacy); err == nil {
+		return legacy, nil
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return "", err
+	}
+	return filepath.Join(dir, "fancylm", name), nil
 }
 
 func configureTailcatListener(cfg *config.Config, keyPath string) error {
@@ -170,6 +218,21 @@ func main() {
 		slog.Error("failed to load config", "config", *flagConfig, "config-dir", *flagConfigDir, "error", err)
 		os.Exit(1)
 	}
+	initialStorePaths := configStorePaths(cfg)
+	initialStore, err := openStore(initialStorePaths, *flagConfig, *flagConfigDir)
+	if err != nil {
+		slog.Error("failed to create store", "error", err)
+		os.Exit(1)
+	}
+
+	initialLibrary, err := initialStore.ModelLibrary(context.Background())
+	if err == nil && len(initialLibrary.Models) != 0 {
+		cfg, err = config.LoadConfigSources(*flagConfig, *flagConfigDir, initialLibrary.Models...)
+	}
+	if err != nil {
+		slog.Error("failed to load model library", "error", err)
+		os.Exit(1)
+	}
 	if err := configureTailcatListener(&cfg, *flagListenTailcat); err != nil {
 		slog.Error("invalid Tailcat listener configuration", "error", err)
 		os.Exit(1)
@@ -213,13 +276,16 @@ func main() {
 	// this process, including config reloads. Detection is best effort so an
 	// unavailable platform probe never prevents llama-swap from starting.
 	var hardwareSnapshot *hw.HardwareSnapshot
-	detectCtx, detectCancel := context.WithTimeout(context.Background(), 10*time.Second)
-	detectedHardware, detectErr := hw.Detect(detectCtx, version)
-	detectCancel()
-	if detectErr != nil {
-		proxyLog.Warnf("hardware detection unavailable: %v", detectErr)
-	} else {
-		hardwareSnapshot = &detectedHardware
+	if len(cfg.GPUPlacement.SimulatedGPUs) == 0 {
+		detectCtx, detectCancel := context.WithTimeout(context.Background(), 10*time.Second)
+		detectedHardware, detectErr := hw.Detect(detectCtx, version)
+		detectCancel()
+		if detectErr != nil {
+			proxyLog.Warnf("hardware detection unavailable: %v", detectErr)
+		} else {
+			hardwareSnapshot = &detectedHardware
+		}
+
 	}
 
 	// On Windows, bind the process tree to a Job Object so every upstream
@@ -260,13 +326,6 @@ func main() {
 	// keeps it paused (issue #1268).
 	pauseState := server.NewPauseState()
 
-	initialStorePaths := configStorePaths(cfg)
-	initialStore, err := openStore(initialStorePaths)
-	if err != nil {
-		slog.Error("failed to create store", "error", err)
-		os.Exit(1)
-	}
-
 	initialSrv, err := server.New(cfg, logs, perfMon, initialStore, buildInfo, hardwareSnapshot, referenceDocs, sourceCode, pauseState)
 	if err != nil {
 		slog.Error("failed to create server", "error", err)
@@ -303,87 +362,84 @@ func main() {
 	}
 
 	var activeTailcat *tailcat.Server
-	if cfg.TailcatEnabled() {
-		activeTailcat, err = startTailcat(cfg)
-		if err != nil {
-			slog.Error("failed to start Tailcat server", "error", err)
-			initialSrv.Shutdown(shutdownTimeout)
-			initialStore.Close()
-			os.Exit(1)
-		}
-	}
-	if activeTailcat != nil {
-		initialSrv.SetTailcatAddress(activeTailcat.Address())
-		proxyLog.Infof("Tailcat listening on virtual TCP port 80: %s", activeTailcat.Address())
-	}
-
-	httpServer := &http.Server{
-		Addr: listenAddr,
-		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			activeMu.RLock()
-			srv := activeSrv
-			activeMu.RUnlock()
-			srv.ServeHTTP(w, r)
-		}),
-	}
-
-	// reload guards against overlapping reloads triggered by concurrent signals
-	// or file-watcher callbacks.
-	var reloading bool
 	var reloadMu sync.Mutex
-
-	reload := func() {
-		reloadMu.Lock()
-		if reloading {
-			reloadMu.Unlock()
-			return
+	var rebuild server.LibraryEditor
+	rebuild = func(ctx context.Context, origin *server.Server, candidate *modellibrary.Library) (rebuildErr error) {
+		if !reloadMu.TryLock() {
+			return server.ErrCatalogBusy
 		}
-		reloading = true
-		reloadMu.Unlock()
-		defer func() {
-			reloadMu.Lock()
-			reloading = false
-			reloadMu.Unlock()
-		}()
+		defer reloadMu.Unlock()
 
-		proxyLog.Info("reloading configuration")
-
-		newCfg, err := config.LoadConfigSources(*flagConfig, *flagConfigDir)
-		if err != nil {
-			proxyLog.Warnf("failed to reload config: %v", err)
-			return
-		}
-		if err := configureTailcatListener(&newCfg, *flagListenTailcat); err != nil {
-			proxyLog.Warnf("failed to reload config: %v", err)
-			return
-		}
-
-		newStorePaths := configStorePaths(newCfg)
 		activeMu.RLock()
+		current := activeSrv
 		currentStore := activeStore
 		currentStorePaths := activeStorePaths
 		currentTailcat := activeTailcat
 		activeMu.RUnlock()
 
+		if origin != nil && origin != current {
+			return server.ErrCatalogBusy
+		}
+		newCfg, err := config.LoadConfigSources(*flagConfig, *flagConfigDir)
+		if err != nil {
+			return err
+		}
+		newStorePaths := configStorePaths(newCfg)
 		newStore := currentStore
 		storeChanged := newStorePaths != currentStorePaths
 		if storeChanged {
-			newStore, err = openStore(newStorePaths)
+			if candidate != nil {
+				return fmt.Errorf("reload the changed store configuration before editing directories")
+			}
+			newStore, err = openStore(newStorePaths, *flagConfig, *flagConfigDir)
 			if err != nil {
-				proxyLog.Warnf("failed to create new store during reload: %v", err)
-				return
+				return err
+			}
+			defer func() {
+				if rebuildErr != nil {
+					newStore.Close()
+				}
+			}()
+		}
+		library, err := newStore.ModelLibrary(ctx)
+		if err != nil {
+			return err
+		}
+		if candidate != nil {
+			if slices.Equal(library.Models, candidate.Models) {
+				return newStore.SaveModelLibrary(ctx, *candidate)
+			}
+			library = *candidate
+		}
+		if len(library.Models) > 0 {
+			newCfg, err = config.LoadConfigSources(*flagConfig, *flagConfigDir, library.Models...)
+			if err != nil {
+				return err
 			}
 		}
-
+		if err := configureTailcatListener(&newCfg, *flagListenTailcat); err != nil {
+			return err
+		}
+		if candidate != nil {
+			unlock, err := current.LockIdleCatalog()
+			if err != nil {
+				return err
+			}
+			defer unlock()
+			newCfg.Hooks.OnStartup.Preload = nil
+			newCfg.Hooks.OnStartup.Profile = current.ActiveProfile()
+		}
 		newSrv, err := server.New(newCfg, logs, perfMon, newStore, buildInfo, hardwareSnapshot, referenceDocs, sourceCode, pauseState)
 		if err != nil {
-			proxyLog.Warnf("failed to build new server during reload: %v", err)
-			if storeChanged {
-				newStore.Close()
-			}
-			return
+			return err
 		}
-
+		newSrv.EditLibrary = rebuild
+		if candidate != nil {
+			if err := newStore.SaveModelLibrary(ctx, *candidate); err != nil {
+				newSrv.Shutdown(shutdownTimeout)
+				return err
+			}
+		}
 		if currentTailcat != nil {
 			newSrv.SetTailcatAddress(currentTailcat.Address())
 			// The listener is never restarted: connected Tailcat clients do not
@@ -418,6 +474,37 @@ func main() {
 		})
 
 		proxyLog.Info("configuration reloaded")
+		return nil
+	}
+	initialSrv.EditLibrary = rebuild
+	reload := func() {
+		if err := rebuild(context.Background(), nil, nil); err != nil {
+			proxyLog.Warnf("failed to reload config: %v", err)
+		}
+	}
+
+	if cfg.TailcatEnabled() {
+		activeTailcat, err = startTailcat(cfg)
+		if err != nil {
+			slog.Error("failed to start Tailcat server", "error", err)
+			initialSrv.Shutdown(shutdownTimeout)
+			initialStore.Close()
+			os.Exit(1)
+		}
+	}
+	if activeTailcat != nil {
+		initialSrv.SetTailcatAddress(activeTailcat.Address())
+		proxyLog.Infof("Tailcat listening on virtual TCP port 80: %s", activeTailcat.Address())
+	}
+
+	httpServer := &http.Server{
+		Addr: listenAddr,
+		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			activeMu.RLock()
+			srv := activeSrv
+			activeMu.RUnlock()
+			srv.ServeHTTP(w, r)
+		}),
 	}
 
 	watcherCtx, watcherCancel := context.WithCancel(context.Background())
@@ -463,10 +550,10 @@ func main() {
 	go func() {
 		var startErr error
 		if useTLS {
-			proxyLog.Infof("llama-swap listening with TLS on https://%s", listenAddr)
+			proxyLog.Infof("FancyLM listening with TLS on https://%s", listenAddr)
 			startErr = httpServer.ListenAndServeTLS(*flagCertFile, *flagKeyFile)
 		} else {
-			proxyLog.Infof("llama-swap listening on http://%s", listenAddr)
+			proxyLog.Infof("FancyLM listening on http://%s", listenAddr)
 			startErr = httpServer.ListenAndServe()
 		}
 		if startErr != nil && !errors.Is(startErr, http.ErrServerClosed) {
@@ -477,7 +564,7 @@ func main() {
 
 	if !swaputil.IsLoopbackAddr(listenAddr) {
 		_, port, _ := net.SplitHostPort(listenAddr)
-		proxyLog.Infof("llama-swap is reachable by all hosts on the network, use -listen localhost:%s to restrict to loopback only", port)
+		proxyLog.Infof("FancyLM is reachable by all hosts on the network, use -listen localhost:%s to restrict to loopback only", port)
 	}
 
 	exitChan := make(chan struct{})

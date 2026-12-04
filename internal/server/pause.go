@@ -57,7 +57,7 @@ func (s *Server) serveLocal(w http.ResponseWriter, r *http.Request) {
 		swaputil.SendError(w, r, swaputil.ErrInferencePaused)
 		return
 	}
-	s.local.ServeHTTP(w, r)
+	s.usingCatalog(s.local.ServeHTTP)(w, r)
 }
 
 // handleAPIPause pauses inference and then unloads every local model. Pausing

@@ -41,6 +41,7 @@ type FIFO struct {
 	cfg     config.FifoConfig
 	effects Effects
 
+	managed  map[string]bool
 	limits   map[string]int
 	costs    map[string]int64
 	active   map[string]*activeSwap
@@ -55,9 +56,11 @@ type FIFO struct {
 // from models: each model's ConcurrencyLimit overrides defaultConcurrencyLimit
 // when set to a value greater than zero.
 func NewFIFO(name string, logger *logmon.Monitor, planner Swapper, cfg config.FifoConfig, models map[string]config.ModelConfig, eff Effects) *FIFO {
+	managed := make(map[string]bool)
 	limits := make(map[string]int, len(models))
 	costs := make(map[string]int64, len(models))
 	for id, mc := range models {
+		managed[id] = mc.Placement != nil
 		costs[id] = mc.EvictCost
 		limit := defaultConcurrencyLimit
 		if mc.ConcurrencyLimit > 0 {
@@ -73,11 +76,17 @@ func NewFIFO(name string, logger *logmon.Monitor, planner Swapper, cfg config.Fi
 		cfg:      cfg,
 		effects:  eff,
 		limits:   limits,
+		managed:  managed,
 		costs:    costs,
 		active:   make(map[string]*activeSwap),
 		reserved: make(map[string]int),
 		inFlight: make(map[string]int),
 	}
+}
+
+// Idle reports whether the event loop can safely stop this worker.
+func (s *FIFO) Idle(id string) bool {
+	return s.reserved[id] == 0 && s.inFlight[id] == 0 && !collidesWith(id, nil, s.active) && s.active[id] == nil
 }
 
 // OnRequest decides what to do with one incoming ServeHTTP request. It never
@@ -150,7 +159,7 @@ func (s *FIFO) OnRequest(req HandlerReq) {
 
 // OnCancel removes a request whose client has disconnected from the queue and
 // from every in-flight swap's waiters. If the request was the sole waiter of an
-// active swap, the swap goroutine is left to complete on its own — OnSwapDone
+// active managed swap, cancel its placement and startup. Legacy swaps complete — OnSwapDone
 // will find no waiters and simply clean up. This prevents drainQueue from ever
 // starting a model load for a caller that is no longer there.
 func (s *FIFO) OnCancel(req HandlerReq) {
@@ -171,7 +180,7 @@ func (s *FIFO) OnCancel(req HandlerReq) {
 	}
 
 	// Prune from any active swap's waiters.
-	for _, sw := range s.active {
+	for id, sw := range s.active {
 		filtered := sw.waiters[:0]
 		for _, w := range sw.waiters {
 			if w.Respond == req.Respond {
@@ -182,11 +191,16 @@ func (s *FIFO) OnCancel(req HandlerReq) {
 			filtered = append(filtered, w)
 		}
 		sw.waiters = filtered
+		if len(filtered) == 0 && s.managed[id] {
+			sw.cancel()
+			delete(s.active, id)
+		}
 	}
 
 	if removed {
 		s.logger.Debugf("%s: cancelled request for model %s pruned from scheduler", s.name, req.Model)
 		broadcastQueuePositions(s.queued)
+		s.drainQueue()
 	}
 }
 

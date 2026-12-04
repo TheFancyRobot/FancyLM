@@ -30,6 +30,7 @@ var captureMigrationFS embed.FS
 // capture blobs never share a file with the activity log.
 type Store struct {
 	db         *sql.DB
+	idleDB     *sql.DB
 	capturesDB *sql.DB
 	inMemory   bool
 	activity   *activityRepository
@@ -70,6 +71,7 @@ func New(path, capturesPath string) (*Store, error) {
 	}
 	s := &Store{
 		db:         db,
+		idleDB:     db,
 		capturesDB: capturesDB,
 		inMemory:   !diskFile,
 		activity:   &activityRepository{db: db},
@@ -165,5 +167,9 @@ func (s *Store) Close() error {
 	if s == nil || s.db == nil {
 		return nil
 	}
-	return errors.Join(s.db.Close(), s.capturesDB.Close())
+	var err error
+	if s.idleDB != s.db {
+		err = s.idleDB.Close()
+	}
+	return errors.Join(err, s.db.Close(), s.capturesDB.Close())
 }

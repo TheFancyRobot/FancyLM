@@ -137,16 +137,18 @@ type CompatConfig struct {
 }
 
 type ModelConfig struct {
-	Cmd           string   `yaml:"cmd"`
-	CmdStop       string   `yaml:"cmdStop"`
-	Proxy         string   `yaml:"proxy"`
-	Aliases       []string `yaml:"aliases"`
-	Env           []string `yaml:"env"`
-	CheckEndpoint string   `yaml:"checkEndpoint"`
-	UnloadAfter   int      `yaml:"ttl"`
-	UnloadTimeout int      `yaml:"unloadTimeout"`
-	Unlisted      bool     `yaml:"unlisted"`
-	UseModelName  string   `yaml:"useModelName"`
+	Placement     *ModelPlacement `yaml:"placement,omitempty"`
+	IdleInherited bool            `yaml:"-" json:"-"`
+	Cmd           string          `yaml:"cmd"`
+	CmdStop       string          `yaml:"cmdStop"`
+	Proxy         string          `yaml:"proxy"`
+	Aliases       []string        `yaml:"aliases"`
+	Env           []string        `yaml:"env"`
+	CheckEndpoint string          `yaml:"checkEndpoint"`
+	UnloadAfter   int             `yaml:"ttl"`
+	UnloadTimeout int             `yaml:"unloadTimeout"`
+	Unlisted      bool            `yaml:"unlisted"`
+	UseModelName  string          `yaml:"useModelName"`
 
 	// Capacities declares resource usage for the capacity router. Missing pools
 	// consume zero; higher EvictCost favors keeping this model resident.
@@ -192,11 +194,8 @@ type ModelConfig struct {
 	HealthCheckTimeout int `yaml:"healthCheckTimeout"`
 }
 
-// UnmarshalYAML applies model defaults and checks capacity values before YAML
-// numeric conversions can truncate fractional requirements or eviction costs.
-func (m *ModelConfig) UnmarshalYAML(node *yaml.Node) error {
-	type rawModelConfig ModelConfig
-	defaults := rawModelConfig{
+func defaultModelConfig() ModelConfig {
+	defaults := ModelConfig{
 		Cmd:              "",
 		CmdStop:          "",
 		Proxy:            MODEL_CONFIG_DEFAULT_PROXY,
@@ -227,8 +226,20 @@ func (m *ModelConfig) UnmarshalYAML(node *yaml.Node) error {
 		defaults.CmdStop = "taskkill /f /t /pid ${PID}"
 	}
 
+	return defaults
+}
+
+// UnmarshalYAML applies model defaults and checks capacity values before YAML
+// numeric conversions can truncate fractional requirements or eviction costs.
+func (m *ModelConfig) UnmarshalYAML(node *yaml.Node) error {
+	type rawModelConfig ModelConfig
+	defaults := rawModelConfig(defaultModelConfig())
+
 	for i := 0; i+1 < len(node.Content); i += 2 {
 		key, value := node.Content[i].Value, node.Content[i+1]
+		if key == "placement" && value.ShortTag() != "!!null" {
+			defaults.CmdStop = ""
+		}
 		if key == "capacities" {
 			if err := validateCapacityMap(value, "capacities"); err != nil {
 				return err

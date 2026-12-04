@@ -622,7 +622,7 @@
   });
 
   let exportFileName = $derived(
-    "llama-swap-" + (title ? slugify(title) : "activity")
+    "fancylm-" + (title ? slugify(title) : "activity")
   );
 
   function slugify(value: string): string {

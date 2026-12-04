@@ -4,7 +4,7 @@
   import * as Sidebar from "$lib/components/ui/sidebar/index.js";
   import * as Collapsible from "$lib/components/ui/collapsible/index.js";
   import { Button } from "$lib/components/ui/button/index.js";
-  import { toggleTheme, themeMode, appTitle } from "../stores/theme";
+  import { toggleTheme, themeMode, appTitle, defaultAppTitle } from "../stores/theme";
   import { currentRoute } from "../stores/route";
   import { playgroundActivity, docsAgentStreaming } from "../stores/playgroundActivity";
   import { performanceEnabled, models, tailcatStatus, helpAgentEnabled } from "../stores/api";
@@ -18,7 +18,7 @@
   import MiddleTruncate from "./MiddleTruncate.svelte";
 
   function handleTitleChange(newTitle: string): void {
-    const sanitized = newTitle.replace(/\n/g, "").trim().substring(0, 64) || "llama-swap";
+    const sanitized = newTitle.replace(/\n/g, "").trim().substring(0, 64) || defaultAppTitle;
     appTitle.set(sanitized);
   }
 
@@ -26,14 +26,14 @@
     if (e.key === "Enter" && !isComposingKey(e)) {
       e.preventDefault();
       const target = e.currentTarget as HTMLElement;
-      handleTitleChange(target.textContent || "(set title)");
+      handleTitleChange(target.textContent || "");
       target.blur();
     }
   }
 
   function handleBlur(e: FocusEvent): void {
     const target = e.currentTarget as HTMLElement;
-    handleTitleChange(target.textContent || "(set title)");
+    handleTitleChange(target.textContent || "");
   }
 
   function isActive(path: string, current: string): boolean {

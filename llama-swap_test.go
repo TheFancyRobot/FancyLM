@@ -1,8 +1,10 @@
 package main
 
 import (
+	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -88,4 +90,36 @@ models:
 	assert.Equal(t, 0, code)
 	assert.NotEmpty(t, buf.String())
 	assert.Contains(t, buf.String(), "config is valid")
+}
+
+func TestOpenStore_IdleSettingsFollowConfig(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("test sets an XDG config directory")
+	}
+	tmp := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", tmp)
+	file := filepath.Join(tmp, "config.yaml")
+	st, err := openStore(storePaths{}, file, "")
+	require.NoError(t, err)
+	require.True(t, st.IsInMemory())
+	seconds := 15
+	require.NoError(t, st.SaveIdleTimeout(context.Background(), "chat", &seconds))
+	require.NoError(t, st.Close())
+	t.Chdir(tmp)
+	reopened, err := openStore(storePaths{}, file, "")
+	require.NoError(t, err)
+	settings, err := reopened.IdleTimeouts(context.Background())
+	require.NoError(t, err)
+	require.Equal(t, 15, settings["chat"])
+	require.NoError(t, reopened.Close())
+
+	// Reproduce the layout of an installation made before the project rename.
+	require.NoError(t, os.Rename(filepath.Join(tmp, "fancylm"), filepath.Join(tmp, "fancyllm")))
+	legacy, err := openStore(storePaths{}, file, "")
+	require.NoError(t, err)
+	defer legacy.Close()
+	settings, err = legacy.IdleTimeouts(context.Background())
+	require.NoError(t, err)
+	require.Equal(t, 15, settings["chat"])
+	require.NoDirExists(t, filepath.Join(tmp, "fancylm"))
 }

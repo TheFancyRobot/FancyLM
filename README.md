@@ -1,9 +1,23 @@
+# FancyLM
+
+FancyLM is an MIT-licensed fork of llama-swap v279. It starts model servers on demand, chooses GPUs from current free memory, and unloads idle workers. The Models page shows free VRAM, per-worker card assignments, estimated allocations, and editable idle timeouts.
+
+## Run the parallel test instance
+
+From the repository root, run `make demo` with Go (see `go.mod`), Node.js 24, npm, and Python 3. The UI opens at **http://127.0.0.1:8011/ui/**. Its CPU workers use loopback ports starting at 18100. The profile keeps its SQLite settings and activity in `.dev/fancylm/`.
+
+For LAN access, put the host’s LAN address and port in `.dev/fancylm/listen` before running `make demo`. The launcher defaults to loopback when the file is absent. After building, you can also pass the address directly with `./build/fancylm -config docs/fancylm-demo.yaml -listen <address>:8011`, replacing `<address>` with the host IP.
+
+Use the Playground to request `small-chat`, `small-code`, or `large-chat`. The two small models fit on separate simulated cards. The large model spans both. On **Models → Local**, select a model’s idle timeout to change it or restore its configuration value.
+
+See [GPU placement and engine setup](docs/kb/guides/routing/gpu-placement.md) and the [implementation plan](docs/development/fancylm-plan.md).
+
+## Upstream llama-swap
+
 ![llama-swap header image](docs/assets/hero5.webp)
 ![GitHub Downloads (all assets, all releases)](https://img.shields.io/github/downloads/mostlygeek/llama-swap/total)
 ![GitHub Actions Workflow Status](https://img.shields.io/github/actions/workflow/status/mostlygeek/llama-swap/go-ci.yml)
 ![GitHub Repo stars](https://img.shields.io/github/stars/mostlygeek/llama-swap)
-
-# llama-swap
 
 Run multiple generative AI models on your machine and hot-swap between them on demand. llama-swap works with any OpenAI and Anthropic API compatible server and is used by thousands of people to power their local AI workflows.
 

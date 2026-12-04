@@ -47,6 +47,7 @@ type Swapper interface {
 // All methods run on that single run-loop goroutine, so implementations need no
 // internal locking for their own state.
 type Scheduler interface {
+	Idle(string) bool
 	// OnRequest handles one incoming ServeHTTP request.
 	OnRequest(req HandlerReq)
 	// OnCancel handles a request whose client has disconnected before it was

@@ -1,0 +1,236 @@
+package router
+
+import (
+	"context"
+	"fmt"
+	"sort"
+	"time"
+
+	"github.com/mostlygeek/llama-swap/internal/perf"
+	"github.com/mostlygeek/llama-swap/internal/placement"
+	"github.com/mostlygeek/llama-swap/internal/process"
+	"github.com/mostlygeek/llama-swap/internal/swaputil"
+)
+
+type idleEviction struct {
+	id   string
+	done chan bool
+}
+
+type ModelRuntime struct {
+	LabelOverride string         `json:"labelOverride,omitempty"`
+	ModelPath     string         `json:"path,omitempty"`
+	DefaultLabel  string         `json:"defaultLabel,omitempty"`
+	State         string         `json:"state"`
+	Engine        string         `json:"engine,omitempty"`
+	Cards         map[string]int `json:"cards,omitempty"`
+	Seconds       int            `json:"seconds"`
+	Source        string         `json:"source"`
+	Active        int64          `json:"active"`
+	ExpiresAt     *time.Time     `json:"expiresAt,omitempty"`
+	Waiting       string         `json:"waiting,omitempty"`
+}
+
+// Shared by group, matrix and capacity routers. Only concrete local workers
+// are eligible for automatic teardown.
+func (b *baseRouter) SetPerformance(p *perf.Controller) { b.performance.Store(p) }
+func (b *baseRouter) SetIdleTimeout(id string, seconds int) {
+	if p, ok := b.processes[id].(*process.ProcessCommand); ok {
+		p.SetIdleTimeout(seconds)
+	}
+}
+
+func (b *baseRouter) tryEvict(id string, expired bool) bool {
+	p, ok := b.processes[id].(*process.ProcessCommand)
+	if !ok || p.State() != process.StateReady || !b.schedule.Idle(id) {
+		return false
+	}
+	ttl, last, n := p.Idle()
+	if n != 0 || (expired && (ttl <= 0 || time.Since(last) < time.Duration(ttl)*time.Second)) {
+		return false
+	}
+	return p.Stop(b.unloadTimeout(id)) == nil
+}
+func (b *baseRouter) unloadExpired() {
+	for id := range b.processes {
+		b.tryEvict(id, true)
+	}
+}
+
+func (b *baseRouter) ModelRuntime(id string) ModelRuntime {
+	p, ok := b.processes[id].(*process.ProcessCommand)
+	if !ok {
+		return ModelRuntime{}
+	}
+	ttl, last, active := p.Idle()
+	state := p.State()
+	r := ModelRuntime{State: string(state), Seconds: ttl, Active: active, Waiting: p.WaitReason()}
+	if cfg := b.config.Models[id].Placement; cfg != nil {
+		r.Engine = cfg.Engine
+		r.ModelPath = cfg.Path
+	}
+	if launch := p.Launch(); launch != nil && (state == process.StateStarting || state == process.StateReady || state == process.StateStopping) {
+		r.Cards = launch.Needs
+	}
+	if state == process.StateReady && active == 0 && ttl > 0 {
+		deadline := last.Add(time.Duration(ttl) * time.Second)
+		r.ExpiresAt = &deadline
+	}
+	return r
+}
+
+func (b *baseRouter) GPUCards(ctx context.Context) []placement.Card {
+	sim := b.config.GPUPlacement.SimulatedGPUs
+	if len(sim) > 0 {
+		cards := make([]placement.Card, len(sim))
+		for i, size := range sim {
+			id := fmt.Sprintf("sim:%d", i)
+			free := size
+			for _, proc := range b.processes {
+				p, ok := proc.(*process.ProcessCommand)
+				if ok && (p.State() == process.StateStarting || p.State() == process.StateReady || p.State() == process.StateStopping) {
+					if l := p.Launch(); l != nil {
+						free -= l.Needs[id]
+					}
+				}
+			}
+			cards[i] = placement.Card{ID: id, Name: "Simulated GPU", Index: i, Free: max(0, free), Total: size, Sampled: time.Now()}
+		}
+		return cards
+	}
+	if p := b.performance.Load(); p != nil {
+		m, err := p.Snapshot(ctx)
+		if err == nil {
+			return placement.Inventory(m, max(15*time.Second, 3*b.config.Performance.Every))
+		}
+	}
+	return []placement.Card{}
+}
+
+func (b *baseRouter) idleResidents(target string) []placement.Resident {
+	var residents []placement.Resident
+	for id, proc := range b.processes {
+		p, ok := proc.(*process.ProcessCommand)
+		if !ok || id == target || p.State() != process.StateReady {
+			continue
+		}
+		_, last, n := p.Idle()
+		l := p.Launch()
+		if n == 0 && l != nil {
+			residents = append(residents, placement.Resident{Model: id, Needs: l.Needs, LastUse: last})
+		}
+	}
+	sort.Slice(residents, func(i, j int) bool {
+		if residents[i].LastUse.Equal(residents[j].LastUse) {
+			return residents[i].Model < residents[j].Model
+		}
+		return residents[i].LastUse.Before(residents[j].LastUse)
+	})
+	return residents
+}
+
+func (b *baseRouter) startPlaced(ctx context.Context, id string, startup time.Duration) error {
+	p := b.processes[id].(*process.ProcessCommand)
+	waitCtx, cancel := context.WithTimeout(ctx, time.Duration(b.config.GPUPlacement.WaitSeconds)*time.Second)
+	defer cancel()
+	reason := "Waiting for placement"
+	p.SetWaitReason(reason)
+	defer p.SetWaitReason("")
+	for {
+		select {
+		case <-waitCtx.Done():
+			return fmt.Errorf("%w for %s: %s (%w)", swaputil.ErrPlacementUnavailable, id, reason, waitCtx.Err())
+		case b.startGPU <- struct{}{}:
+		}
+		started, detail, err := b.attemptPlacement(ctx, waitCtx, id, p, startup)
+		<-b.startGPU
+		if err != nil || started {
+			return err
+		}
+		reason = detail
+		p.SetWaitReason(reason)
+		select {
+		case <-waitCtx.Done():
+			return fmt.Errorf("%w for %s: %s (%w)", swaputil.ErrPlacementUnavailable, id, reason, waitCtx.Err())
+		case <-time.After(350 * time.Millisecond):
+		}
+	}
+}
+
+// Serialize cold starts through readiness, then require a post-load reading.
+// Already running models serve concurrently. A capacity wait releases the gate.
+func (b *baseRouter) attemptPlacement(ctx, waitCtx context.Context, id string, p *process.ProcessCommand, startup time.Duration) (bool, string, error) {
+	if p.State() == process.StateReady {
+		return true, "", nil
+	}
+	cards := b.GPUCards(waitCtx)
+	fresh := false
+	for i := range cards {
+		if !cards[i].Sampled.After(b.gpuFreshAfter) {
+			cards[i].Stale = true
+		}
+		fresh = fresh || !cards[i].Stale
+	}
+	if !fresh {
+		return false, "Waiting for fresh GPU memory readings", nil
+	}
+	l, err := placement.Propose(waitCtx, b.config.GPUPlacement, id, b.config.Models[id], cards, b.idleResidents(id))
+	if err != nil {
+		if waitCtx.Err() != nil {
+			return false, "", fmt.Errorf("%w: %w", swaputil.ErrPlacementUnavailable, err)
+		}
+		return false, "", err
+	}
+	if l == nil {
+		return false, "Insufficient free VRAM for this model and context", nil
+	}
+	if len(l.Evict) > 0 {
+		for _, victim := range l.Evict {
+			req := idleEviction{id: victim, done: make(chan bool, 1)}
+			select {
+			case b.idleCh <- req:
+			case <-waitCtx.Done():
+				return false, "", waitCtx.Err()
+			}
+			select {
+			case stopped := <-req.done:
+				if stopped {
+					b.gpuFreshAfter = time.Now()
+				}
+			case <-waitCtx.Done():
+				return false, "", waitCtx.Err()
+			}
+		}
+		return false, "Waiting for idle workers to release VRAM", nil
+	}
+	// A real fit probe can take several seconds. An external workload may have
+	// claimed the observed memory while the probe was running.
+	remaining := make(map[string]int)
+	for _, card := range b.GPUCards(waitCtx) {
+		if !card.Stale && card.Sampled.After(b.gpuFreshAfter) {
+			remaining[card.ID] = card.Free - b.config.GPUPlacement.ReserveMiB
+		}
+	}
+	for card, need := range l.Needs {
+		if remaining[card] < need {
+			return false, "GPU memory changed during placement", nil
+		}
+	}
+	if err := waitCtx.Err(); err != nil {
+		return false, "", fmt.Errorf("%w: %w", swaputil.ErrPlacementUnavailable, err)
+	}
+	p.SetLaunch(l)
+	p.SetWaitReason("")
+	b.logger.Infof("placing %s on GPUs (estimated MiB): %v", id, l.Needs)
+	err = p.EnsureReady(ctx, startup)
+	if err != nil && ctx.Err() != nil {
+		// EnsureReady can return on cancellation while the process is starting.
+		// Join teardown before a different worker can claim the same memory.
+		p.Stop(b.unloadTimeout(id))
+	}
+	if err != nil {
+		p.SetLaunch(nil)
+	}
+	b.gpuFreshAfter = time.Now()
+	return true, "", err
+}

@@ -124,7 +124,12 @@ func resolveConfigMacros(yamlStr string) (map[string]any, configMacroConfig, err
 		}
 		delete(model, "macros")
 		stripRawCommandComments(model)
-		if proxy, found := model["proxy"]; !found || proxy == nil {
+		if model["placement"] != nil {
+			if _, override := model["proxy"]; override {
+				return nil, configMacroConfig{}, fmt.Errorf("model %s: placement owns proxy", modelID)
+			}
+			model["proxy"] = "http://127.0.0.1:${PORT}"
+		} else if proxy, found := model["proxy"]; !found || proxy == nil {
 			model["proxy"] = MODEL_CONFIG_DEFAULT_PROXY
 		}
 		models[modelID] = model
@@ -173,7 +178,11 @@ func resolveConfigMacros(yamlStr string) (map[string]any, configMacroConfig, err
 
 		cmd, _ := model["cmd"].(string)
 		proxy, _ := model["proxy"].(string)
-		cmdHasPort := strings.Contains(cmd, "${PORT}")
+		managed := model["placement"] != nil
+		if managed && nextPort > 65535 {
+			return nil, configMacroConfig{}, fmt.Errorf("model %s: worker port out of range", modelID)
+		}
+		cmdHasPort := managed || strings.Contains(cmd, "${PORT}")
 		proxyHasPort := strings.Contains(proxy, "${PORT}")
 		if cmdHasPort || proxyHasPort {
 			// PORT is available only to models whose command requests an

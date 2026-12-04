@@ -164,11 +164,45 @@
             "default": 120,
             "description": "Number of seconds to wait for a model to be ready to serve requests. When the health check reports loading progress, the countdown restarts each time the progress value changes."
         },
+        "gpuPlacement": {
+            "type": "object",
+            "description": "Live per-device VRAM admission for local workers.",
+            "additionalProperties": false,
+            "properties": {
+                "reserveMiB": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "default": 1024
+                },
+                "waitSeconds": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 86400,
+                    "default": 120
+                },
+                "simulatedGPUs": {
+                    "type": "array",
+                    "items": {
+                        "type": "integer",
+                        "minimum": 1
+                    }
+                },
+                "devices": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "object",
+                        "additionalProperties": {
+                            "type": "string"
+                        }
+                    }
+                }
+            }
+        },
         "globalTTL": {
             "type": "integer",
             "minimum": 0,
-            "default": 0,
-            "description": "Default TTL for all models in seconds, 0 means no TTL and models will never be automatically unloaded"
+            "default": 300,
+            "description": "Default idle timeout in seconds. A legacy zero uses 300 seconds."
         },
         "unloadTimeout": {
             "type": "integer",
@@ -885,12 +919,58 @@
             "description": "A dictionary of model configurations. Each key is a model's ID. Model settings have defaults if not defined. The model's ID is available as ${MODEL_ID}.",
             "additionalProperties": {
                 "type": "object",
-                "required": [
-                    "cmd"
-                ],
+                "oneOf": [{"required": ["cmd"]}, {"required": ["placement"]}],
                 "properties": {
                     "macros": {
                         "$ref": "#/definitions/macros"
+                    },
+                    "placement": {
+                        "type": "object",
+                        "description": "Start an engine worker on GPUs with enough free memory.",
+                        "additionalProperties": false,
+                        "properties": {
+                            "engine": {
+                                "type": "string",
+                                "enum": [
+                                    "llama.cpp",
+                                    "sglang",
+                                    "vllm",
+                                    "simulated"
+                                ],
+                                "default": "llama.cpp"
+                            },
+                            "path": {
+                                "type": "string"
+                            },
+                            "context": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 67108864,
+                                "default": 4096
+                            },
+                            "parallel": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 1024,
+                                "default": 1
+                            },
+                            "executable": {
+                                "type": "string"
+                            },
+                            "fitExecutable": {
+                                "type": "string"
+                            },
+                            "python": {
+                                "type": "string"
+                            },
+                            "embedding": {
+                                "type": "boolean"
+                            },
+                            "simulatedMiB": {
+                                "type": "integer",
+                                "minimum": 1
+                            }
+                        }
                     },
                     "capacities": {
                         "type": "object",
@@ -967,7 +1047,7 @@
                         "type": "integer",
                         "minimum": -1,
                         "default": -1,
-                        "description": "Automatically unload the model after ttl seconds. -1 uses the global TTL value, 0 disables unloading. Must be >0 to enable."
+                        "description": "Unload after this many idle seconds. Omitted, -1 and legacy zero inherit the finite global timeout."
                     },
                     "unloadTimeout": {
                         "type": "integer",
@@ -1491,7 +1571,8 @@
                             "enum": [
                                 "group",
                                 "matrix",
-                                "capacity"
+                                "capacity",
+                                "gpu"
                             ],
                             "default": "group",
                             "description": "Router to use. 'group' uses static groups, 'matrix' uses allowed combinations, 'capacity' uses declared resource pools."

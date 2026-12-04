@@ -1,0 +1,65 @@
+---
+title: Dynamic GPU placement
+summary: Configure a model once, choose cards from live free memory, and inspect worker assignments and idle timeouts.
+category: guides
+tags: [routing, gpu, placement, vram, llama.cpp, vllm, sglang]
+config_keys: [gpuPlacement, models.*.placement, globalTTL, models.*.ttl]
+updated: 2026-12-04
+---
+
+# Dynamic GPU placement
+
+A managed model gets a local worker port and a foreground process on its first request. Give the router access to the model files, engine installations, Python 3 and GPU telemetry. One host process or container can manage all its visible GPUs.
+
+```yaml
+startPort: 18100
+globalTTL: 300
+gpuPlacement:
+  reserveMiB: 1024
+  waitSeconds: 120
+models:
+  chat:
+    placement:
+      engine: llama.cpp
+      path: /models/chat.gguf
+      executable: /opt/llama/bin/llama-server
+      context: 8192
+  code:
+    placement:
+      engine: vllm
+      path: /models/code
+      python: /opt/vllm/bin/python
+      context: 4096
+      parallel: 2
+  assistant:
+    placement:
+      engine: sglang
+      path: /models/assistant
+      python: /opt/sglang/bin/python
+```
+
+The default router for managed models uses fresh physical device readings. When configuring monitors explicitly, enable idle sampling on at least one physical GPU monitor. It tries one card first, then sets of cards with sufficient headroom. A cold start holds admission until readiness, and the next start requires a newer memory sample. If capacity runs out the router may stop its own least-recently-used idle workers. Other processes contribute to measured use. External allocations can still change between sampling and engine startup.
+
+**llama.cpp** needs matching builds of llama-server and llama-fit-params with support for device selection and memory estimates. FancyLM runs the fitter for the configured GGUF, full offload, context, batch settings, and layer split. Set `embedding: true` for an embedding server. `fitExecutable` overrides the tool location. Linux shared GGML builds with PCI device IDs support automatic mapping. If the library is unavailable, configure a one-time device map using the physical IDs on the Models page and engine device names from the same installation.
+
+```yaml
+gpuPlacement:
+  devices:
+    llama.cpp:
+      "pci:0000:01:00.0": CUDA0
+      "pci:0000:03:00.0": CUDA1
+```
+
+**vLLM and SGLang** require their own Linux Python environments with PyTorch and a local dense, unquantized Llama, Mistral, Qwen2 or Qwen3 safetensors checkpoint. Estimates cover the weights, KV cache at the requested context and concurrency, and startup headroom. The worker uses eager FP16 execution and tensor parallelism on matching cards. Set `context` to the per-request token limit and `parallel` to the maximum simultaneous sequences. Unsupported formats return a placement error. Physical engine estimates require calibration for each deployment.
+
+**Models → Local** displays measured free memory and per-worker estimated allocations. Missing or stale readings suspend admission. Select **Configure** beside a local model to set a persistent positive override. With an ephemeral activity store, keep the service user’s config directory writable for its separate settings database. The status API is `GET /api/placement`, with live updates at `GET /api/placement/events`. Use `PUT /api/models/idle-timeout/{model}` with `{"seconds":120}` to save or `{"seconds":null}` to restore the configured value.
+
+For a CPU-only trial use `docs/fancylm-demo.yaml` with `make demo`. Every model in that instance uses the simulated adapter. The profile disables hardware discovery and monitoring.
+
+## Dashboard model configuration
+
+Open **Models → Model directories**. Add an absolute directory on the server, select an engine, and choose **Save and scan**. Use the same button after adding or removing files. A llama.cpp directory contributes GGUF models. A vLLM or SGLang directory contributes checkpoint folders containing `config.json` and safetensors weights or an index. The corresponding engine tools must be available in the service environment. Discovered workers use a 4096-token context and one sequence. Use a YAML entry for models that need a specific executable, projector, embedding mode, or other launch settings.
+
+The scan traverses subdirectories and recognizes file symlinks. It skips projector files and later GGUF shards. YAML models take precedence for the same artifact and engine. Removing a directory and saving updates the catalog without deleting any files. A catalog change requires local workers to finish and unload. The dashboard reports a busy catalog if you need to retry. Directory settings and the last successful scan survive restarts.
+
+Choose **Configure** on a local model to set its display label and idle timeout. A blank field restores its configured value. The dashboard and the `name` field in `GET /v1/models` use the saved label immediately. Existing clients can keep sending the same model `id`.

@@ -167,7 +167,7 @@ func (s *Server) modelStatus() []apiModel {
 		}
 		models = append(models, apiModel{
 			Id:              id,
-			Name:            mc.Name,
+			Name:            s.modelName(id, mc.Name),
 			Description:     mc.Description,
 			State:           state,
 			Unlisted:        mc.Unlisted,
@@ -641,6 +641,7 @@ func (s *Server) handleAPIEvents(w http.ResponseWriter, r *http.Request) {
 		unsubscribe := []context.CancelFunc{
 			event.On(func(e swaputil.ProcessStateChangeEvent) { sendModels() }),
 			event.On(func(e swaputil.ProcessLoadingEvent) { sendModels() }),
+			event.On(func(e swaputil.ModelSettingsChangedEvent) { sendModels() }),
 			event.On(func(e swaputil.ModelCapabilitiesChangedEvent) { sendModels() }),
 			event.On(func(e swaputil.ConfigFileChangedEvent) { sendModels() }),
 			event.On(func(e swaputil.PeerCatalogChangedEvent) { sendModels() }),

@@ -33,7 +33,13 @@ import (
 // dispatch. It supersedes router.Server: it builds the local and peer routers
 // directly and dispatches between them itself.
 type Server struct {
-	cfg config.Config
+	scanMu        sync.Mutex
+	catalogUse    sync.RWMutex
+	EditLibrary   LibraryEditor
+	labels        map[string]string
+	idleMu        sync.RWMutex
+	idleOverrides map[string]int
+	cfg           config.Config
 
 	logs *logmon.Group
 
@@ -264,7 +270,7 @@ func New(cfg config.Config, logs *logmon.Group, perfCtl *perf.Controller, st sto
 	var err error
 
 	switch cfg.Routing.Router.Use {
-	case "capacity":
+	case "capacity", "gpu":
 		local, err = router.NewCapacity(cfg, logs)
 		if err != nil {
 			return nil, fmt.Errorf("creating capacity router: %w", err)
@@ -294,10 +300,33 @@ func New(cfg config.Config, logs *logmon.Group, perfCtl *perf.Controller, st sto
 		pause = NewPauseState()
 	}
 	local.SetStartGate(pause.startGate)
+	local.SetPerformance(perfCtl)
+	overrides, err := st.IdleTimeouts(context.Background())
+	if err != nil {
+		local.Shutdown(time.Second)
+		return nil, fmt.Errorf("loading idle timeouts: %w", err)
+	}
+	labels, err := st.ModelLabels(context.Background())
+	if err != nil {
+		local.Shutdown(time.Second)
+		return nil, fmt.Errorf("loading model labels: %w", err)
+	}
+	for id, m := range cfg.Models {
+		seconds := defaultIdle(cfg, m)
+		if m.UnloadAfter == 0 {
+			logs.ProxyLogs.Warnf("<%s> legacy disabled idle timeout now inherits %ds", id, seconds)
+		}
+		if n, ok := overrides[id]; ok {
+			seconds = n
+		}
+		local.SetIdleTimeout(id, seconds)
+	}
 
 	shutdownCtx, shutdownFn := context.WithCancel(context.Background())
 	s := &Server{
 		cfg:           cfg,
+		idleOverrides: overrides,
+		labels:        labels,
 		logs:          logs,
 		inflight:      newInflightTracker(),
 		metrics:       newMetricsMonitor(logs.ProxyLogs, cfg.MetricsMaxInMemory, cfg.CaptureBuffer, st),
@@ -515,12 +544,18 @@ func (s *Server) routes() {
 	mux.Handle("/audiocpp/{audioCppPath...}", apiChain.ThenFunc(s.handleAudioCpp))
 
 	// API group (API-key protected) consumed by the UI.
+	mux.Handle("GET /api/placement/events", apiChain.ThenFunc(s.handlePlacementEvents))
+	mux.Handle("GET /api/placement", apiChain.ThenFunc(s.handlePlacement))
+	mux.Handle("GET /api/model-library", apiChain.ThenFunc(s.handleLibrary))
+	mux.Handle("PUT /api/model-library", apiChain.ThenFunc(s.handleSaveLibrary))
+	mux.Handle("PUT /api/models/settings/{model...}", apiChain.ThenFunc(s.usingCatalog(s.handleModelSettings)))
+	mux.Handle("PUT /api/models/idle-timeout/{model...}", apiChain.ThenFunc(s.usingCatalog(s.handleIdleTimeout)))
 	mux.Handle("POST /api/models/unload", apiChain.ThenFunc(s.handleAPIUnloadAll))
 	mux.Handle("POST /api/models/unload/{model...}", apiChain.ThenFunc(s.handleAPIUnloadModel))
 	mux.Handle("POST /api/models/pause", apiChain.ThenFunc(s.handleAPIPause))
 	mux.Handle("POST /api/models/resume", apiChain.ThenFunc(s.handleAPIResume))
 	mux.Handle("GET /api/profiles", apiChain.ThenFunc(s.handleAPIProfiles))
-	mux.Handle("PUT /api/profiles/active", apiChain.ThenFunc(s.handleAPIActiveProfile))
+	mux.Handle("PUT /api/profiles/active", apiChain.ThenFunc(s.usingCatalog(s.handleAPIActiveProfile)))
 	mux.Handle("POST /api/inflight/{id}/cancel", apiChain.ThenFunc(s.handleAPICancelInflight))
 	mux.Handle("GET /api/events", apiChain.ThenFunc(s.handleAPIEvents))
 	mux.Handle("GET /api/events/logs", apiChain.ThenFunc(s.handleAPILogEvents))

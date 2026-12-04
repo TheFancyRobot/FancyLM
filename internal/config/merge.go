@@ -7,6 +7,8 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/mostlygeek/llama-swap/internal/modellibrary"
+
 	"gopkg.in/yaml.v3"
 )
 
@@ -31,7 +33,7 @@ var identityMapPaths = map[string]bool{
 // is loaded first; *.yml/*.yaml files directly under -config-dir are then
 // merged in sorted filename order. The merged document is passed through the
 // existing LoadConfigFromReader pipeline unchanged.
-func LoadConfigSources(configPath, configDir string) (Config, error) {
+func LoadConfigSources(configPath, configDir string, library ...modellibrary.Model) (Config, error) {
 	if configPath == "" && configDir == "" {
 		return Config{}, fmt.Errorf("at least one of -config or -config-dir must be provided")
 	}
@@ -92,14 +94,14 @@ func LoadConfigSources(configPath, configDir string) (Config, error) {
 	if merged == nil {
 		// All sources were empty; run the pipeline on empty input so defaults
 		// and validation still apply (e.g. startPort, performance defaults).
-		return LoadConfigFromReader(strings.NewReader(""))
+		return loadConfigFromReader(strings.NewReader(""), library)
 	}
 
 	out, err := yaml.Marshal(merged)
 	if err != nil {
 		return Config{}, fmt.Errorf("failed to marshal merged config: %w", err)
 	}
-	return LoadConfigFromReader(strings.NewReader(string(out)))
+	return loadConfigFromReader(strings.NewReader(string(out)), library)
 }
 
 // listYAMLFiles returns the top-level *.yml and *.yaml files in dir, sorted by

@@ -6,6 +6,8 @@ import (
 	"time"
 
 	"github.com/mostlygeek/llama-swap/internal/logmon"
+	"github.com/mostlygeek/llama-swap/internal/perf"
+	"github.com/mostlygeek/llama-swap/internal/placement"
 	"github.com/mostlygeek/llama-swap/internal/process"
 	"github.com/mostlygeek/llama-swap/internal/router/scheduler"
 	"github.com/mostlygeek/llama-swap/internal/swaputil"
@@ -56,6 +58,10 @@ type PeerRouter interface {
 // inspected and which can be individually stopped. Peer routers, which only
 // forward to remote hosts, do not implement it.
 type LocalRouter interface {
+	SetPerformance(*perf.Controller)
+	SetIdleTimeout(string, int)
+	ModelRuntime(string) ModelRuntime
+	GPUCards(context.Context) []placement.Card
 	Router
 
 	// RunningModels returns the current state of every process that is not

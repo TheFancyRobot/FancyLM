@@ -183,10 +183,16 @@ sendLoadingState: true
 #   all fields except for Id so chat UIs can use the alias equivalent to the original.
 includeAliasesInList: false
 
+# gpuPlacement: dynamic launch settings for models with a placement block.
+# gpuPlacement:
+#   reserveMiB: 1024
+#   waitSeconds: 120
+# See kb/guides/routing/gpu-placement.md for engine configuration.
+
 # globalTTL: the default TTL in seconds before unloading a model
-# - optional, default: 0 (never automatically unload)
+# - optional, default: 300. A legacy zero uses 300 seconds.
 # - must be >= 0
-globalTTL: 0
+globalTTL: 300
 
 # unloadTimeout: graceful timeout in seconds when unloading a model (manual, API, or ttl expiry)
 # - optional, default: 10
@@ -506,8 +512,7 @@ models:
     # - optional, default: -1 (use global default)
     # - ttl values must be a value greater than or equal to 0
     # - a ttl of -1 will use the global TTL value as the default
-    # - a ttl of 0 will mean never unload
-    # - a value of 0 disables automatic unloading of the model
+    # - a legacy ttl of 0 inherits the finite default
     ttl: 60
 
     # unloadTimeout: graceful timeout in seconds when unloading this model (manual, API, or ttl expiry)

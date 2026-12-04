@@ -475,7 +475,7 @@
         <div class="max-w-md text-sm text-muted-foreground space-y-4">
           <h4 class="text-base font-semibold text-foreground pb-0">Load Test</h4>
           <p>
-            Fire several streaming chat completions at llama-swap at the same time to see how it handles parallel
+            Fire several streaming chat completions at FancyLM at the same time to see how it handles parallel
             loading and concurrent inference. Each request streams into its own panel with a live timer and status.
           </p>
           <ol class="list-decimal list-inside space-y-1">

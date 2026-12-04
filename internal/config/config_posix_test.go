@@ -81,7 +81,7 @@ models:
 		assert.Equal(t, "/health", model1.CheckEndpoint)
 		assert.Equal(t, []string{}, model1.Aliases)
 		assert.Equal(t, []string{}, model1.Env)
-		assert.Equal(t, 0, model1.UnloadAfter)
+		assert.Equal(t, 300, model1.UnloadAfter)
 		assert.Equal(t, DEFAULT_UNLOAD_TIMEOUT, model1.UnloadTimeout)
 		assert.Equal(t, false, model1.Unlisted)
 		assert.Equal(t, "", model1.UseModelName)
@@ -197,6 +197,8 @@ groups:
 	}
 
 	expected := Config{
+		GlobalTTL:     300,
+		GPUPlacement:  GPUPlacement{ReserveMiB: 1024, WaitSeconds: 120},
 		LogLevel:      "info",
 		LogTimeFormat: "",
 		LogToStdout:   LogToStdoutProxy,
@@ -214,6 +216,8 @@ groups:
 		MaxRequestBodyMB: DEFAULT_MAX_REQUEST_BODY_MB,
 		Models: map[string]ModelConfig{
 			"model1": {
+				IdleInherited:      true,
+				UnloadAfter:        300,
 				Cmd:                "path/to/cmd --arg1 one",
 				Proxy:              "http://localhost:8080",
 				Aliases:            []string{"m1", "model-one"},
@@ -227,6 +231,8 @@ groups:
 				UnloadTimeout:      DEFAULT_UNLOAD_TIMEOUT,
 			},
 			"model2": {
+				IdleInherited:      true,
+				UnloadAfter:        300,
 				Cmd:                "path/to/server --arg1 one",
 				Proxy:              "http://localhost:8081",
 				Aliases:            []string{"m2"},
@@ -238,6 +244,8 @@ groups:
 				UnloadTimeout:      DEFAULT_UNLOAD_TIMEOUT,
 			},
 			"model3": {
+				IdleInherited:      true,
+				UnloadAfter:        300,
 				Cmd:                "path/to/cmd --arg1 one",
 				Proxy:              "http://localhost:8081",
 				Aliases:            []string{"mthree"},
@@ -249,6 +257,8 @@ groups:
 				UnloadTimeout:      DEFAULT_UNLOAD_TIMEOUT,
 			},
 			"model4": {
+				IdleInherited:      true,
+				UnloadAfter:        300,
 				Cmd:                "path/to/cmd --arg1 one",
 				Proxy:              "http://localhost:8082",
 				CheckEndpoint:      "/",

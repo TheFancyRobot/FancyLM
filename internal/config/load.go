@@ -8,12 +8,18 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mostlygeek/llama-swap/internal/modellibrary"
+
 	"gopkg.in/yaml.v3"
 )
 
 // LoadConfigFromReader expands macros, applies defaults, and validates the
 // configuration, normalizing legacy and selected router settings.
 func LoadConfigFromReader(r io.Reader) (Config, error) {
+	return loadConfigFromReader(r, nil)
+}
+
+func loadConfigFromReader(r io.Reader, library []modellibrary.Model) (Config, error) {
 	data, err := io.ReadAll(r)
 	if err != nil {
 		return Config{}, err
@@ -46,7 +52,8 @@ func LoadConfigFromReader(r io.Reader) (Config, error) {
 		LogToStdout:        LogToStdoutProxy,
 		MetricsMaxInMemory: 1000,
 		CaptureBuffer:      5,
-		GlobalTTL:          0,
+		GlobalTTL:          300,
+		GPUPlacement:       GPUPlacement{ReserveMiB: 1024, WaitSeconds: 120},
 		UnloadTimeout:      DEFAULT_UNLOAD_TIMEOUT,
 		MaxRequestBodyMB:   DEFAULT_MAX_REQUEST_BODY_MB,
 		UI: UIConfig{Activity: UIActivityConfig{SessionID: []string{
@@ -65,6 +72,14 @@ func LoadConfigFromReader(r io.Reader) (Config, error) {
 
 	if config.HealthCheckTimeout < 15 {
 		config.HealthCheckTimeout = 15
+	}
+
+	if err := config.addLibraryModels(library); err != nil {
+		return Config{}, err
+	}
+
+	if err := config.preparePlacement(); err != nil {
+		return Config{}, err
 	}
 
 	// Apply defaults for performance config when section is missing
@@ -153,6 +168,7 @@ func LoadConfigFromReader(r io.Reader) (Config, error) {
 
 		// set model TTL to globalTTL it is the default value
 		if modelConfig.UnloadAfter == MODEL_CONFIG_DEFAULT_TTL {
+			modelConfig.IdleInherited = true
 			modelConfig.UnloadAfter = config.GlobalTTL
 		}
 
@@ -221,6 +237,8 @@ func LoadConfigFromReader(r io.Reader) (Config, error) {
 		// routing.router.use selects which one is active, so there is no conflict.
 		rs := config.Routing.Router.Settings
 		switch config.Routing.Router.Use {
+		case "gpu":
+			// Dynamic models share the capacity router and process scheduler.
 		case "capacity":
 			if err := ValidateCapacity(rs.Capacity, config.Models); err != nil {
 				return Config{}, fmt.Errorf("routing.router.settings.capacity: %w", err)
@@ -233,7 +251,7 @@ func LoadConfigFromReader(r io.Reader) (Config, error) {
 		case "group", "":
 			config.Groups = rs.Groups
 		default:
-			return Config{}, fmt.Errorf("routing.router.use: unknown router %q (valid: group, matrix, capacity)", config.Routing.Router.Use)
+			return Config{}, fmt.Errorf("routing.router.use: unknown router %q (valid: group, matrix, capacity, gpu)", config.Routing.Router.Use)
 		}
 	}
 
@@ -246,7 +264,7 @@ func LoadConfigFromReader(r io.Reader) (Config, error) {
 		if err := ValidateMatrix(config.Matrix, config.Models); err != nil {
 			return Config{}, fmt.Errorf("matrix: %w", err)
 		}
-	} else if rtr.Use != "capacity" {
+	} else if rtr.Use != "capacity" && rtr.Use != "gpu" {
 		config = AddDefaultGroupToConfig(config)
 
 		// Validate group members
@@ -272,7 +290,7 @@ func LoadConfigFromReader(r io.Reader) (Config, error) {
 	// compiled matrix program stays in one place.
 	if config.Matrix != nil {
 		config.Routing.Router.Use = "matrix"
-	} else if rtr.Use != "capacity" {
+	} else if rtr.Use != "capacity" && rtr.Use != "gpu" {
 		config.Routing.Router.Use = "group"
 	}
 	config.Routing.Router.Settings.Matrix = config.Matrix

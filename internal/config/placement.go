@@ -1,0 +1,123 @@
+package config
+
+import (
+	"fmt"
+	"strings"
+)
+
+// GPUPlacement configures single-host admission. Simulator cards are independent
+// of physical devices and can only be used by simulated workers.
+type GPUPlacement struct {
+	ReserveMiB    int   `yaml:"reserveMiB"`
+	WaitSeconds   int   `yaml:"waitSeconds"`
+	SimulatedGPUs []int `yaml:"simulatedGPUs"`
+	// A one-time physical-ID to engine-device mapping for runtimes without PCI discovery.
+	Devices map[string]map[string]string `yaml:"devices"`
+}
+
+type ModelPlacement struct {
+	Engine        string `yaml:"engine" json:"engine"`
+	Path          string `yaml:"path" json:"path"`
+	Context       int    `yaml:"context" json:"context"`
+	Parallel      int    `yaml:"parallel" json:"parallel"`
+	Executable    string `yaml:"executable" json:"executable"`
+	FitExecutable string `yaml:"fitExecutable" json:"fitExecutable"`
+	Python        string `yaml:"python" json:"python"`
+	Embedding     bool   `yaml:"embedding" json:"embedding"`
+	SimulatedMiB  int    `yaml:"simulatedMiB" json:"simulatedMiB"`
+}
+
+func (c *Config) preparePlacement() error {
+	sim := len(c.GPUPlacement.SimulatedGPUs) > 0
+	for _, size := range c.GPUPlacement.SimulatedGPUs {
+		if size <= 0 {
+			return fmt.Errorf("simulated GPU capacity must be positive")
+		}
+	}
+	if c.GPUPlacement.ReserveMiB < 0 || c.GPUPlacement.WaitSeconds < 1 || c.GPUPlacement.WaitSeconds > 86400 {
+		return fmt.Errorf("gpuPlacement requires nonnegative reserveMiB and waitSeconds between 1 and 86400")
+	}
+	for engine, mapping := range c.GPUPlacement.Devices {
+		switch engine {
+		case "llama.cpp", "sglang", "vllm":
+		default:
+			return fmt.Errorf("gpuPlacement.devices: unknown engine %q", engine)
+		}
+		names := make(map[string]bool)
+		for id, name := range mapping {
+			if strings.TrimSpace(id) == "" || strings.TrimSpace(name) == "" || names[name] || strings.Contains(name, ",") {
+				return fmt.Errorf("gpuPlacement.devices.%s: each physical GPU must name a distinct engine device", engine)
+			}
+			names[name] = true
+		}
+	}
+	managed := false
+	for id, m := range c.Models {
+		p := m.Placement
+		if p == nil {
+			if sim {
+				return fmt.Errorf("%s: simulation requires a simulated worker", id)
+			}
+			continue
+		}
+		managed = true
+		if p.Context == 0 {
+			p.Context = 4096
+		}
+		if p.Parallel == 0 {
+			p.Parallel = 1
+		}
+		if p.Context < 1 || p.Parallel < 1 || p.Context > 1<<26 || p.Parallel > 1024 {
+			return fmt.Errorf("%s: invalid placement context or parallelism", id)
+		}
+		if p.Engine == "" {
+			p.Engine = "llama.cpp"
+		}
+		if sim != (p.Engine == "simulated") {
+			return fmt.Errorf("%s: simulated and physical workers must use separate instances", id)
+		}
+		switch p.Engine {
+		case "simulated":
+			if p.SimulatedMiB <= 0 {
+				return fmt.Errorf("%s: simulatedMiB must be positive", id)
+			}
+		case "llama.cpp", "vllm", "sglang":
+			if p.Path == "" {
+				return fmt.Errorf("%s: placement.path is required", id)
+			}
+		default:
+			return fmt.Errorf("%s: unknown placement engine %q", id, p.Engine)
+		}
+		if (p.Engine == "vllm" || p.Engine == "sglang") && (p.Embedding || p.Executable != "" || p.FitExecutable != "") {
+			return fmt.Errorf("%s: this engine uses placement.python and supports generation only", id)
+		}
+		if m.Cmd != "" || m.CmdStop != "" || m.CheckEndpoint == "none" {
+			return fmt.Errorf("%s: placement manages the foreground command and requires a readiness endpoint", id)
+		}
+	}
+	if sim {
+		c.Performance.Disabled = true
+	}
+	if managed && !sim {
+		if c.Performance.Disabled {
+			return fmt.Errorf("GPU placement requires performance monitoring")
+		}
+		c.Performance.DisableIdlePause = true
+		if len(c.Performance.Monitors) > 0 {
+			liveGPU := false
+			for _, mon := range c.Performance.Monitors {
+				if mon.Use != MonitorSysmon && mon.Use != MonitorTestdataSmi && !c.Performance.MonitorRequiresActiveModel(mon) {
+					liveGPU = true
+					break
+				}
+			}
+			if !liveGPU {
+				return fmt.Errorf("physical GPU placement requires a GPU monitor that samples when idle")
+			}
+		}
+	}
+	if managed && c.Routing.Router.Use == "" && c.Groups == nil && c.Matrix == nil && len(c.Routing.Router.Settings.Groups) == 0 {
+		c.Routing.Router.Use = "gpu"
+	}
+	return nil
+}

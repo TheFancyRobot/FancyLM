@@ -37,6 +37,29 @@
   import { PowerOff, Loader2, ExternalLink, Boxes, Pause, Play, ChevronDown, ChevronRight, SlidersHorizontal, RefreshCw } from "@lucide/svelte";
   import { modelServerPath, groupModelsByPeer, peerLocalModelID } from "../lib/modelUtils";
 
+  import { apiUrl } from "../lib/apiPath";
+  import { gib, type Placement } from "../lib/placement";
+  import ModelSettings from "../components/ModelSettings.svelte";
+  import ModelDirectories from "../components/ModelDirectories.svelte";
+
+  let placement = $state<Placement>();
+  let disconnected = $state(false);
+  async function refreshPlacement() {
+    try {
+      const response = await fetch(apiUrl("/api/placement"));
+      if (response.ok) placement = await response.json();
+    } catch { disconnected = true; }
+  }
+  onMount(() => {
+    const stream = new EventSource(apiUrl("/api/placement/events"));
+    stream.onmessage = event => {
+      placement = JSON.parse(event.data);
+      disconnected = false;
+    };
+    stream.onerror = () => { disconnected = true; };
+    return () => stream.close();
+  });
+
   let unloadingAll = $state(false);
   let togglingPause = $state(false);
 
@@ -266,6 +289,19 @@
       </div>
     {/if}
   </div>
+  {#if !model.peerID && placement?.models[model.id]}
+    {@const runtime = placement.models[model.id]}
+    <div class="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 pb-3 pl-9 text-xs sm:pl-11">
+      {#if runtime.engine}<span>{runtime.engine}</span>{/if}
+      {#each Object.entries(runtime.cards ?? {}) as [id, mib]}
+        <span title={id}>GPU {placement.cards.find(card => card.id === id)?.index ?? id} · {gib(mib)} GiB est.</span>
+      {/each}
+      {#if runtime.waiting}<span role="status">{runtime.waiting}</span>
+      {:else if runtime.active > 0}<span>{runtime.active} active</span>
+      {:else if runtime.expiresAt}<span>Unloads in {Math.max(0, Math.ceil((Date.parse(runtime.expiresAt) - Date.parse(placement.time)) / 1000))}s</span>{/if}
+      <ModelSettings id={model.id} {runtime} onSaved={() => { void refreshPlacement(); void fetchPlaygroundModels(); }}/>
+    </div>
+  {/if}
 {/snippet}
 
 {#snippet modelSection(sectionId: string, title: string, sectionModels: Model[])}
@@ -580,6 +616,7 @@
         </div>
       </div>
     </Card.Header>
+    <ModelDirectories />
   </Card.Root>
 
   <Tabs value={currentTab} onValueChange={(v) => v && modelsDashTab.set(v as ModelsDashTab)}>
@@ -596,6 +633,28 @@
     </TabsList>
 
     <TabsContent value="local" class="mt-2 flex flex-col gap-3 sm:gap-4">
+      {#if disconnected}<p role="status" class="text-muted-foreground text-sm">GPU status disconnected. Reconnecting…</p>{/if}
+      {#if placement && (placement.cards.length > 0 || Object.values(placement.models).some(m => m.engine))}
+        <Card.Root class="gap-3 px-4 py-3">
+          <h2 class="text-sm font-semibold">{placement.simulated ? "Simulated GPU memory" : "GPU memory"}</h2>
+          <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {#each placement.cards as card (card.id)}
+              <div class="min-w-0">
+                <div class="flex items-baseline justify-between gap-2 text-sm">
+                  <span class="font-medium">GPU {card.index}</span>
+                  <span class="text-muted-foreground text-xs tabular-nums">{card.stale ? "Reading unavailable" : gib(card.freeMiB) + " / " + gib(card.totalMiB) + " GiB free"}</span>
+                </div>
+                {#if !card.stale}
+                  <div class="bg-muted my-1.5 h-1.5 overflow-hidden rounded-full" aria-hidden="true">
+                    <div class="bg-primary h-full" style:width={(100 * (1 - card.freeMiB / card.totalMiB)) + "%"}></div>
+                  </div>
+                {/if}
+                <p class="text-muted-foreground truncate text-xs" title={card.id}>{card.name} · {card.id}</p>
+              </div>
+            {:else}<p class="text-muted-foreground text-sm">Waiting for GPU readings</p>{/each}
+          </div>
+        </Card.Root>
+      {/if}
       {#if $groupByClass}
         {#if localClassGroups.length === 0}
           {@render modelSection("local", "Local models", localModels)}
