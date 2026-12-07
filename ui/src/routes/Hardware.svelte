@@ -116,36 +116,26 @@
   }
 </script>
 
-<div class="p-2">
-  <div class="mt-4 mb-4">
-    <h3 class="text-lg font-semibold">Hardware</h3>
-    <p class="text-sm text-muted-foreground">
-      This is an experimental feature. Please share feedback in <a
-        class="underline hover:text-foreground"
-        href="https://github.com/mostlygeek/llama-swap/issues/977">issue 977</a
-      >.
-    </p>
-  </div>
-
+<div class="space-y-4 pb-6">
   {#if loading}
-    <div class="rounded-lg border p-6 text-sm text-muted-foreground">Loading hardware profile…</div>
+    <div class="workspace-panel p-6 text-sm text-muted-foreground" role="status">Loading hardware profile…</div>
   {:else if error || !hardware}
-    <div class="rounded-lg border border-destructive/50 p-6">
-      <h4 class="font-semibold">Hardware detection unavailable</h4>
+    <div class="workspace-panel border-destructive/40 p-6">
+      <h2 class="pb-0 text-base font-semibold">Hardware detection unavailable</h2>
       <p class="mt-1 text-sm text-muted-foreground">{error || "No hardware snapshot was captured at startup."}</p>
     </div>
   {:else}
     <Tabs value="overview">
-      <TabsList variant="line">
+      <TabsList variant="line" class="workspace-tablist w-full justify-start">
         <TabsTrigger value="overview">Overview</TabsTrigger>
-        <TabsTrigger value="summary">Text</TabsTrigger>
+        <TabsTrigger value="summary">Text summary</TabsTrigger>
       </TabsList>
 
       <TabsContent value="overview" class="mt-4">
         <div class="grid gap-4 lg:grid-cols-2">
-          <section class="rounded-lg border p-4">
-            <h4 class="mb-3 text-sm font-semibold text-muted-foreground">System</h4>
-            <dl class="grid grid-cols-[minmax(8rem,auto)_1fr] gap-x-4 gap-y-2 text-sm">
+          <section class="workspace-panel p-4 sm:p-5">
+            <h2 class="mb-3 border-b pb-3 text-base font-semibold">System</h2>
+            <dl class="grid grid-cols-[minmax(6rem,auto)_minmax(0,1fr)] gap-x-4 gap-y-2 text-sm [&>dd]:break-words">
               <dt class="text-muted-foreground">Operating System</dt><dd>{osLabel(hardware)}</dd>
               <dt class="text-muted-foreground">Device</dt><dd>{systemLabel(hardware)}</dd>
               <dt class="text-muted-foreground">Kernel</dt><dd>{shown(hardware.operating_system.kernel)}</dd>
@@ -155,9 +145,9 @@
             </dl>
           </section>
 
-          <section class="rounded-lg border p-4">
-            <h4 class="mb-3 text-sm font-semibold text-muted-foreground">CPU</h4>
-            <dl class="grid grid-cols-[minmax(8rem,auto)_1fr] gap-x-4 gap-y-2 text-sm">
+          <section class="workspace-panel p-4 sm:p-5">
+            <h2 class="mb-3 border-b pb-3 text-base font-semibold">CPU</h2>
+            <dl class="grid grid-cols-[minmax(6rem,auto)_minmax(0,1fr)] gap-x-4 gap-y-2 text-sm [&>dd]:break-words">
               <dt class="text-muted-foreground">Model</dt><dd>{shown(hardware.cpu.model)}</dd>
               <dt class="text-muted-foreground">Vendor</dt><dd>{shown(hardware.cpu.vendor)}</dd>
               <dt class="text-muted-foreground">Sockets</dt><dd>{shown(hardware.cpu.socket_count)}</dd>
@@ -167,9 +157,9 @@
           </section>
         </div>
 
-        <section class="mt-4 rounded-lg border p-4">
+        <section class="workspace-panel mt-4 p-4 sm:p-5">
           <div class="mb-3 flex items-baseline justify-between gap-4">
-            <h4 class="text-sm font-semibold text-muted-foreground">Accelerators</h4>
+            <h2 class="pb-0 text-base font-semibold">Accelerators</h2>
             <span class="text-xs text-muted-foreground">{hardware.accelerators.length} detected</span>
           </div>
           {#if hardware.accelerators.length === 0}
@@ -179,7 +169,7 @@
               {#each hardware.accelerators as accelerator (accelerator.index)}
                 <article class="rounded-md border bg-muted/20 p-3">
                   <div class="mb-3">
-                    <h5 class="font-medium">{acceleratorTitle(accelerator)}</h5>
+                    <h3 class="pb-0 text-sm font-semibold">{acceleratorTitle(accelerator)}</h3>
                     <p class="text-xs text-muted-foreground">{shown(accelerator.vendor)} · {titleCase(accelerator.kind)}</p>
                   </div>
                   <dl class="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 text-sm">
@@ -198,7 +188,7 @@
       </TabsContent>
 
       <TabsContent value="summary" class="mt-4">
-        <section class="rounded-lg border p-4">
+        <section class="workspace-panel p-4 sm:p-5">
           <div class="mb-3 flex items-center justify-between gap-4">
             <p class="text-sm text-muted-foreground">Plain text formatted for sharing in bug reports and support requests.</p>
             <Button variant="outline" size="sm" onclick={copySummary} title="Copy hardware summary">
@@ -219,4 +209,7 @@
       </TabsContent>
     </Tabs>
   {/if}
+  <p class="text-xs text-muted-foreground">
+    Hardware detection is experimental. <a class="underline hover:text-foreground" href="https://github.com/mostlygeek/llama-swap/issues/977">Share feedback</a>.
+  </p>
 </div>

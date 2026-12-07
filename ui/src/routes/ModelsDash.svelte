@@ -31,11 +31,15 @@
   import ModelLoadButton from "../components/ModelLoadButton.svelte";
   import Tag from "../components/Tag.svelte";
   import * as Card from "$lib/components/ui/card/index.js";
+  import * as Collapsible from "$lib/components/ui/collapsible/index.js";
   import { Button } from "$lib/components/ui/button/index.js";
+  import { Input } from "$lib/components/ui/input/index.js";
   import * as DropdownMenu from "$lib/components/ui/dropdown-menu/index.js";
   import { Tabs, TabsList, TabsTrigger, TabsContent } from "$lib/components/ui/tabs/index.js";
-  import { PowerOff, Loader2, ExternalLink, Boxes, Pause, Play, ChevronDown, ChevronRight, SlidersHorizontal, RefreshCw } from "@lucide/svelte";
+  import { PowerOff, Loader2, ExternalLink, Pause, Play, ChevronDown, ChevronRight, SlidersHorizontal, RefreshCw, Search, X } from "@lucide/svelte";
   import { modelServerPath, groupModelsByPeer, peerLocalModelID } from "../lib/modelUtils";
+  import { formatUptime } from "../lib/format";
+  import { screenWidth } from "../stores/theme";
 
   import { apiUrl } from "../lib/apiPath";
   import { gib, type Placement } from "../lib/placement";
@@ -44,6 +48,7 @@
 
   let placement = $state<Placement>();
   let disconnected = $state(false);
+  let gpuMemoryOpen = $state<boolean>();
   async function refreshPlacement() {
     try {
       const response = await fetch(apiUrl("/api/placement"));
@@ -123,15 +128,25 @@
     $showUnlisted ? $models : $models.filter((m) => !m.unlisted)
   );
   let localModels = $derived(visibleModels.filter((model) => !model.peerID));
+  let query = $state("");
+  let normalizedQuery = $derived(query.trim().toLowerCase());
+
+  function matchesQuery(model: Model): boolean {
+    return [model.id, model.name, ...(model.aliases ?? [])].some(
+      (value) => value?.toLowerCase().includes(normalizedQuery),
+    );
+  }
+
+  let matchingLocalModels = $derived(localModels.filter(matchesQuery));
   // Sections in MODEL_CLASS_ORDER with only the non-empty ones rendered, so a
   // fleet without video models never sees an empty Video card.
   let localClassGroups = $derived(
-    groupModelsByClass(localModels).filter((group) => group.models.length > 0)
+    groupModelsByClass(matchingLocalModels).filter((group) => group.models.length > 0)
   );
   // Unified view: one list, same locale-aware order the sections use, so
   // switching modes does not reshuffle models that stay visible.
   let sortedLocalModels = $derived(
-    [...localModels].sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true }))
+    [...matchingLocalModels].sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true }))
   );
   let peerModels = $derived(visibleModels.filter((model) => model.peerID));
   // One section per configured peer from /api/peers, so a peer without
@@ -145,6 +160,16 @@
     }
     return groups.sort((a, b) => a.peerID.localeCompare(b.peerID, undefined, { numeric: true }));
   });
+  let matchingPeerGroups = $derived(
+    normalizedQuery
+      ? peerGroups
+          .map((group) => ({
+            ...group,
+            models: group.peerID.toLowerCase().includes(normalizedQuery) ? group.models : group.models.filter(matchesQuery),
+          }))
+          .filter((group) => group.models.length > 0 || group.peerID.toLowerCase().includes(normalizedQuery))
+      : peerGroups,
+  );
 
   // Tabs with nothing to show are hidden; Local stays as the empty state when
   // every tab is empty. A stored tab that is hidden (no profiles configured
@@ -230,118 +255,133 @@
   }
 </script>
 
-{#snippet modelRow(model: Model, indented = false)}
+{#snippet modelRow(model: Model)}
   {@const percent = loadingPercent(model)}
   {@const message = loadingMessage(model)}
-  <div class={`hover:bg-muted/50 relative flex items-center gap-3 py-2.5 pr-3 sm:pr-4 ${indented ? "pl-9 sm:pl-10" : "pl-3 sm:pl-4"}`}>
-    {#if !model.peerID}
-      <span class={`size-2.5 shrink-0 rounded-full ${statusDotColor(model)}`}></span>
-    {/if}
-    <a
-      href="/models/{encodeURIComponent(model.id)}"
-      use:link
-      class="min-w-0 flex-1"
-    >
-      <div class="truncate text-sm font-medium">{model.name || (indented ? peerLocalModelID(model) : model.id)}</div>
-      <div class="text-muted-foreground truncate text-xs">
-        {model.id}
-        {#if model.aliases && model.aliases.length > 0}
-          · {model.aliases.join(", ")}
+  {@const displayName = model.name || (model.peerID ? peerLocalModelID(model) : model.id)}
+  {@const runtime = model.peerID ? undefined : placement?.models[model.id]}
+  {@const badges = $showCapabilityTags ? listCapabilityBadges(model) : []}
+  <li class="relative grid min-w-0 gap-3 px-4 py-4 hover:bg-muted/35 sm:px-5 sm:py-5 md:grid-cols-[minmax(0,1fr)_auto] md:items-center md:gap-6">
+    <div class="min-w-0 space-y-2">
+      <div class="space-y-1">
+        <a
+          href="/models/{encodeURIComponent(model.id)}"
+          use:link
+          class="block w-fit max-w-full rounded-sm text-[0.975rem] leading-snug font-semibold wrap-anywhere hover:text-primary hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+        >{displayName}</a>
+        {#if displayName !== model.id}
+          <p class="text-sm leading-relaxed wrap-anywhere text-muted-foreground">{model.id}</p>
+        {/if}
+        {#if model.aliases?.length}
+          <p class="text-sm leading-relaxed wrap-anywhere text-muted-foreground">Aliases: {model.aliases.join(", ")}</p>
         {/if}
       </div>
-      {#if message}
-        <div class="text-muted-foreground truncate text-xs italic" title={message}>{message}</div>
-      {/if}
-    </a>
-    {#if $showCapabilityTags}
-      {@const badges = listCapabilityBadges(model)}
-      {#if badges.length > 0}
-        <div class="hidden min-w-0 flex-wrap items-center gap-1 sm:flex">
-          {#each badges as badge (badge.key)}
-            <Tag class={`px-1.5 text-[0.625rem] ${capabilityBadgeClass[badge.key] ?? ""}`}>{badge.label}</Tag>
+      {#if runtime || badges.length > 0 || model.unlisted}
+        <div class="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm leading-snug text-muted-foreground">
+          {#if runtime?.engine}<span>{runtime.engine}</span>{/if}
+          {#if runtime && runtime.seconds > 0}
+            <span title={`${runtime.seconds} seconds (${runtime.source})`}>
+              Idle timeout <span class="font-medium text-foreground">{formatUptime(runtime.seconds * 1000)}</span>
+            </span>
+          {/if}
+          {#each Object.entries(runtime?.cards ?? {}) as [id, mib] (id)}
+            <span title={id}>GPU {placement?.cards.find((card) => card.id === id)?.index ?? id} · {gib(mib)} GiB est.</span>
           {/each}
+          {#if runtime?.waiting}
+            <span class="text-[var(--warning-text)]" role="status">{runtime.waiting}</span>
+          {:else if runtime && runtime.active > 0}
+            <span>{runtime.active} active {runtime.active === 1 ? "request" : "requests"}</span>
+          {:else if runtime?.expiresAt && placement}
+            <span>Unloads in {formatUptime(Date.parse(runtime.expiresAt) - Date.parse(placement.time))}</span>
+          {/if}
+          {#if badges.length > 0 || model.unlisted}
+            <div class="flex flex-wrap items-center gap-1.5">
+              {#each badges as badge (badge.key)}
+                <Tag class={capabilityBadgeClass[badge.key] ?? ""}>{badge.label}</Tag>
+              {/each}
+              {#if model.unlisted}<Tag>Unlisted</Tag>{/if}
+            </div>
+          {/if}
         </div>
       {/if}
-    {/if}
-    <span class="text-muted-foreground text-xs uppercase tracking-wide">
-      {model.state}{#if percent !== undefined}&nbsp;<span class="tabular-nums">{percent}%</span>{/if}
-    </span>
-    {#if model.unlisted}
-      <Tag class="px-1.5 text-[0.625rem] uppercase">unlisted</Tag>
-    {/if}
-    {#if !model.peerID}
-      <a
-        href={modelServerPath(model.id)}
-        target="_blank"
-        rel="noopener noreferrer"
-        class="text-muted-foreground hover:text-foreground"
-        title="Open model server"
-        aria-label="Open model server"
-      >
-        <ExternalLink class="size-4" />
-      </a>
-      <ModelLoadButton {model} />
-    {/if}
+      {#if message}
+        <p class="text-sm leading-relaxed wrap-anywhere text-muted-foreground">{message}</p>
+      {/if}
+    </div>
+
+    <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 md:justify-end">
+      <span class={[
+        "inline-flex min-h-7 shrink-0 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium capitalize tabular-nums",
+        model.state === "ready" ? "bg-success/12 text-success" : "bg-muted text-muted-foreground",
+      ]}>
+        {#if !model.peerID}
+          <span class={["size-1.5 rounded-full", statusDotColor(model)]} aria-hidden="true"></span>
+        {/if}
+        {model.state}{#if percent !== undefined} · {percent}%{/if}
+      </span>
+      {#if !model.peerID}
+        <div class="flex shrink-0 items-center gap-1">
+          {#if runtime}
+            <ModelSettings id={model.id} {runtime} onSaved={() => { void refreshPlacement(); void fetchPlaygroundModels(); }} />
+          {/if}
+          <a
+            href={modelServerPath(model.id)}
+            target="_blank"
+            rel="noopener noreferrer"
+            class="grid size-9 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring"
+            title="Open model server"
+            aria-label="Open model server"
+          >
+            <ExternalLink class="size-4" />
+          </a>
+          <ModelLoadButton {model} />
+        </div>
+      {/if}
+    </div>
+
     {#if percent !== undefined}
-      <!-- Loading progress; the percentage next to the state carries it for screen readers. -->
-      <div aria-hidden="true" class="bg-muted absolute inset-x-0 bottom-0 h-0.5">
-        <div class="bg-warning h-full transition-[width] duration-500" style:width="{percent}%"></div>
+      <div aria-hidden="true" class="absolute inset-x-0 bottom-0 h-0.5 bg-muted">
+        <div class="h-full bg-warning transition-[width] duration-500 motion-reduce:transition-none" style:width="{percent}%"></div>
       </div>
     {/if}
-  </div>
-  {#if !model.peerID && placement?.models[model.id]}
-    {@const runtime = placement.models[model.id]}
-    <div class="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 pb-3 pl-9 text-xs sm:pl-11">
-      {#if runtime.engine}<span>{runtime.engine}</span>{/if}
-      {#each Object.entries(runtime.cards ?? {}) as [id, mib]}
-        <span title={id}>GPU {placement.cards.find(card => card.id === id)?.index ?? id} · {gib(mib)} GiB est.</span>
-      {/each}
-      {#if runtime.waiting}<span role="status">{runtime.waiting}</span>
-      {:else if runtime.active > 0}<span>{runtime.active} active</span>
-      {:else if runtime.expiresAt}<span>Unloads in {Math.max(0, Math.ceil((Date.parse(runtime.expiresAt) - Date.parse(placement.time)) / 1000))}s</span>{/if}
-      <ModelSettings id={model.id} {runtime} onSaved={() => { void refreshPlacement(); void fetchPlaygroundModels(); }}/>
-    </div>
-  {/if}
+  </li>
 {/snippet}
 
 {#snippet modelSection(sectionId: string, title: string, sectionModels: Model[])}
-  {@const collapsed = isSectionCollapsed(sectionId)}
+  {@const collapsed = !normalizedQuery && isSectionCollapsed(sectionId)}
   {@const readyCount = sectionModels.filter((m) => m.state === "ready").length}
   <Card.Root class="shrink-0 gap-0 overflow-hidden py-0">
-    <Card.Header class="shrink-0 border-b px-3 py-2.5 sm:px-4">
+    <h2 class="p-0">
       <button
         type="button"
-        class="flex w-full cursor-pointer items-center gap-2"
+        class={["flex min-h-13 w-full items-center gap-2 px-4 py-3 text-left hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring sm:px-5", !collapsed && "border-b"]}
+        disabled={!!normalizedQuery}
         onclick={() => toggleSection(sectionId)}
         aria-expanded={!collapsed}
       >
         <span
-          class={`size-2.5 shrink-0 rounded-full ${sectionStatusDotColor(sectionModels)}`}
+          class={["size-2.5 shrink-0 rounded-full", sectionStatusDotColor(sectionModels)]}
           role="img"
           aria-label={`${readyCount} of ${sectionModels.length} ready`}
         ></span>
-        <Card.Title class="text-sm">{title}</Card.Title>
-        <span class="text-muted-foreground text-xs">{sectionModels.length}</span>
+        <span class="text-base font-semibold">{title}</span>
+        <span class="rounded-md bg-muted px-1.5 py-0.5 text-xs font-medium text-muted-foreground tabular-nums">{sectionModels.length}</span>
         <ChevronDown
-          class={`text-muted-foreground ml-auto size-4 shrink-0 transition-transform ${collapsed ? "-rotate-90" : ""}`}
+          class={["ml-auto size-4 shrink-0 text-muted-foreground transition-transform motion-reduce:transition-none", collapsed && "-rotate-90"]}
           aria-hidden="true"
         />
       </button>
-    </Card.Header>
+    </h2>
     {#if !collapsed}
-      <Card.Content class="p-0">
       {#if sectionModels.length === 0}
-        <div class="text-muted-foreground px-3 py-6 sm:px-4 text-center text-sm">
-          No {title.toLowerCase()} available
-        </div>
+        <p class="px-4 py-9 text-center text-sm text-muted-foreground">No {title.toLowerCase()} available</p>
       {:else}
-        <div class="divide-y">
+        <ul class="divide-y" role="list">
           {#each sectionModels as model (model.id)}
             {@render modelRow(model)}
           {/each}
-        </div>
+        </ul>
       {/if}
-    </Card.Content>
     {/if}
   </Card.Root>
 {/snippet}
@@ -349,22 +389,23 @@
 {#snippet peerSection()}
   <Card.Root class="shrink-0 gap-0 overflow-hidden py-0">
     <Card.Content class="p-0">
-    {#if peerGroups.length === 0}
+    {#if matchingPeerGroups.length === 0}
       <div class="text-muted-foreground px-3 py-6 sm:px-4 text-center text-sm">
-        No peer models available
+        {normalizedQuery ? "No peer models match your search." : "No peer models available."}
       </div>
     {:else}
       <div class="divide-y">
-        {#each peerGroups as group (group.peerID)}
+        {#each matchingPeerGroups as group (group.peerID)}
           {@const key = `peer:${group.peerID}`}
-          {@const peerCollapsed = isSectionCollapsed(key)}
+          {@const peerCollapsed = !normalizedQuery && isSectionCollapsed(key)}
           {@const refreshing = refreshingPeers[group.peerID] === true}
           {@const refreshError = peerRefreshErrors[group.peerID] ?? peerStatus[group.peerID]?.catalog?.lastError}
           <div>
-            <div class="bg-muted/30 flex items-center gap-2 px-3 py-1.5 sm:px-4">
+            <div class="flex min-h-13 items-center gap-3 bg-muted/30 px-4 py-2.5 sm:px-5">
               <button
                 type="button"
                 class="flex min-w-0 flex-1 cursor-pointer items-center gap-2"
+                disabled={!!normalizedQuery}
                 onclick={() => toggleSection(key)}
                 aria-expanded={!peerCollapsed}
               >
@@ -391,15 +432,15 @@
               </Button>
             </div>
             {#if !peerCollapsed}
-              <div class="divide-y border-t">
-                {#each group.models as model (model.id)}
-                  {@render modelRow(model, true)}
-                {:else}
-                  <div class="text-muted-foreground py-3 pr-3 pl-9 text-sm sm:pr-4 sm:pl-10">
-                    No models from this peer
-                  </div>
-                {/each}
-              </div>
+              {#if group.models.length > 0}
+                <ul class="divide-y border-t" role="list">
+                  {#each group.models as model (model.id)}
+                    {@render modelRow(model)}
+                  {/each}
+                </ul>
+              {:else}
+                <p class="border-t px-4 py-5 text-sm text-muted-foreground sm:px-5">No models from this peer</p>
+              {/if}
             {/if}
           </div>
         {/each}
@@ -564,19 +605,16 @@
   </DropdownMenu.Root>
 {/snippet}
 
-<div class="flex min-h-full flex-col gap-3 p-0 sm:gap-4 sm:p-2">
+<div class="flex min-h-full flex-col gap-4 pb-5">
   <Card.Root class="shrink-0 gap-0 overflow-hidden py-0">
-    <Card.Header class="shrink-0 gap-2 border-b px-3 py-2.5 sm:px-4 sm:py-3">
+    <Card.Header class="shrink-0 gap-2 px-3 py-3 sm:px-4">
       <div class="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
-        <div class="flex min-w-0 items-center gap-2">
-          <Boxes class="size-5 shrink-0" />
-          <Card.Title class="text-lg">Models</Card.Title>
-          <span class="text-muted-foreground truncate text-sm">
-            ({visibleModels.length} of {$models.length})
-          </span>
-          <span class="text-muted-foreground text-xs uppercase tracking-wide">
+        <div class="flex min-w-0 flex-wrap items-center gap-2">
+          <span class={["inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-xs font-semibold", readyCount > 0 ? "bg-success/12 text-success" : "bg-muted text-muted-foreground"]}>
+            <span class="size-1.5 rounded-full bg-current" aria-hidden="true"></span>
             {readyCount} ready
           </span>
+          <span class="text-sm text-muted-foreground">{visibleModels.length} of {$models.length} models shown</span>
         </div>
         <div class="flex items-center gap-2 sm:ml-auto">
           <Button
@@ -596,7 +634,7 @@
             {:else}
               <Pause class="size-3.5" />
             {/if}
-            {$inferencePaused ? "Resume" : "Pause"}
+            {$inferencePaused ? "Resume inference" : "Pause inference"}
           </Button>
           <Button
             variant="outline"
@@ -610,7 +648,7 @@
             {:else}
               <PowerOff class="size-3.5" />
             {/if}
-            Unload All
+            Unload all
           </Button>
           {@render displayOptions()}
         </div>
@@ -619,10 +657,10 @@
     <ModelDirectories />
   </Card.Root>
 
-  <Tabs value={currentTab} onValueChange={(v) => v && modelsDashTab.set(v as ModelsDashTab)}>
+  <Tabs value={currentTab} onValueChange={(v) => v && modelsDashTab.set(v as ModelsDashTab)} class="gap-3">
     <TabsList
       variant="line"
-      class="max-w-full justify-start overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+      class="workspace-tablist w-full max-w-full justify-start overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
     >
       {#each tabs as tab (tab.id)}
         <TabsTrigger value={tab.id} class="flex-none px-2">
@@ -632,32 +670,69 @@
       {/each}
     </TabsList>
 
-    <TabsContent value="local" class="mt-2 flex flex-col gap-3 sm:gap-4">
+    {#if currentTab === "local" || currentTab === "peers"}
+      <div class="relative w-full max-w-sm">
+        <Search class="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+        <Input type="search" aria-label="Search models" placeholder="Search models by name or ID" class="h-10 bg-card pr-10 pl-9 [&::-webkit-search-cancel-button]:hidden" bind:value={query} />
+        {#if query}
+          <Button variant="ghost" size="icon-sm" aria-label="Clear model search" class="absolute top-1/2 right-1.5 -translate-y-1/2" onclick={() => (query = "")}>
+            <X class="size-4" />
+          </Button>
+        {/if}
+      </div>
+    {/if}
+
+    <TabsContent value="local" class="mt-2 flex flex-col gap-5 sm:gap-6">
       {#if disconnected}<p role="status" class="text-muted-foreground text-sm">GPU status disconnected. Reconnecting…</p>{/if}
       {#if placement && (placement.cards.length > 0 || Object.values(placement.models).some(m => m.engine))}
-        <Card.Root class="gap-3 px-4 py-3">
-          <h2 class="text-sm font-semibold">{placement.simulated ? "Simulated GPU memory" : "GPU memory"}</h2>
-          <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {#each placement.cards as card (card.id)}
-              <div class="min-w-0">
-                <div class="flex items-baseline justify-between gap-2 text-sm">
-                  <span class="font-medium">GPU {card.index}</span>
-                  <span class="text-muted-foreground text-xs tabular-nums">{card.stale ? "Reading unavailable" : gib(card.freeMiB) + " / " + gib(card.totalMiB) + " GiB free"}</span>
-                </div>
-                {#if !card.stale}
-                  <div class="bg-muted my-1.5 h-1.5 overflow-hidden rounded-full" aria-hidden="true">
-                    <div class="bg-primary h-full" style:width={(100 * (1 - card.freeMiB / card.totalMiB)) + "%"}></div>
-                  </div>
+        <Card.Root class="gap-0 p-0">
+          <Collapsible.Root open={gpuMemoryOpen ?? $screenWidth !== "xs"} onOpenChange={(open) => gpuMemoryOpen = open}>
+            <h2 class="p-0">
+              <Collapsible.Trigger class="group flex min-h-13 w-full items-center gap-2 px-4 py-3 text-left text-base font-semibold hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring sm:px-5">
+                {placement.simulated ? "Simulated GPU memory" : "GPU memory"}
+                {#if placement.cards.length}
+                  <span class="rounded-md bg-muted px-1.5 py-0.5 text-xs font-medium text-muted-foreground tabular-nums">{placement.cards.length}</span>
                 {/if}
-                <p class="text-muted-foreground truncate text-xs" title={card.id}>{card.name} · {card.id}</p>
-              </div>
-            {:else}<p class="text-muted-foreground text-sm">Waiting for GPU readings</p>{/each}
-          </div>
+                <ChevronDown class="ml-auto size-4 shrink-0 text-muted-foreground transition-transform group-data-[state=open]:rotate-180 motion-reduce:transition-none" aria-hidden="true" />
+              </Collapsible.Trigger>
+            </h2>
+            <Collapsible.Content>
+              <ul class="grid grid-cols-[repeat(auto-fit,minmax(min(100%,9rem),1fr))] gap-3 px-4 pt-1 pb-4 sm:grid-cols-[repeat(auto-fit,minmax(min(100%,14rem),1fr))] sm:px-5 sm:pb-5" role="list">
+                {#each [...placement.cards].sort((a, b) => a.index - b.index) as card (card.id)}
+                  {@const used = Math.max(0, Math.min(card.totalMiB - card.freeMiB, card.totalMiB))}
+                  <li class="min-w-0 space-y-3 rounded-lg border bg-muted/35 p-3 sm:p-4">
+                    <div class="min-w-0 space-y-0.5">
+                      <h3 class="pb-0 text-sm leading-tight font-semibold">GPU {card.index}</h3>
+                      <p class="text-sm leading-snug wrap-anywhere text-muted-foreground">{card.name}</p>
+                    </div>
+                    {#if card.stale || card.totalMiB <= 0}
+                      <p class="py-2 text-sm text-muted-foreground">Reading unavailable</p>
+                    {:else}
+                      <div class="space-y-2">
+                        <p class="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 text-xs text-muted-foreground">
+                          <span class="text-xl leading-none font-semibold tracking-tight text-foreground tabular-nums">{gib(card.freeMiB)} GiB</span>
+                          <span>free of {gib(card.totalMiB)} GiB</span>
+                        </p>
+                        <div class="h-1.5 overflow-hidden rounded-full bg-muted" aria-hidden="true">
+                          <div class="h-full rounded-full bg-chart-2" style:width={(100 * (1 - used / card.totalMiB)) + "%"}></div>
+                        </div>
+                      </div>
+                    {/if}
+                    <p class="font-mono text-xs wrap-anywhere text-muted-foreground">{card.id}</p>
+                  </li>
+                {:else}
+                  <li class="text-sm text-muted-foreground">Waiting for GPU readings</li>
+                {/each}
+              </ul>
+            </Collapsible.Content>
+          </Collapsible.Root>
         </Card.Root>
       {/if}
-      {#if $groupByClass}
+      {#if normalizedQuery && matchingLocalModels.length === 0}
+        <p class="workspace-panel p-6 text-sm text-muted-foreground" role="status">No local models match your search.</p>
+      {:else if $groupByClass}
         {#if localClassGroups.length === 0}
-          {@render modelSection("local", "Local models", localModels)}
+          {@render modelSection("local", "Local models", matchingLocalModels)}
         {:else}
           {#each localClassGroups as group (group.class)}
             {@render modelSection(

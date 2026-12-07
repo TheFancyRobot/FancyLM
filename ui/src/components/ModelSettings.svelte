@@ -2,6 +2,8 @@
   import { apiUrl } from "../lib/apiPath";
   import type { ModelRuntime } from "../lib/placement";
   import { Button } from "$lib/components/ui/button/index.js";
+  import * as Dialog from "$lib/components/ui/dialog/index.js";
+  import { formatUptime } from "../lib/format";
   import { Settings2 } from "@lucide/svelte";
 
   let { id, runtime, onSaved }: { id: string; runtime: ModelRuntime; onSaved: () => void } = $props();
@@ -39,29 +41,42 @@
   }
 </script>
 
-{#if editing}
-  <form aria-label={"Settings for " + id} class="bg-muted/30 grid w-full gap-3 rounded-md border p-3 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]" onsubmit={(event) => { event.preventDefault(); void save(); }}>
-    <label class="grid gap-1.5 font-medium">Model label
-      <input bind:value={label} maxlength="200" placeholder={runtime.defaultLabel || id} class="bg-background min-w-0 rounded border px-2.5 py-2 text-sm text-foreground" />
-    </label>
-    {#if runtime.seconds > 0}
-      <label class="grid gap-1.5 font-medium">Idle timeout (seconds)
-        <input type="number" bind:value={seconds} min="1" max="2147483647" step="1" placeholder={runtime.source === "override" ? "Configured timeout" : String(runtime.seconds)}
-          class="bg-background min-w-0 rounded border px-2.5 py-2 text-sm text-foreground" />
+<Dialog.Root open={editing} onOpenChange={(open) => {
+  if (open) edit();
+  else if (!saving) editing = false;
+}}>
+  <Dialog.Trigger aria-label={"Configure " + id} title="Configure model">
+    {#snippet child({ props })}
+      <Button {...props} variant="ghost" size="icon" class="size-9 text-muted-foreground">
+        <Settings2 class="size-4" />
+      </Button>
+    {/snippet}
+  </Dialog.Trigger>
+  <Dialog.Content class="max-h-[calc(100dvh-2rem)] overflow-y-auto p-5 sm:max-w-lg sm:p-6" showCloseButton={!saving}>
+    <Dialog.Header class="min-w-0 pr-7">
+      <Dialog.Title>Model settings</Dialog.Title>
+      <Dialog.Description class="wrap-anywhere">{id}</Dialog.Description>
+    </Dialog.Header>
+    <form class="grid gap-4" onsubmit={(event) => { event.preventDefault(); void save(); }}>
+      <label class="grid gap-1.5 font-medium">Model label
+        <input bind:value={label} maxlength="200" placeholder={runtime.defaultLabel || id} class="min-w-0 rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground" />
       </label>
-    {/if}
-    <div class="text-muted-foreground space-y-1 sm:col-span-2">
-      <p>Leave a field blank to use its configured value. Clients send the model ID <code class="break-all">{id}</code>.</p>
-      {#if runtime.path}<p class="break-all">Server path · {runtime.path}</p>{/if}
-    </div>
-    <div class="flex gap-2 sm:col-span-2">
-      <Button type="submit" size="sm" disabled={saving}>{saving ? "Saving…" : "Save settings"}</Button>
-      <Button type="button" size="sm" variant="ghost" disabled={saving} onclick={() => editing = false}>Cancel</Button>
-    </div>
-    {#if error}<span role="alert" class="text-destructive sm:col-span-2">{error}</span>{/if}
-  </form>
-{:else}
-  {#if runtime.seconds > 0}<span>Idle timeout {runtime.seconds}s · {runtime.source}</span>{/if}
-  <button type="button" class="text-muted-foreground hover:text-foreground inline-flex items-center gap-1 underline underline-offset-4"
-    aria-label={"Configure " + id} onclick={edit}><Settings2 class="size-3.5" />Configure</button>
-{/if}
+      {#if runtime.seconds > 0}
+        <label class="grid gap-1.5 font-medium">Idle timeout (seconds)
+          <input type="number" bind:value={seconds} min="1" max="2147483647" step="1" placeholder={runtime.source === "override" ? "Configured timeout" : String(runtime.seconds)}
+            class="min-w-0 rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground" />
+          <span class="text-xs font-normal text-muted-foreground">Current timeout: {formatUptime(runtime.seconds * 1000)} ({runtime.source})</span>
+        </label>
+      {/if}
+      <div class="space-y-1 text-xs leading-relaxed text-muted-foreground">
+        <p>Leave a field blank to use its configured value.</p>
+        {#if runtime.path}<p class="wrap-anywhere">Server path: {runtime.path}</p>{/if}
+      </div>
+      {#if error}<p role="alert" class="text-destructive">{error}</p>{/if}
+      <Dialog.Footer>
+        <Button type="button" variant="outline" disabled={saving} onclick={() => editing = false}>Cancel</Button>
+        <Button type="submit" disabled={saving}>{saving ? "Saving…" : "Save settings"}</Button>
+      </Dialog.Footer>
+    </form>
+  </Dialog.Content>
+</Dialog.Root>

@@ -1,14 +1,14 @@
 <script lang="ts">
+  import type { Component } from "svelte";
   import { link } from "svelte-spa-router";
-  import { FerrisWheel, Boxes, Activity, Cat, ScrollText, Gauge, Cpu, Sun, Moon, Monitor, ChevronRight, Settings, CircleQuestionMark, Network } from "@lucide/svelte";
+  import { Activity, AudioLines, Boxes, Cat, ChevronRight, CircleHelp, Cpu, FlaskConical, Gauge, Network, ScrollText, Settings, X } from "@lucide/svelte";
   import * as Sidebar from "$lib/components/ui/sidebar/index.js";
   import * as Collapsible from "$lib/components/ui/collapsible/index.js";
-  import { Button } from "$lib/components/ui/button/index.js";
-  import { toggleTheme, themeMode, appTitle, defaultAppTitle } from "../stores/theme";
+  import { appTitle, defaultAppTitle } from "../stores/theme";
   import { currentRoute } from "../stores/route";
   import { playgroundActivity, docsAgentStreaming } from "../stores/playgroundActivity";
   import { performanceEnabled, models, tailcatStatus, helpAgentEnabled } from "../stores/api";
-  import { showUnlistedModels, groupByClass } from "../stores/modelDisplay";
+  import { showUnlistedModels, groupByClass, modelsDashTab } from "../stores/modelDisplay";
   import { modelsMenuOpen, peersMenuOpen, modelsGroupsCollapsed } from "../stores/sidebar";
   import { groupModelsByClass, modelClassLabels, sectionStatusDotColor } from "../lib/modelClasses";
   import type { Model } from "../lib/types";
@@ -34,10 +34,6 @@
   function handleBlur(e: FocusEvent): void {
     const target = e.currentTarget as HTMLElement;
     handleTitleChange(target.textContent || "");
-  }
-
-  function isActive(path: string, current: string): boolean {
-    return path === "/" ? current === "/" : current.startsWith(path);
   }
 
   // On small viewports the sidebar is an overlay drawer; collapse it when
@@ -72,6 +68,10 @@
     }
     return $models.some((model) => model.peerID && model.id === id);
   });
+  let modelsActive = $derived(
+    $currentRoute.startsWith("/models/") ? !peerModelRoute : $currentRoute === "/models" && $modelsDashTab !== "peers",
+  );
+  let peersActive = $derived(peerModelRoute || ($currentRoute === "/models" && $modelsDashTab === "peers"));
   let localClassGroups = $derived(
     groupModelsByClass(visibleLocalModels).filter((group) => group.models.length > 0),
   );
@@ -117,7 +117,7 @@
       isActive={$currentRoute === `/models/${encodeURIComponent(model.id)}`}
     >
       {#snippet child({ props })}
-        <a href="/models/{encodeURIComponent(model.id)}" use:link {...props} title={model.id}>
+        <a href="/models/{encodeURIComponent(model.id)}" use:link {...props} title={model.id} aria-current={$currentRoute === `/models/${encodeURIComponent(model.id)}` ? "page" : undefined}>
           <!-- Peer models have no load state to show, and are listed under their peer. -->
           {#if model.peerID}
             <MiddleTruncate text={peerLocalModelID(model)} class="flex-1" />
@@ -189,36 +189,24 @@
       onOpenChange={(v) => peersMenuOpen.set(v)}
       class="gap-0"
     >
-      <Sidebar.MenuButton isActive={peerModelRoute} tooltipContent="Peers">
+      <Sidebar.MenuButton isActive={peersActive} tooltipContent="Peers">
         {#snippet child({ props })}
-          <a href="/models" use:link {...props}>
+          <a href="/models" use:link {...props} aria-current={peersActive && $currentRoute === "/models" ? "page" : undefined} onclick={() => modelsDashTab.set("peers")}>
             <Network />
             <span>Peers</span>
-            <span class="text-sidebar-foreground/50 ml-auto text-xs tabular-nums">{visiblePeerModels.length}</span>
-            <span
-              class="transition-transform duration-200 {$peersMenuOpen ? 'rotate-90' : ''}"
-              role="button"
-              tabindex="0"
-              aria-label="Toggle peers section"
-              onclick={(e) => {
-                e.preventDefault();
-                e.stopPropagation();
-                peersMenuOpen.update((v) => !v);
-              }}
-              onkeydown={(e) => {
-                if (e.key === 'Enter' || e.key === ' ') {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  peersMenuOpen.update((v) => !v);
-                }
-              }}
-            >
-              <ChevronRight />
-            </span>
+            <span class="ml-auto text-xs tabular-nums text-sidebar-foreground/70">{visiblePeerModels.length}</span>
           </a>
         {/snippet}
       </Sidebar.MenuButton>
-      <Collapsible.Content>
+      <Sidebar.MenuAction
+        type="button"
+        aria-label="Toggle peer model list"
+        aria-expanded={$peersMenuOpen}
+        onclick={() => peersMenuOpen.update((open) => !open)}
+      >
+        <ChevronRight class={$peersMenuOpen ? "rotate-90" : ""} />
+      </Sidebar.MenuAction>
+      <Collapsible.Content class="max-h-[min(32dvh,18rem)] overflow-y-auto">
         <ul class="m-0 flex min-w-0 flex-col gap-0.5 p-0">
           {#each peerGroups as group (group.peerID)}
             <li>
@@ -240,207 +228,130 @@
   </Sidebar.MenuItem>
 {/snippet}
 
-<!-- Sits below the inference-paused banner; see --banner-h in App.svelte. -->
-<Sidebar.Root collapsible="icon" class="top-[var(--banner-h,0px)] h-[calc(100svh-var(--banner-h,0px))]">
-  <Sidebar.Header>
-    <div class="flex items-center gap-2 px-2 py-1.5">
-      <div class="flex shrink-0 items-center justify-center">
-        <ConnectionStatus />
+{#snippet navItem(href: string, label: string, Icon: Component, busy = false)}
+  {@const active = $currentRoute === href || (href === "/" && $currentRoute === "/activity")}
+  <Sidebar.MenuItem>
+    <Sidebar.MenuButton isActive={active} tooltipContent={label}>
+      {#snippet child({ props })}
+        <a {href} use:link {...props} aria-current={active ? "page" : undefined}>
+          <Icon />
+          <span class={busy ? "activity-link" : ""}>{label}</span>
+        </a>
+      {/snippet}
+    </Sidebar.MenuButton>
+  </Sidebar.MenuItem>
+{/snippet}
+
+<Sidebar.Root
+  collapsible="icon"
+  class="workspace-nav top-[var(--banner-h,0px)] h-[calc(100dvh-var(--banner-h,0px))] [&_[data-slot=sidebar-inner]]:bg-sidebar data-[mobile=true]:bg-sidebar"
+>
+  <Sidebar.Header class="min-h-16 justify-center border-b px-2 sm:min-h-22">
+    <div class="flex min-w-0 items-center gap-3 px-2 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0">
+      <span class="workspace-brand grid size-9 shrink-0 place-items-center rounded-[0.7rem]" aria-hidden="true">
+        <AudioLines class="size-5" strokeWidth={2.4} />
+      </span>
+      <div class="min-w-0 group-data-[collapsible=icon]:hidden">
+        <span
+          contenteditable="plaintext-only"
+          aria-label="Workspace name"
+          role="textbox"
+          tabindex="0"
+          class="block truncate rounded-sm text-base font-semibold tracking-tight text-sidebar-foreground outline-none hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-sidebar-ring"
+          onblur={handleBlur}
+          onkeydown={handleKeyDown}
+        >{$appTitle}</span>
+        <span class="block truncate text-xs text-muted-foreground">Inference console</span>
       </div>
-      <h1
-        contenteditable="true"
-        class="truncate pb-0 text-base font-semibold outline-none rounded-md px-1 hover:bg-sidebar-accent group-data-[collapsible=icon]:hidden"
-        onblur={handleBlur}
-        onkeydown={handleKeyDown}
-      >
-        {$appTitle}
-      </h1>
+      {#if sidebarCtx.isMobile}
+        <button
+          type="button"
+          class="ml-auto grid size-9 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-sidebar-ring"
+          aria-label="Close sidebar"
+          onclick={() => sidebarCtx.setOpenMobile(false)}
+        >
+          <X class="size-4" />
+        </button>
+      {/if}
     </div>
   </Sidebar.Header>
 
-  <Sidebar.Content>
-    <Sidebar.Group>
-      <Sidebar.GroupContent>
-        <Sidebar.Menu class="gap-1">
-          <Sidebar.MenuItem>
-            <Sidebar.MenuButton isActive={$currentRoute === "/" || isActive("/activity", $currentRoute)} tooltipContent="Activity">
-              {#snippet child({ props })}
-                <a href="/" use:link {...props}>
-                  <Activity />
-                  <span>Activity</span>
-                </a>
-              {/snippet}
-            </Sidebar.MenuButton>
-          </Sidebar.MenuItem>
-
-          {#if $tailcatStatus.enabled}
+  <Sidebar.Content class="gap-2 pt-2">
+    <nav aria-label="Main navigation">
+      <Sidebar.Group class="px-3 group-data-[collapsible=icon]:px-2">
+        <Sidebar.GroupLabel class="text-muted-foreground">Workspace</Sidebar.GroupLabel>
+        <Sidebar.GroupContent>
+          <Sidebar.Menu class="gap-1">
+            {@render navItem("/", "Activity", Activity)}
             <Sidebar.MenuItem>
-              <Sidebar.MenuButton isActive={isActive("/tailcat", $currentRoute)} tooltipContent="Tailcat">
-                {#snippet child({ props })}
-                  <a href="/tailcat" use:link {...props}>
-                    <Cat />
-                    <span>Tailcat</span>
-                  </a>
-                {/snippet}
-              </Sidebar.MenuButton>
+              <Collapsible.Root open={$modelsMenuOpen} class="gap-0">
+                <Sidebar.MenuButton isActive={modelsActive} tooltipContent="Models">
+                  {#snippet child({ props })}
+                    <a href="/models" use:link {...props} aria-current={modelsActive && $currentRoute === "/models" ? "page" : undefined} onclick={() => modelsDashTab.set("local")}>
+                      <Boxes />
+                      <span>Models</span>
+                    </a>
+                  {/snippet}
+                </Sidebar.MenuButton>
+                <Sidebar.MenuAction
+                  type="button"
+                  aria-label="Toggle local model list"
+                  aria-expanded={$modelsMenuOpen}
+                  onclick={() => modelsMenuOpen.update((open) => !open)}
+                >
+                  <ChevronRight class={$modelsMenuOpen ? "rotate-90" : ""} />
+                </Sidebar.MenuAction>
+                <Collapsible.Content class="max-h-[min(32dvh,18rem)] overflow-y-auto">
+                  {#if $groupByClass}
+                    <ul class="m-0 flex min-w-0 flex-col gap-0.5 p-0">
+                      {#each localClassGroups as group (group.class)}
+                        {@render categoryGroupItem(group.class, modelClassLabels[group.class], group.models)}
+                      {/each}
+                    </ul>
+                  {:else if sortedLocalModels.length > 0}
+                    <Sidebar.MenuSub class="my-0.5">
+                      {#each sortedLocalModels as model (model.id)}
+                        {@render modelMenuItem(model)}
+                      {/each}
+                    </Sidebar.MenuSub>
+                  {/if}
+                </Collapsible.Content>
+              </Collapsible.Root>
             </Sidebar.MenuItem>
-          {/if}
+            {#if peerGroups.length > 0}
+              {@render peersMenuItem()}
+            {/if}
+            {@render navItem("/playground", "Playground", FlaskConical, $playgroundActivity)}
+          </Sidebar.Menu>
+        </Sidebar.GroupContent>
+      </Sidebar.Group>
 
-          <Sidebar.MenuItem>
-            <Sidebar.MenuButton isActive={isActive("/playground", $currentRoute)} tooltipContent="Playground">
-              {#snippet child({ props })}
-                <a href="/playground" use:link {...props}>
-                  <FerrisWheel />
-                  <span class={$playgroundActivity ? "activity-link" : ""}>Playground</span>
-                </a>
-              {/snippet}
-            </Sidebar.MenuButton>
-          </Sidebar.MenuItem>
-
-          <Sidebar.MenuItem>
-            <Collapsible.Root
-              open={$modelsMenuOpen}
-              onOpenChange={(v) => modelsMenuOpen.set(v)}
-              class="gap-0"
-            >
-              <Sidebar.MenuButton
-                isActive={$currentRoute.startsWith("/models") && !peerModelRoute}
-                tooltipContent="Models"
-              >
-                {#snippet child({ props })}
-                  <a href="/models" use:link {...props}>
-                    <Boxes />
-                    <span>Models</span>
-                    <span
-                      class="ml-auto transition-transform duration-200 {$modelsMenuOpen ? 'rotate-90' : ''}"
-                      role="button"
-                      tabindex="0"
-                      aria-label="Toggle models section"
-                      onclick={(e) => {
-                        e.preventDefault();
-                        e.stopPropagation();
-                        modelsMenuOpen.update((v) => !v);
-                      }}
-                      onkeydown={(e) => {
-                        if (e.key === 'Enter' || e.key === ' ') {
-                          e.preventDefault();
-                          e.stopPropagation();
-                          modelsMenuOpen.update((v) => !v);
-                        }
-                      }}
-                    >
-                      <ChevronRight />
-                    </span>
-                  </a>
-                {/snippet}
-              </Sidebar.MenuButton>
-              <Collapsible.Content>
-                {#if $groupByClass}
-                  <ul class="m-0 flex min-w-0 flex-col gap-0.5 p-0">
-                    {#each localClassGroups as group (group.class)}
-                      {@render categoryGroupItem(group.class, modelClassLabels[group.class], group.models)}
-                    {/each}
-                  </ul>
-                {:else if sortedLocalModels.length > 0}
-                  <Sidebar.MenuSub class="my-0.5">
-                    {#each sortedLocalModels as model (model.id)}
-                      {@render modelMenuItem(model)}
-                    {/each}
-                  </Sidebar.MenuSub>
-                {/if}
-              </Collapsible.Content>
-            </Collapsible.Root>
-          </Sidebar.MenuItem>
-
-          {#if peerGroups.length > 0}
-            {@render peersMenuItem()}
-          {/if}
-
-          <Sidebar.MenuItem>
-            <Sidebar.MenuButton isActive={isActive("/logs", $currentRoute)} tooltipContent="Logs">
-              {#snippet child({ props })}
-                <a href="/logs" use:link {...props}>
-                  <ScrollText />
-                  <span>Logs</span>
-                </a>
-              {/snippet}
-            </Sidebar.MenuButton>
-          </Sidebar.MenuItem>
-
-          {#if $performanceEnabled}
-            <Sidebar.MenuItem>
-              <Sidebar.MenuButton isActive={isActive("/performance", $currentRoute)} tooltipContent="Performance">
-                {#snippet child({ props })}
-                  <a href="/performance" use:link {...props}>
-                    <Gauge />
-                    <span>Performance</span>
-                  </a>
-                {/snippet}
-              </Sidebar.MenuButton>
-            </Sidebar.MenuItem>
-          {/if}
-
-          <Sidebar.MenuItem>
-            <Sidebar.MenuButton isActive={isActive("/hardware", $currentRoute)} tooltipContent="Hardware">
-              {#snippet child({ props })}
-                <a href="/hardware" use:link {...props}>
-                  <Cpu />
-                  <span>Hardware</span>
-                </a>
-              {/snippet}
-            </Sidebar.MenuButton>
-          </Sidebar.MenuItem>
-        </Sidebar.Menu>
-      </Sidebar.GroupContent>
-    </Sidebar.Group>
+      <Sidebar.Group class="px-3 group-data-[collapsible=icon]:px-2">
+        <Sidebar.GroupLabel class="text-muted-foreground">Infrastructure</Sidebar.GroupLabel>
+        <Sidebar.GroupContent>
+          <Sidebar.Menu class="gap-1">
+            {#if $performanceEnabled}
+              {@render navItem("/performance", "Performance", Gauge)}
+            {/if}
+            {@render navItem("/hardware", "Hardware", Cpu)}
+            {@render navItem("/logs", "Logs", ScrollText)}
+            {#if $tailcatStatus.enabled}
+              {@render navItem("/tailcat", "Tailcat", Cat)}
+            {/if}
+          </Sidebar.Menu>
+        </Sidebar.GroupContent>
+      </Sidebar.Group>
+    </nav>
   </Sidebar.Content>
 
-  <Sidebar.Footer>
-    {#if $helpAgentEnabled}
-      <Sidebar.Menu>
-        <Sidebar.MenuItem>
-          <Sidebar.MenuButton isActive={isActive("/help", $currentRoute)} tooltipContent="Help">
-            {#snippet child({ props })}
-              <a href="/help" use:link {...props}>
-                <CircleQuestionMark />
-                <span class={$docsAgentStreaming ? "activity-link" : ""}>Help</span>
-              </a>
-            {/snippet}
-          </Sidebar.MenuButton>
-        </Sidebar.MenuItem>
-      </Sidebar.Menu>
-    {/if}
-
-    <div
-      class="flex items-center justify-between gap-2 group-data-[collapsible=icon]:flex-col-reverse"
-    >
-      <Sidebar.MenuButton
-        isActive={isActive("/settings", $currentRoute)}
-        tooltipContent="Settings"
-      >
-        {#snippet child({ props })}
-          <a href="/settings" use:link {...props}>
-            <Settings />
-            <span>Settings</span>
-          </a>
-        {/snippet}
-      </Sidebar.MenuButton>
-      <Button
-        variant="ghost"
-        size="icon"
-        onclick={toggleTheme}
-        title="Toggle theme (current: {$themeMode})"
-      >
-        {#if $themeMode === "system"}
-          <Monitor />
-        {:else if $themeMode === "light"}
-          <Sun />
-        {:else}
-          <Moon />
-        {/if}
-        <span class="sr-only">Toggle theme</span>
-      </Button>
-    </div>
+  <Sidebar.Footer class="gap-3 border-t px-3 py-3 group-data-[collapsible=icon]:px-2">
+    <Sidebar.Menu class="gap-1">
+      {#if $helpAgentEnabled}
+        {@render navItem("/help", "Help", CircleHelp, $docsAgentStreaming)}
+      {/if}
+      {@render navItem("/settings", "Settings", Settings)}
+    </Sidebar.Menu>
+    <ConnectionStatus />
   </Sidebar.Footer>
   <Sidebar.Rail />
 </Sidebar.Root>

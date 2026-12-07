@@ -5,12 +5,15 @@
   import { connectionState } from "../stores/theme";
   import { persistentStore } from "../stores/persistent";
   import {
+    activeFilterCount,
     emptyActivityFilters,
     normalizeActivityFilters,
     type ActivityFilters,
   } from "../lib/activityFilters";
   import ActivityStats from "../components/ActivityStats.svelte";
   import ActivityTable from "../components/ActivityTable.svelte";
+  import { Button } from "$lib/components/ui/button/index.js";
+  import { CircleAlert, RefreshCw, WifiOff } from "@lucide/svelte";
 
   const storedPageSize = persistentStore<number>("activity-page-size", 25);
   const storedFilters = persistentStore<ActivityFilters>(
@@ -20,9 +23,10 @@
 
   let rows = $state<ActivityLogEntry[]>([]);
   let stats = $state<ActivityStatsData | null>(null);
+  let refreshFailed = $state(false);
   let page = $state(1);
   let limit = $state($storedPageSize);
-  let sort = $state("id");
+  let sort = $state("time");
   let order = $state<"asc" | "desc">("desc");
   let total = $state(0);
   let totalPages = $state(0);
@@ -51,7 +55,10 @@
       total = activity.total;
       totalPages = activity.total_pages;
       stats = activityStats;
+      refreshFailed = false;
     } catch (error) {
+      if (id !== requestID) return;
+      refreshFailed = true;
       console.error("Failed to refresh activity:", error);
     }
   }
@@ -119,14 +126,31 @@
   $effect(() => {
     return () => {
       if (refreshTimer !== null) clearTimeout(refreshTimer);
+      requestID++;
     };
   });
 </script>
 
-<div class="p-2">
-  <div class="mt-4 mb-4">
-    <ActivityStats {stats} />
-  </div>
+<div class="space-y-4 pb-5">
+  {#if $connectionState === "disconnected" || refreshFailed}
+    <div
+      role="status"
+      class="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-warning/30 bg-[var(--warning-surface)] px-3 py-2 text-sm text-[var(--warning-text)] sm:px-4"
+    >
+      {#if $connectionState === "disconnected"}
+        <WifiOff class="size-4 shrink-0" aria-hidden="true" />
+        <span>{stats ? "Disconnected. Showing the last received activity." : "Activity is unavailable while the server is disconnected."}</span>
+      {:else}
+        <CircleAlert class="size-4 shrink-0" aria-hidden="true" />
+        <span>{stats ? "Couldn’t refresh activity. Showing the last received results." : "Couldn’t load activity."}</span>
+        <Button variant="ghost" size="sm" class="ml-auto" onclick={refreshActivity}>
+          <RefreshCw class="size-3.5" /> Retry
+        </Button>
+      {/if}
+    </div>
+  {/if}
+
+  <ActivityStats {stats} />
 
   <ActivityTable
     metrics={rows}
@@ -145,7 +169,9 @@
     onSortChange={setSort}
     {filters}
     onFiltersChange={setFilters}
-    cardClass="min-h-[30rem] overflow-auto"
-    emptyMessage="No activity recorded"
+    title="Request history"
+    emptyMessage={!stats
+      ? refreshFailed || $connectionState === "disconnected" ? "Request history is unavailable." : "Loading request history…"
+      : activeFilterCount(filters) > 0 ? "No requests match these filters." : "No requests recorded on this page."}
   />
 </div>

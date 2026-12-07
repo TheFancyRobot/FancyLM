@@ -16,6 +16,7 @@
     FlexRender,
     createSvelteTable,
     renderComponent,
+    renderSnippet,
   } from "$lib/components/ui/data-table/index.js";
   import * as Table from "$lib/components/ui/table/index.js";
   import * as Card from "$lib/components/ui/card/index.js";
@@ -35,7 +36,6 @@
     Download,
     GripVertical,
     ListFilter,
-    X,
   } from "@lucide/svelte";
   import FilterDrawer from "./activity-table/FilterDrawer.svelte";
   import { activeFilterCount, type ActivityFilters } from "../lib/activityFilters";
@@ -112,28 +112,28 @@
   }
 
   function buildColumnMeta(withModel: boolean, withSource: boolean): ColMeta[] {
-    const cols: ColMeta[] = [
-      { id: "id", label: "ID", defaultVisible: true },
-      { id: "time", label: "Time", defaultVisible: true },
-    ];
-    if (withSource) cols.push({ id: "src", label: "Source/Caller", defaultVisible: true });
+    const cols: ColMeta[] = [{ id: "time", label: "Time", defaultVisible: true }];
     if (withModel) cols.push({ id: "model", label: "Model", defaultVisible: true });
     cols.push(
-      { id: "task", label: "Task", defaultVisible: true },
-      { id: "req_path", label: "Path", defaultVisible: false },
       { id: "resp_status_code", label: "Status", defaultVisible: true },
+      { id: "task", label: "Task", defaultVisible: true },
+      { id: "duration", label: "Duration", defaultVisible: true },
+      { id: "prompt_speed", label: "Prefill", defaultVisible: true },
+      { id: "gen_speed", label: "Decode", defaultVisible: true },
+      { id: "capture", label: "Capture", defaultVisible: true },
+    );
+    if (withSource) cols.push({ id: "src", label: "Source/Caller", defaultVisible: false });
+    cols.push(
+      { id: "id", label: "ID", defaultVisible: false },
+      { id: "req_path", label: "Path", defaultVisible: false },
       { id: "resp_content_type", label: "Content-Type", defaultVisible: false },
-      { id: "cached", label: "Cached", defaultVisible: true },
-      { id: "prompt", label: "Prompt", defaultVisible: true },
-      { id: "generated", label: "Generated", defaultVisible: true },
+      { id: "cached", label: "Cached", defaultVisible: false },
+      { id: "prompt", label: "Prompt", defaultVisible: false },
+      { id: "generated", label: "Generated", defaultVisible: false },
       { id: "drafted", label: "Drafted", defaultVisible: false },
       { id: "draft_acc_per_round", label: "Accepted/Round", defaultVisible: false },
       { id: "draft_per_round", label: "Drafted/Round", defaultVisible: false },
-      { id: "prompt_speed", label: "Prefill", defaultVisible: true },
-      { id: "gen_speed", label: "Decode", defaultVisible: true },
-      { id: "duration", label: "Duration", defaultVisible: true },
-      { id: "capture", label: "Capture", defaultVisible: true },
-      { id: "meta", label: "Meta", defaultVisible: false }
+      { id: "meta", label: "Meta", defaultVisible: false },
     );
     return cols;
   }
@@ -432,7 +432,7 @@
         id: "resp_status_code",
         accessorKey: "resp_status_code",
         header: "Status",
-        cell: ({ row }) => String(row.original.resp_status_code || "-"),
+        cell: ({ row }) => renderSnippet(httpStatus, row.original.resp_status_code),
       },
       {
         id: "resp_content_type",
@@ -750,69 +750,82 @@
   }
 </script>
 
+{#snippet httpStatus(status: number)}
+  {#if status > 0}
+    {@const tone = status >= 500 ? "bg-destructive/10 text-destructive" : status >= 400 ? "bg-warning/12 text-[var(--warning-text)]" : status >= 200 && status < 300 ? "bg-success/12 text-success" : "bg-muted text-muted-foreground"}
+    <span class="inline-flex min-w-9 justify-center rounded-md px-1.5 py-0.5 text-xs font-semibold tabular-nums {tone}" aria-label="HTTP {status}">
+      {status}
+    </span>
+  {:else}
+    <span class="text-muted-foreground" aria-label="No HTTP status">—</span>
+  {/if}
+{/snippet}
+
 {#if showInflight}
 <Card.Root class="relative p-3">
-  <div class="flex items-center gap-2 pr-16 text-sm">
-    <span class="text-muted-foreground text-xs uppercase tracking-wider">In-flight Requests</span>
-    <span>
-      <span class="font-semibold">{inflightRequests.length}</span> active
-    </span>
+  <div class="flex items-center gap-3 pr-18">
+    <h2 class="pb-0 text-sm font-semibold">In-flight requests</h2>
+    <span class={[
+      "rounded-md px-2 py-0.5 text-xs font-medium tabular-nums",
+      inflightRequests.length ? "bg-success/12 text-success" : "bg-muted text-muted-foreground",
+    ]}>{inflightRequests.length} active</span>
   </div>
 
-  <div class="absolute right-2 top-2 flex items-center gap-1">
-    <DropdownMenu.Root>
-      <DropdownMenu.Trigger
-        class="text-muted-foreground hover:bg-muted inline-flex size-6 items-center justify-center rounded-full"
-        title="Select in-flight columns"
-      >
-        <Columns3 class="size-4" />
-      </DropdownMenu.Trigger>
-      <DropdownMenu.Content align="end" class="min-w-[18rem] max-h-[60vh] overflow-y-auto p-0">
-        <DropdownMenu.Label class="text-muted-foreground border-b px-3 py-2 text-xs font-medium uppercase tracking-wider">
-          Columns <span class="text-[10px] normal-case tracking-normal">(drag to reorder)</span>
-        </DropdownMenu.Label>
-        {#each inflightColumnOrder as columnId (columnId)}
-          <div
-            animate:flip={{ duration: 200 }}
-            draggable="true"
-            role="button"
-            tabindex="-1"
-            aria-label="Drag to reorder {inflightColumnLabelMap[columnId] ?? columnId}"
-            ondragstart={(event) => handleInflightColDragStart(event, columnId)}
-            ondragover={(event) => handleInflightColDragOver(event, columnId)}
-            ondrop={handleInflightColDrop}
-            ondragend={clearInflightColumnDrag}
-            class={inflightDragColId === columnId ? "opacity-40" : ""}
-          >
-            <DropdownMenu.CheckboxItem
-              checked={inflightColumnVisibility[columnId] !== false}
-              onCheckedChange={(visible) => toggleInflightColumn(columnId, !!visible)}
-              closeOnSelect={false}
+  {#if inflightRequests.length > 0}
+    <div class="absolute right-2 top-2 flex items-center gap-1">
+      <DropdownMenu.Root>
+        <DropdownMenu.Trigger
+          class="text-muted-foreground hover:bg-muted inline-flex size-6 items-center justify-center rounded-full"
+          title="Select in-flight columns"
+        >
+          <Columns3 class="size-4" />
+        </DropdownMenu.Trigger>
+        <DropdownMenu.Content align="end" class="min-w-[18rem] max-h-[60vh] overflow-y-auto p-0">
+          <DropdownMenu.Label class="text-muted-foreground border-b px-3 py-2 text-xs font-medium uppercase tracking-wider">
+            Columns <span class="text-[10px] normal-case tracking-normal">(drag to reorder)</span>
+          </DropdownMenu.Label>
+          {#each inflightColumnOrder as columnId (columnId)}
+            <div
+              animate:flip={{ duration: 200 }}
+              draggable="true"
+              role="button"
+              tabindex="-1"
+              aria-label="Drag to reorder {inflightColumnLabelMap[columnId] ?? columnId}"
+              ondragstart={(event) => handleInflightColDragStart(event, columnId)}
+              ondragover={(event) => handleInflightColDragOver(event, columnId)}
+              ondrop={handleInflightColDrop}
+              ondragend={clearInflightColumnDrag}
+              class={inflightDragColId === columnId ? "opacity-40" : ""}
             >
-              <GripVertical class="text-muted-foreground/50 size-4 cursor-grab active:cursor-grabbing" />
-              <span class="flex-1">{inflightColumnLabelMap[columnId] ?? columnId}</span>
-            </DropdownMenu.CheckboxItem>
-          </div>
-        {/each}
-      </DropdownMenu.Content>
-    </DropdownMenu.Root>
+              <DropdownMenu.CheckboxItem
+                checked={inflightColumnVisibility[columnId] !== false}
+                onCheckedChange={(visible) => toggleInflightColumn(columnId, !!visible)}
+                closeOnSelect={false}
+              >
+                <GripVertical class="text-muted-foreground/50 size-4 cursor-grab active:cursor-grabbing" />
+                <span class="flex-1">{inflightColumnLabelMap[columnId] ?? columnId}</span>
+              </DropdownMenu.CheckboxItem>
+            </div>
+          {/each}
+        </DropdownMenu.Content>
+      </DropdownMenu.Root>
 
-    <Button
-      variant="ghost"
-      size="icon-xs"
-      class="text-muted-foreground rounded-full"
-      onclick={() => setInflightOpen(!inflightOpen)}
-      title={inflightOpen ? "Hide in-flight requests" : "Show in-flight requests"}
-    >
-      {#if inflightOpen}
-        <X />
-      {:else}
-        <ChevronDown />
-      {/if}
-    </Button>
-  </div>
+      <Button
+        variant="ghost"
+        size="icon-xs"
+        class="text-muted-foreground rounded-full"
+        onclick={() => setInflightOpen(!inflightOpen)}
+        title={inflightOpen ? "Hide in-flight requests" : "Show in-flight requests"}
+        aria-expanded={inflightOpen}
+        aria-label={inflightOpen ? "Hide in-flight requests" : "Show in-flight requests"}
+      >
+        <ChevronDown class={inflightOpen ? "rotate-180" : ""} />
+      </Button>
+    </div>
 
-  {#if inflightOpen}
+  {/if}
+
+  {#if inflightOpen && inflightRequests.length > 0}
     <div class="mt-2 overflow-x-auto">
       <Table.Root class="min-w-full">
         <Table.Header>
@@ -862,12 +875,6 @@
                 </Table.Cell>
               {/each}
             </Table.Row>
-          {:else}
-            <Table.Row>
-              <Table.Cell colspan={Math.max(visibleInflightColumns.length, 1)} class="text-muted-foreground py-4 text-center text-sm">
-                No in-flight requests
-              </Table.Cell>
-            </Table.Row>
           {/each}
         </Table.Body>
       </Table.Root>
@@ -877,49 +884,48 @@
 {/if}
 
 <Card.Root class="mt-3 shrink-0 gap-0 overflow-hidden py-0 {cardClass}">
-  <Card.Header class="flex items-center justify-between border-b px-4 py-2">
-    <div class="flex items-center gap-2">
+  <Card.Header class="flex min-h-12 flex-wrap items-center justify-between gap-2 border-b px-3 py-2 sm:px-4">
+    <div class="flex min-w-0 items-center gap-2">
       {#if title}
-        <Card.Title class="text-sm font-semibold">
-          {title}
-          <span class="text-muted-foreground text-xs font-normal">({total})</span>
-        </Card.Title>
+        <h2 class="pb-0 text-sm font-semibold">{title}</h2>
+        <span class="rounded-md bg-muted px-1.5 py-0.5 text-xs tabular-nums text-muted-foreground">{total.toLocaleString()}</span>
       {/if}
     </div>
     <div class="flex items-center gap-2">
       <button
         type="button"
-        class="hover:bg-muted inline-flex size-7 items-center justify-center rounded-[min(var(--radius-md),12px)]"
+        class="inline-flex min-h-8 items-center justify-center gap-1.5 rounded-md px-2 text-muted-foreground hover:bg-muted hover:text-foreground"
         title="Export as markdown"
+        aria-label="Export as markdown"
         onclick={openExport}
       >
         <Download class="size-4" />
+        <span class="hidden text-xs font-medium sm:inline">Export</span>
       </button>
       {#if filtersEnabled}
         <button
           type="button"
-          class="hover:bg-muted relative inline-flex size-7 items-center justify-center rounded-[min(var(--radius-md),12px)] {filterOpen
-            ? 'bg-muted'
-            : ''}"
+          class={["relative inline-flex min-h-8 items-center justify-center gap-1.5 rounded-md border px-2 text-xs font-medium hover:bg-muted", filterOpen && "border-primary/45 bg-accent text-accent-foreground"]}
           title={filterOpen ? "Hide filters" : "Show filters"}
+          aria-label={filterOpen ? "Hide filters" : "Show filters"}
           aria-expanded={filterOpen}
           onclick={() => setFilterOpen(!filterOpen)}
         >
           <ListFilter class="size-4" />
+          <span class="hidden sm:inline">Filters</span>
           {#if filterCount > 0}
-            <span
-              class="bg-primary absolute -right-0.5 -top-0.5 size-2 rounded-full"
-              aria-hidden="true"
-            ></span>
+            <span class="rounded-sm bg-primary px-1 text-primary-foreground tabular-nums">{filterCount}</span>
           {/if}
         </button>
       {/if}
       <DropdownMenu.Root>
         <DropdownMenu.Trigger
-          class="hover:bg-muted inline-flex size-7 items-center justify-center rounded-[min(var(--radius-md),12px)]"
+          class="inline-flex min-h-8 items-center justify-center gap-1.5 rounded-md border px-2 text-xs font-medium hover:bg-muted"
           title="Select columns"
+          aria-label="Select columns"
         >
           <Columns3 class="size-4" />
+          <span class="hidden sm:inline">Columns</span>
         </DropdownMenu.Trigger>
         <DropdownMenu.Content align="end" class="min-w-[18rem] max-h-[60vh] overflow-y-auto p-0">
           <DropdownMenu.Label class="text-muted-foreground border-b px-3 py-2 text-xs font-medium uppercase tracking-wider">
@@ -979,7 +985,12 @@
         {#each table.getHeaderGroups() as headerGroup (headerGroup.id)}
           <Table.Row>
             {#each headerGroup.headers as header (header.id)}
-              <Table.Head class={thClass} colspan={header.colSpan}>
+              {@const sortDirection = header.column.getIsSorted()}
+              <Table.Head
+                class={thClass}
+                colspan={header.colSpan}
+                aria-sort={sortDirection === "asc" ? "ascending" : sortDirection === "desc" ? "descending" : undefined}
+              >
                 {#if !header.isPlaceholder}
                   {#if header.column.getCanSort()}
                     {@const sorted = header.column.getIsSorted()}
@@ -1013,7 +1024,7 @@
         {/each}
         {#if table.getRowModel().rows.length === 0}
           <Table.Row>
-            <Table.Cell colspan={visibleColumnCount} class="text-muted-foreground py-6 text-center text-sm">
+            <Table.Cell colspan={visibleColumnCount} class="text-muted-foreground py-10 text-center text-sm">
               {emptyMessage}
             </Table.Cell>
           </Table.Row>
@@ -1049,8 +1060,9 @@
             <Button
               variant={pageNumber === page ? "secondary" : "ghost"}
               size="sm"
-              class="h-7 min-w-7 px-2 text-xs"
+              class={["h-7 min-w-7 px-2 text-xs", Math.abs(pageNumber - page) > 1 && "max-sm:hidden"]}
               onclick={() => setServerPage(pageNumber)}
+              aria-current={pageNumber === page ? "page" : undefined}
               disabled={pageNumber === page}
             >
               {pageNumber}

@@ -32,7 +32,7 @@
   import SegmentedControl from "../components/SegmentedControl.svelte";
   import * as Card from "$lib/components/ui/card/index.js";
   import { Button } from "$lib/components/ui/button/index.js";
-  import { Play, PowerOff } from "@lucide/svelte";
+  import { Pause, Play, PowerOff } from "@lucide/svelte";
 
   const WINDOWS = [
     { label: "5m", ms: 5 * 60_000 },
@@ -46,18 +46,24 @@
   let store = $state<PerfStore>(emptyStore());
   let loaded = $state(false);
   let disabled = $state(false);
+  let disconnected = $state(false);
   // monitors paused until a model loads (unless disableIdlePause)
   let waitingForModel = $state<string[]>([]);
   let paused = $state(false);
-  // server clock minus browser clock, so the window ends at the server's now
-  let clockOffset = 0;
   let to = $state(Date.now());
   const from = $derived(to - WINDOWS[Math.min($selectedWindow, WINDOWS.length - 1)].ms);
+  let refreshID = 0;
+  let polling = false;
 
   async function poll() {
+    if (polling) return;
+    polling = true;
+    const id = ++refreshID;
     const resp = await fetchPerformance(store.latest || undefined);
-    // a request started before Pause must not move the paused window
-    if (!resp || paused) return;
+    polling = false;
+    if (paused || id !== refreshID) return;
+    disconnected = !resp;
+    if (!resp) return;
     // keep polling while off, so the page recovers when it is turned on
     disabled = !resp.enabled;
     if (disabled) {
@@ -66,7 +72,6 @@
       return;
     }
     waitingForModel = resp.waitingForModel ?? [];
-    clockOffset = resp.now - Date.now();
     to = resp.now;
     store = mergeResponse(store, resp, resp.now - KEEP_MS);
     loaded = true;
@@ -89,6 +94,7 @@
     };
     document.addEventListener("visibilitychange", onVisibility);
     return () => {
+      refreshID++;
       if (timer) clearInterval(timer);
       document.removeEventListener("visibilitychange", onVisibility);
       hoverTime.set(null);
@@ -97,10 +103,8 @@
 
   function togglePause() {
     paused = !paused;
-    if (!paused) {
-      to = Date.now() + clockOffset;
-      poll();
-    }
+    if (paused) refreshID++;
+    if (!paused) poll();
     schedule();
   }
 
@@ -290,44 +294,49 @@
   const one = (points: Points, fill = true): ChartSeries[] => [{ points, color: C1, fill }];
 </script>
 
-<div class="perf-root space-y-4 pb-8">
-  <!-- header -->
-  <div class="flex flex-wrap items-center justify-between gap-2">
-    <div class="flex items-baseline gap-3">
-      <h2 class="text-xl font-semibold text-foreground">Performance</h2>
+<div class="perf-root space-y-5 pb-8">
+  <div class="workspace-panel flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-3 py-2.5 sm:px-4">
+    <div class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+      <span class="inline-flex items-center gap-2 text-sm font-medium">
+        <span class={["size-2 rounded-full", paused || disconnected || disabled ? "bg-warning" : loaded ? "bg-success" : "bg-muted-foreground"]} aria-hidden="true"></span>
+        {paused ? "Updates paused" : disconnected ? "Reconnecting" : disabled ? "Monitoring disabled" : loaded ? "Live readings" : "Connecting"}
+      </span>
       {#if $hoverTime !== null}
-        <span class="text-sm tabular-nums text-muted-foreground">
-          {timeFmt.format($hoverTime)} · {ago($hoverTime)}
+        <span class="text-xs tabular-nums text-muted-foreground">
+          Selected: {timeFmt.format($hoverTime)} · {ago($hoverTime)}
         </span>
+      {:else if loaded && !disabled}
+        <span class="text-xs tabular-nums text-muted-foreground">Last update {timeFmt.format(to)}</span>
       {/if}
     </div>
-    <div class="flex items-center gap-2">
-      <SegmentedControl items={WINDOWS} selected={$selectedWindow} onSelect={(i) => ($selectedWindow = i)} />
-      <Button variant="outline" size="sm" onclick={togglePause} title={paused ? "Resume updates" : "Pause updates"}>
+    <div class="flex flex-wrap items-center gap-2">
+      <SegmentedControl label="Time range" items={WINDOWS} selected={$selectedWindow} onSelect={(i) => ($selectedWindow = i)} />
+      <Button variant="outline" size="sm" onclick={togglePause} aria-label={paused ? "Resume updates" : "Pause updates"}>
         {#if paused}
-          <Play /> Paused
+          <Play /> Resume
         {:else}
-          <span class="relative mr-0.5 flex size-2">
-            <span class="absolute inline-flex size-full animate-ping rounded-full bg-[var(--perf-1)] opacity-60"></span>
-            <span class="relative inline-flex size-2 rounded-full bg-[var(--perf-1)]"></span>
-          </span>
-          Live
+          <Pause /> Pause
         {/if}
       </Button>
     </div>
   </div>
 
-  {#if !loaded}
-    <Card.Root class="p-6 text-sm text-muted-foreground">Loading…</Card.Root>
+  {#if disconnected}
+    <p role="status" class="rounded-lg border border-warning/30 bg-[var(--warning-surface)] px-4 py-2 text-sm text-[var(--warning-text)]">
+      {loaded && !disabled ? "Readings are out of date. Showing the last available measurements." : "Couldn’t load performance readings. Retrying…"}
+    </p>
+  {/if}
+  {#if !loaded && !disconnected}
+    <Card.Root class="p-6 text-sm text-muted-foreground">Loading performance readings…</Card.Root>
   {:else if disabled}
     <Card.Root class="p-6 text-sm text-muted-foreground">
       Performance monitoring is turned off (<code>performance.disabled: true</code> in the config).
     </Card.Root>
-  {:else}
+  {:else if loaded}
     <!-- GPUs -->
     <section class="space-y-2">
       <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-        <h3 class="text-sm font-semibold uppercase tracking-wide text-muted-foreground">GPU</h3>
+        <h2 class="pb-0 text-base font-semibold">GPU</h2>
         {#if gpuRows.length}
           <span class="text-sm text-foreground">{gpuSummary.label}</span>
           {#if gpuSummary.mem}<span class="text-sm tabular-nums text-muted-foreground">{gpuSummary.mem}</span>{/if}
@@ -374,7 +383,7 @@
                       >{shortGpuName(r.dev.name)}</span
                     >
                   </div>
-                  <div class="truncate font-mono text-[10px] text-muted-foreground/70" title={r.dev.id}>
+                  <div class="truncate font-mono text-[11px] text-muted-foreground" title={r.dev.id}>
                     {r.dev.id}
                   </div>
                 </div>
@@ -466,7 +475,7 @@
     <!-- System -->
     <section class="space-y-2">
       <div class="flex flex-wrap items-baseline gap-x-3">
-        <h3 class="text-sm font-semibold uppercase tracking-wide text-muted-foreground">System</h3>
+        <h2 class="pb-0 text-base font-semibold">System</h2>
         {#if cpus.length}<span class="text-sm text-foreground">{cpus.length} cores</span>{/if}
         {#if memTotal}<span class="text-sm text-muted-foreground">{formatBytes(memTotal)} memory</span>{/if}
       </div>
@@ -514,8 +523,8 @@
             </div>
             <div class="chart-row">
               <div class="axis">
-                <span class="top-0">core 0</span>
-                <span class="bottom-0">{cpus.length - 1}</span>
+                <span class="top-0">core {cpus[0].index}</span>
+                <span class="bottom-6">{cpus[cpus.length - 1].index}</span>
               </div>
               <div class="min-w-0 flex-1">
                 <CpuHeatmap cores={corePts} {from} {to} {maxGap} bind:hoverCore />
@@ -675,18 +684,12 @@
 
 <style>
   .perf-root {
-    /* categorical slots 1 and 2 of the dataviz palette */
-    --perf-1: #257de0;
-    --perf-2: #f47230;
-    --perf-3: #00b894;
+    --perf-1: var(--chart-1);
+    --perf-2: var(--chart-4);
+    --perf-3: var(--chart-3);
     --perf-grid: color-mix(in oklch, var(--foreground) 10%, transparent);
     --perf-ref: color-mix(in oklch, var(--foreground) 22%, transparent);
     --perf-cursor: color-mix(in oklch, var(--foreground) 45%, transparent);
-  }
-  :global(.dark) .perf-root {
-    --perf-1: #338ced;
-    --perf-2: #e76624;
-    --perf-3: #00a888;
   }
 
   .gpu-grid {
