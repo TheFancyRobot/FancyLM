@@ -158,6 +158,11 @@
         }
     },
     "properties": {
+        "suppressThinkingTags": {
+            "type": "boolean",
+            "default": true,
+            "description": "Default for the thinking tag workaround on models with filters.banTokensWhenThinkingOff. Applies when a request explicitly disables thinking. The dashboard can override this default."
+        },
         "healthCheckTimeout": {
             "type": "integer",
             "minimum": 15,
@@ -202,7 +207,7 @@
             "type": "integer",
             "minimum": 0,
             "default": 300,
-            "description": "Default idle timeout in seconds. A legacy zero uses 300 seconds."
+            "description": "Default idle timeout for local models in seconds. Set to 0 to disable idle unloading."
         },
         "unloadTimeout": {
             "type": "integer",
@@ -1047,7 +1052,7 @@
                         "type": "integer",
                         "minimum": -1,
                         "default": -1,
-                        "description": "Unload after this many idle seconds. Omitted, -1 and legacy zero inherit the finite global timeout."
+                        "description": "Unload after this many idle seconds. Set to 0 to disable idle unloading. Omit or set to -1 to inherit the global timeout."
                     },
                     "unloadTimeout": {
                         "type": "integer",
@@ -1083,11 +1088,20 @@
                                 },
                                 "default": {},
                                 "description": "Dictionary mapping requested model IDs (or aliases) to parameters to set/override in requests. Applied after setParams and can override those values. Useful with aliases to vary behaviour depending on which alias the client used (e.g. different reasoning_effort per alias). A parameter key ending in '?' (e.g. 'max_tokens?') is set-if-undefined: it is only applied when the request does not already contain that parameter. Keys support ${MODEL_ID} macro substitution. Protected params like 'model' cannot be overridden."
+                            },
+                            "banTokensWhenThinkingOff": {
+                                "type": "array",
+                                "items": { "type": "integer", "minimum": 0, "maximum": 4294967295 },
+                                "description": "Tokenizer-specific IDs to ban using llama.cpp logit_bias when suppressThinkingTags is enabled and chat_template_kwargs.enable_thinking is false. Applied after other filters and preserves biases for other tokens."
                             }
                         },
                         "additionalProperties": false,
                         "default": {},
-                        "description": "Dictionary of filter settings. Supports stripParams, setParams, and setParamsByID."
+                        "description": "Dictionary of filter settings. Supports stripParams, setParams, setParamsByID, and banTokensWhenThinkingOff."
+                    },
+                    "suppressThinkingTags": {
+                        "type": "boolean",
+                        "description": "Override the global thinking tag suppression setting for this model. Requires filters.banTokensWhenThinkingOff."
                     },
                     "metadata": {
                         "type": "object",
@@ -1364,11 +1378,16 @@
                                 "additionalProperties": true,
                                 "default": {},
                                 "description": "Dictionary of parameters to set/override in requests to this peer. Useful for injecting provider-specific settings. A key ending in '?' (e.g. 'max_tokens?') is set-if-undefined: it is only applied when the request does not already contain that parameter. Protected params like 'model' cannot be overridden. Values can be strings, numbers, booleans, arrays, or objects."
+                            },
+                            "banTokensWhenThinkingOff": {
+                                "type": "array",
+                                "items": { "type": "integer", "minimum": 0, "maximum": 4294967295 },
+                                "description": "Tokenizer-specific IDs to ban using llama.cpp logit_bias when global suppressThinkingTags is enabled and chat_template_kwargs.enable_thinking is false. Configure only for peers that share the same verified token IDs."
                             }
                         },
                         "additionalProperties": false,
                         "default": {},
-                        "description": "Dictionary of filter settings for peer requests. Supports stripParams and setParams."
+                        "description": "Dictionary of filter settings for peer requests. Supports stripParams, setParams, and banTokensWhenThinkingOff."
                     },
                     "timeouts": {
                         "type": "object",

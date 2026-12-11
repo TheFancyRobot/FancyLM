@@ -14,7 +14,7 @@
   import ModelSelector from "./ModelSelector.svelte";
   import ChatComposer from "./ChatComposer.svelte";
   import EmptyState from "../EmptyState.svelte";
-  import { Settings, Paperclip, SquarePen } from "@lucide/svelte";
+  import { MessageSquare, Settings, Paperclip, SquarePen } from "@lucide/svelte";
   import HistoryMenu from "./HistoryMenu.svelte";
   import HistorySettings from "./HistorySettings.svelte";
   import { createChatHistory } from "../../stores/chatHistory";
@@ -443,7 +443,7 @@
 
 <div class="flex flex-col h-full">
   <!-- Model selector and controls -->
-  <div class="mb-3 flex shrink-0 gap-2">
+  <div class="mb-3 flex shrink-0 gap-2 border-b pb-3">
     <HistoryMenu {history} disabled={isStreaming} onSelect={selectHistory} onCleared={conversation.detach} />
     <ModelSelector
       bind:value={$selectedModelStore}
@@ -457,7 +457,7 @@
       </Button>
       <Button variant="outline" onclick={newChat} disabled={messages.length === 0 && !isStreaming} title="New chat">
         <SquarePen />
-        <span class="hidden sm:inline">New Chat</span>
+        <span class="hidden sm:inline">New chat</span>
       </Button>
     </div>
   </div>
@@ -658,7 +658,15 @@
     >
       {#if messages.length === 0}
         {#if !conversation.loading}
-          <EmptyState full message="Start a conversation by typing a message below." />
+          <EmptyState full>
+            <div class="max-w-sm px-3 py-6 text-center">
+              <span class="mx-auto mb-3 grid size-11 place-items-center rounded-xl bg-accent text-accent-foreground" aria-hidden="true">
+                <MessageSquare class="size-5" />
+              </span>
+              <h2 class="pb-0 text-base font-semibold text-foreground">Start a conversation</h2>
+              <p class="mt-1 text-sm">{$selectedModelStore ? "Send a message to the selected model." : "Choose a model above, then send a message."}</p>
+            </div>
+          </EmptyState>
         {/if}
       {:else}
         <div class="mx-auto w-full max-w-3xl py-2">

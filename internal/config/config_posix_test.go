@@ -197,6 +197,8 @@ groups:
 	}
 
 	expected := Config{
+		SuppressThinkingTags: true,
+
 		GlobalTTL:     300,
 		GPUPlacement:  GPUPlacement{ReserveMiB: 1024, WaitSeconds: 120},
 		LogLevel:      "info",

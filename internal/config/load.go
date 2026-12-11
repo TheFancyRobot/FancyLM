@@ -45,6 +45,8 @@ func loadConfigFromReader(r io.Reader, library []modellibrary.Model) (Config, er
 
 	// Decode the resolved values into the full Config with defaults.
 	config := Config{
+		SuppressThinkingTags: true,
+
 		HealthCheckTimeout: 120,
 		StartPort:          5800,
 		LogLevel:           "info",

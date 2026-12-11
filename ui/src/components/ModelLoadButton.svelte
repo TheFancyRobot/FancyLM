@@ -6,13 +6,13 @@
 
   interface Props {
     model: Model;
-    /** "md" for list rows (size-7), "sm" for the detail header (size-5). */
+    /** "md" for list rows, "sm" for the detail header. */
     size?: "md" | "sm";
   }
 
   let { model, size = "md" }: Props = $props();
 
-  let btnSize = $derived(size === "sm" ? "size-5 rounded-sm" : "size-7 rounded-md");
+  let btnSize = $derived(size === "sm" ? "size-5 rounded-sm" : "size-9 rounded-md");
   let iconSize = $derived(size === "sm" ? "size-3.5" : "size-4");
   let busy = $derived(model.state === "starting" || model.state === "stopping");
   // Loading is rejected while inference is paused; unloading still works.

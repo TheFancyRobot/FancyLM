@@ -2,14 +2,18 @@ package server
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/mostlygeek/llama-swap/internal/chain"
 	"github.com/mostlygeek/llama-swap/internal/config"
+	"github.com/mostlygeek/llama-swap/internal/store"
 	"github.com/mostlygeek/llama-swap/internal/swaputil"
 	"github.com/tidwall/gjson"
 	"github.com/tidwall/sjson"
@@ -22,11 +26,12 @@ import (
 //   - StripParams removal (issue #174)
 //   - SetParams injection (issue #453)
 //   - SetParamsByID per-alias overrides
+//   - BanTokensWhenThinkingOff logit bias enforcement
 //
 // Requests without a body pass through untouched. The buffered body is
 // re-attached with Content-Length / Transfer-Encoding cleanup so the downstream
 // reverse proxy forwards the correct bytes (see issue #11).
-func CreateFilterMiddleware(cfg config.Config) chain.Middleware {
+func CreateFilterMiddleware(cfg config.Config, st store.Store) chain.Middleware {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if !hasFilterableBody(r) ||
@@ -57,6 +62,22 @@ func CreateFilterMiddleware(cfg config.Config) chain.Middleware {
 			if err != nil {
 				swaputil.SendResponse(w, r, http.StatusInternalServerError, err.Error())
 				return
+			}
+			if len(filters.BanTokensWhenThinkingOff) > 0 &&
+				gjson.GetBytes(body, "chat_template_kwargs.enable_thinking").Type == gjson.False {
+				id, _ := cfg.RealModelName(data.Model)
+				settings, err := getThinkingTagSettings(r.Context(), cfg, st, id)
+				if err != nil {
+					swaputil.SendResponse(w, r, http.StatusInternalServerError, "unable to read thinking tag settings")
+					return
+				}
+				if settings.Enabled {
+					body, err = applyTokenBans(body, filters.BanTokensWhenThinkingOff)
+					if err != nil {
+						swaputil.SendResponse(w, r, http.StatusInternalServerError, "unable to apply thinking tag token bans")
+						return
+					}
+				}
 			}
 
 			r.Body = io.NopCloser(bytes.NewReader(body))
@@ -131,9 +152,7 @@ func resolveFilters(cfg config.Config, requested string) (useModelName string, f
 	return "", config.Filters{}, false
 }
 
-// applyFilters rewrites the JSON body in place. Order matches the legacy
-// ProxyManager: useModelName, stripParams, setParams, then setParamsByID (which
-// can override setParams).
+// applyFilters applies the model name rewrite, stripParams, setParams and setParamsByID.
 func applyFilters(body []byte, requested, useModelName string, f config.Filters) ([]byte, error) {
 	var err error
 
@@ -176,4 +195,40 @@ func applyFilters(body []byte, requested, useModelName string, f config.Filters)
 	}
 
 	return body, nil
+}
+
+func applyTokenBans(body []byte, tokens []uint32) ([]byte, error) {
+	bias := gjson.GetBytes(body, "logit_bias")
+	if bias.IsArray() {
+		clientPairs := bias.Array()
+		pairs := make([]json.RawMessage, 0, len(tokens)+len(clientPairs))
+		// llama.cpp can use the first matching bias after candidates are shuffled.
+		for _, token := range tokens {
+			pairs = append(pairs, json.RawMessage(fmt.Sprintf("[%d,false]", token)))
+		}
+		for _, pair := range clientPairs {
+			if id := pair.Get("0"); id.Type == gjson.Number {
+				if token, err := strconv.ParseUint(id.Raw, 10, 32); err == nil && slices.Contains(tokens, uint32(token)) {
+					continue
+				}
+			}
+			pairs = append(pairs, json.RawMessage(pair.Raw))
+		}
+		return sjson.SetBytes(body, "logit_bias", pairs)
+	}
+
+	clientBiases := bias.Map()
+	biases := make(map[string]json.RawMessage, len(tokens)+len(clientBiases))
+	for key, value := range clientBiases {
+		id := strings.TrimLeft(key, " \t\n\r\v\f")
+		token, err := strconv.ParseInt(id, 10, 64)
+		if err == nil && token >= 0 && token <= math.MaxUint32 && slices.Contains(tokens, uint32(token)) {
+			continue
+		}
+		biases[key] = json.RawMessage(value.Raw)
+	}
+	for _, token := range tokens {
+		biases[strconv.FormatUint(uint64(token), 10)] = json.RawMessage("false")
+	}
+	return sjson.SetBytes(body, "logit_bias", biases)
 }

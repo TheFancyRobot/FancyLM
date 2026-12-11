@@ -1,3 +1,6 @@
+import { derived } from "svelte/store";
+import { groupModelsByPeer } from "../lib/modelUtils";
+import { models, peerStatus, profiles, selectorModels } from "./api";
 import { persistentStore } from "./persistent";
 
 export const showUnlistedModels = persistentStore<boolean>(
@@ -36,4 +39,31 @@ export type ModelsDashTab = "local" | "peers" | "selectors" | "profiles";
 export const modelsDashTab = persistentStore<ModelsDashTab>(
   "models-dash-tab",
   "local",
+);
+
+export const visibleModels = derived([models, showUnlistedModels], ([$models, showUnlisted]) =>
+  showUnlisted ? $models : $models.filter((model) => !model.unlisted),
+);
+export const localModels = derived(visibleModels, (visible) => visible.filter((model) => !model.peerID));
+// Keep configured peers visible even when their catalog is empty or failed to load.
+export const peerGroups = derived([visibleModels, peerStatus], ([visible, status]) =>
+  groupModelsByPeer(visible, Object.keys(status)),
+);
+
+export const modelsDashTabs = derived(
+  [visibleModels, localModels, peerGroups, selectorModels, profiles],
+  ([visible, local, peers, selectors, profiles]) => {
+    const tabs: { id: ModelsDashTab; label: string; count: number }[] = [];
+    if (local.length) tabs.push({ id: "local", label: "Local", count: local.length });
+    if (peers.length) tabs.push({ id: "peers", label: "Peers", count: visible.length - local.length });
+    if (selectors.length) tabs.push({ id: "selectors", label: "Selectors", count: selectors.length });
+    if (profiles.length) tabs.push({ id: "profiles", label: "Profiles", count: profiles.length });
+    if (!tabs.length) tabs.push({ id: "local", label: "Local", count: 0 });
+    return tabs;
+  },
+);
+
+// Keep the stored choice so it returns when its tab becomes available again.
+export const currentModelsDashTab = derived([modelsDashTabs, modelsDashTab], ([tabs, selected]) =>
+  tabs.some((tab) => tab.id === selected) ? selected : tabs[0].id,
 );

@@ -136,13 +136,14 @@ func (b *baseRouter) startPlaced(ctx context.Context, id string, startup time.Du
 	reason := "Waiting for placement"
 	p.SetWaitReason(reason)
 	defer p.SetWaitReason("")
+	var planner placement.Planner
 	for {
 		select {
 		case <-waitCtx.Done():
 			return fmt.Errorf("%w for %s: %s (%w)", swaputil.ErrPlacementUnavailable, id, reason, waitCtx.Err())
 		case b.startGPU <- struct{}{}:
 		}
-		started, detail, err := b.attemptPlacement(ctx, waitCtx, id, p, startup)
+		started, detail, err := b.attemptPlacement(ctx, waitCtx, id, p, startup, &planner)
 		<-b.startGPU
 		if err != nil || started {
 			return err
@@ -159,7 +160,7 @@ func (b *baseRouter) startPlaced(ctx context.Context, id string, startup time.Du
 
 // Serialize cold starts through readiness, then require a post-load reading.
 // Already running models serve concurrently. A capacity wait releases the gate.
-func (b *baseRouter) attemptPlacement(ctx, waitCtx context.Context, id string, p *process.ProcessCommand, startup time.Duration) (bool, string, error) {
+func (b *baseRouter) attemptPlacement(ctx, waitCtx context.Context, id string, p *process.ProcessCommand, startup time.Duration, planner *placement.Planner) (bool, string, error) {
 	if p.State() == process.StateReady {
 		return true, "", nil
 	}
@@ -174,7 +175,7 @@ func (b *baseRouter) attemptPlacement(ctx, waitCtx context.Context, id string, p
 	if !fresh {
 		return false, "Waiting for fresh GPU memory readings", nil
 	}
-	l, err := placement.Propose(waitCtx, b.config.GPUPlacement, id, b.config.Models[id], cards, b.idleResidents(id))
+	l, err := planner.Propose(waitCtx, b.config.GPUPlacement, id, b.config.Models[id], cards, b.idleResidents(id))
 	if err != nil {
 		if waitCtx.Err() != nil {
 			return false, "", fmt.Errorf("%w: %w", swaputil.ErrPlacementUnavailable, err)

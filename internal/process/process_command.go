@@ -133,7 +133,7 @@ type ProcessCommand struct {
 	handler atomic.Pointer[http.HandlerFunc]
 
 	launch     atomic.Pointer[placement.Launch]
-	routerTTL  atomic.Int64
+	routerTTL  atomic.Pointer[int] // nil when the process manages its own TTL
 	waitReason atomic.Pointer[string]
 	// lastUse is the unix-nano timestamp of the most recent activity baseline.
 	// It is initialized when the process becomes Ready and updated after ServeHTTP completes.
@@ -175,9 +175,13 @@ func New(
 
 func (p *ProcessCommand) SetLaunch(l *placement.Launch) { p.launch.Store(l) }
 func (p *ProcessCommand) Launch() *placement.Launch     { return p.launch.Load() }
-func (p *ProcessCommand) SetIdleTimeout(seconds int)    { p.routerTTL.Store(int64(seconds)) }
+func (p *ProcessCommand) SetIdleTimeout(seconds int)    { p.routerTTL.Store(&seconds) }
 func (p *ProcessCommand) Idle() (int, time.Time, int64) {
-	return int(p.routerTTL.Load()), time.Unix(0, p.lastUse.Load()), p.inflight.Load()
+	var ttl int
+	if seconds := p.routerTTL.Load(); seconds != nil {
+		ttl = *seconds
+	}
+	return ttl, time.Unix(0, p.lastUse.Load()), p.inflight.Load()
 }
 func (p *ProcessCommand) SetWaitReason(s string) { p.waitReason.Store(&s) }
 func (p *ProcessCommand) WaitReason() string {
@@ -388,13 +392,13 @@ func (p *ProcessCommand) run() {
 
 					// Start TTL goroutine if configured — self-terminates
 					// when state leaves StateReady.
-					if p.routerTTL.Load() == 0 && p.config.UnloadAfter > 0 {
+					if p.routerTTL.Load() == nil && p.config.UnloadAfter > 0 {
 						ttlDuration := time.Duration(p.config.UnloadAfter) * time.Second
 						go func() {
 							ticker := time.NewTicker(time.Second)
 							defer ticker.Stop()
 							for range ticker.C {
-								if p.State() != StateReady {
+								if p.State() != StateReady || p.routerTTL.Load() != nil {
 									return
 								}
 								if p.inflight.Load() != 0 {

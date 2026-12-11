@@ -11,53 +11,55 @@
 @custom-variant data-off (&:is([data-state="off"]));
 
 :root {
-  --radius: 0.5rem;
+  color-scheme: light;
+  --radius: 0.625rem;
+  --brand-indigo: #2D3071;
+  --brand-violet: #9944BE;
+  --brand-lime: #28FF1C;
+  --brand-green: #47F568;
+  --brand-ochre: #996509;
+  --selection-indicator: var(--brand-violet);
 
-  /* shadcn base palette (zinc) */
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.141 0.005 285.823);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.141 0.005 285.823);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.141 0.005 285.823);
+  --background: #f5f4f9;
+  --foreground: #201e36;
+  --card: #ffffff;
+  --card-foreground: var(--foreground);
+  --popover: #ffffff;
+  --popover-foreground: var(--foreground);
+  --primary: var(--brand-indigo);
+  --primary-foreground: #ffffff;
+  --secondary: #eeedf6;
+  --secondary-foreground: #29264b;
+  --muted: #efedf6;
+  --muted-foreground: #625d77;
+  --accent: #f0e7f6;
+  --accent-foreground: #462355;
+  --destructive: #b4233a;
+  --border: #dfdcea;
+  --input: #cbc5da;
+  --ring: var(--brand-violet);
 
-  /* brand accent: llama-swap teal */
-  --primary: rgb(50 184 198);
-  --primary-foreground: oklch(0.985 0 0);
+  --chart-1: var(--brand-indigo);
+  --chart-2: var(--brand-violet);
+  --chart-3: #15763c;
+  --chart-4: var(--brand-ochre);
+  --chart-5: #6555a7;
 
-  --secondary: oklch(0.967 0.001 286.375);
-  --secondary-foreground: oklch(0.21 0.006 285.885);
-  --muted: oklch(0.967 0.001 286.375);
-  --muted-foreground: oklch(0.552 0.016 285.938);
-  --accent: oklch(0.967 0.001 286.375);
-  --accent-foreground: oklch(0.21 0.006 285.885);
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.92 0.004 286.32);
-  --input: oklch(0.92 0.004 286.32);
-  --ring: rgb(50 184 198);
+  --sidebar: #fdfcff;
+  --sidebar-foreground: #433e5f;
+  --sidebar-primary: var(--brand-indigo);
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #ebe8f6;
+  --sidebar-accent-foreground: var(--brand-indigo);
+  --sidebar-border: var(--border);
+  --sidebar-ring: var(--ring);
 
-  --chart-1: rgb(50 184 198);
-  --chart-2: oklch(0.6 0.118 184.704);
-  --chart-3: oklch(0.398 0.07 227.392);
-  --chart-4: oklch(0.828 0.189 84.429);
-  --chart-5: oklch(0.769 0.188 70.08);
-
-  --sidebar: oklch(0.985 0 0);
-  --sidebar-foreground: oklch(0.141 0.005 285.823);
-  --sidebar-primary: rgb(50 184 198);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.967 0.001 286.375);
-  --sidebar-accent-foreground: oklch(0.21 0.006 285.885);
-  --sidebar-border: oklch(0.92 0.004 286.32);
-  --sidebar-ring: rgb(50 184 198);
-
-  /* semantic status colors (shared light/dark-aware below) */
-  --success: oklch(0.6 0.118 184.704);
-  --warning: oklch(0.769 0.17 70.08);
-  --info: oklch(0.552 0.016 285.938);
-
-  /* markdown link color, tuned for light backgrounds (see .prose a) */
-  --link: #0e7490;
+  --success: #166d39;
+  --warning: var(--brand-ochre);
+  --warning-surface: #fcf0d9;
+  --warning-text: #684300;
+  --info: #555084;
+  --link: #743293;
 
   /* highlight.js token palette (light defaults, hand-ported from
      highlight.js/styles/github.css with the accent tokens darkened for AA on
@@ -83,49 +85,47 @@
 }
 
 .dark {
-  --background: oklch(0.141 0.005 285.823);
-  --foreground: oklch(0.985 0 0);
-  --card: oklch(0.21 0.006 285.885);
-  --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.21 0.006 285.885);
-  --popover-foreground: oklch(0.985 0 0);
+  color-scheme: dark;
+  --background: #13192d;
+  --foreground: #f2f3ff;
+  --card: #1b2440;
+  --card-foreground: var(--foreground);
+  --popover: #242e4d;
+  --popover-foreground: var(--foreground);
+  --primary: #A8ACFA;
+  --primary-foreground: #181B3A;
+  --secondary: #293451;
+  --secondary-foreground: #e9ecfc;
+  --muted: #25304c;
+  --muted-foreground: #b3bdd8;
+  --accent: #35274b;
+  --accent-foreground: #f3ddff;
+  --destructive: #ff879a;
+  --border: #354261;
+  --input: #4e5c80;
+  --ring: var(--primary);
 
-  /* brand accent: deeper teal for dark surfaces */
-  --primary: rgb(45 166 178);
-  --primary-foreground: oklch(0.141 0.005 285.823);
+  --chart-1: var(--primary);
+  --chart-2: #db9bfa;
+  --chart-3: var(--brand-green);
+  --chart-4: #f0b658;
+  --chart-5: #a992ff;
 
-  --secondary: oklch(0.274 0.006 286.033);
-  --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.274 0.006 286.033);
-  --muted-foreground: oklch(0.705 0.015 286.067);
-  --accent: oklch(0.274 0.006 286.033);
-  --accent-foreground: oklch(0.985 0 0);
-  --destructive: oklch(0.704 0.191 22.216);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: rgb(50 184 198);
+  --sidebar: #171f36;
+  --sidebar-foreground: #d2d9ef;
+  --sidebar-primary: var(--primary);
+  --sidebar-primary-foreground: var(--primary-foreground);
+  --sidebar-accent: #2b3965;
+  --sidebar-accent-foreground: #e5e8ff;
+  --sidebar-border: var(--border);
+  --sidebar-ring: var(--ring);
 
-  --chart-1: rgb(50 184 198);
-  --chart-2: oklch(0.696 0.17 162.48);
-  --chart-3: oklch(0.769 0.188 70.08);
-  --chart-4: oklch(0.627 0.265 303.9);
-  --chart-5: oklch(0.645 0.246 16.439);
-
-  --sidebar: oklch(0.21 0.006 285.885);
-  --sidebar-foreground: oklch(0.985 0 0);
-  --sidebar-primary: rgb(50 184 198);
-  --sidebar-primary-foreground: oklch(0.141 0.005 285.823);
-  --sidebar-accent: oklch(0.274 0.006 286.033);
-  --sidebar-accent-foreground: oklch(0.985 0 0);
-  --sidebar-border: oklch(1 0 0 / 10%);
-  --sidebar-ring: rgb(50 184 198);
-
-  --success: oklch(0.696 0.17 162.48);
-  --warning: oklch(0.769 0.17 70.08);
-  --info: oklch(0.705 0.015 286.067);
-
-  /* markdown links: keep the dark accent as the link color */
-  --link: var(--primary);
+  --success: var(--brand-green);
+  --warning: #f0b658;
+  --warning-surface: #3b2b20;
+  --warning-text: #ffda9c;
+  --info: #bdb0e0;
+  --link: #dda9f5;
 
   /* highlight.js token palette (dark, hand-ported from
      highlight.js/styles/github-dark.css; comment lightened for AA on the themed
@@ -147,6 +147,14 @@
   --hljs-bullet: #f2cc60;
   --hljs-addition: #aff5b4;
   --hljs-deletion: #ffdcd7;
+}
+
+.dark:not([data-theme]) {
+  --selection-indicator: var(--primary);
+}
+
+.dark[data-theme] {
+  --selection-indicator: currentColor;
 }
 
 /* ---------------------------------------------------------------------------
@@ -879,7 +887,8 @@
   }
 
   body {
-    @apply bg-background text-foreground;
+    @apply bg-background text-foreground antialiased;
+    font-family: Inter, ui-sans-serif, system-ui, sans-serif;
   }
 
   h1 {
@@ -903,6 +912,34 @@
 }
 
 @layer components {
+  .workspace-main {
+    scrollbar-gutter: stable;
+  }
+
+  .workspace-page {
+    width: min(100%, 108rem);
+    margin-inline: auto;
+  }
+
+  .workspace-brand {
+    background: var(--brand-indigo);
+    color: var(--brand-lime);
+  }
+
+  .workspace-nav [data-sidebar="menu-button"][data-active="true"],
+  .workspace-nav [data-sidebar="menu-sub-button"][data-active="true"] {
+    background: var(--sidebar-accent);
+    color: var(--sidebar-accent-foreground);
+    box-shadow: inset 2px 0 var(--selection-indicator);
+  }
+
+  .workspace-panel {
+    border: 1px solid var(--border);
+    border-radius: var(--radius-xl);
+    background: var(--card);
+    color: var(--card-foreground);
+  }
+
   /* default padding for ad-hoc tables (header/detail views) */
   table th {
     @apply p-2 font-semibold;
@@ -910,6 +947,34 @@
   table td {
     @apply p-2;
   }
+}
+
+.workspace-tablist[data-variant="line"] {
+  border-bottom: 1px solid var(--border);
+  min-height: 2.5rem;
+  padding: 0;
+}
+
+.workspace-tablist[data-variant="line"] [data-slot="tabs-trigger"] {
+  align-self: stretch;
+  flex: none;
+  height: auto;
+  padding-inline: 0.75rem;
+  color: var(--muted-foreground);
+}
+
+.workspace-tablist[data-variant="line"] [data-slot="tabs-trigger"]:is([data-state="active"], :hover) {
+  color: var(--foreground);
+}
+
+.workspace-tablist[data-variant="line"] [data-state="active"] {
+  border-bottom-color: var(--selection-indicator);
+  border-bottom-width: 2px;
+  border-radius: var(--radius-sm) var(--radius-sm) 0 0;
+}
+
+.workspace-tablist[data-variant="line"] [data-slot="tabs-trigger"]::after {
+  display: none;
 }
 
 /* ---------------------------------------------------------------------------

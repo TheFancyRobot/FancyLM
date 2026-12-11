@@ -6,6 +6,7 @@ package store
 
 import (
 	"context"
+
 	"github.com/mostlygeek/llama-swap/internal/modellibrary"
 )
 
@@ -14,7 +15,9 @@ import (
 // Captures live in their own database, separate from activity and cache.
 type Store interface {
 	ModelLabels(context.Context) (map[string]string, error)
-	SaveModelSettings(context.Context, string, string, *int) error
+	SaveModelSettings(context.Context, string, ModelSettings) error
+	ThinkingTagOverrides(ctx context.Context, modelID string) (global, model *bool, err error)
+	SaveGlobalThinkingTagOverride(context.Context, *bool) error
 	ModelLibrary(context.Context) (modellibrary.Library, error)
 	SaveModelLibrary(context.Context, modellibrary.Library) error
 	IdleTimeouts(context.Context) (map[string]int, error)
@@ -34,6 +37,13 @@ type Store interface {
 
 	// Close releases the backing databases. It is safe to call more than once.
 	Close() error
+}
+
+type ModelSettings struct {
+	Label                string
+	Seconds              *int
+	UpdateThinkingTags   bool
+	SuppressThinkingTags *bool
 }
 
 // ActivityRepository persists and queries activity log entries.

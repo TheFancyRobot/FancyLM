@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -80,7 +81,12 @@ type Launch struct {
 	Evict []string          `json:"evict"`
 }
 
-func Propose(ctx context.Context, cfg config.GPUPlacement, id string, m config.ModelConfig, cards []Card, idle []Resident) (*Launch, error) {
+// Planner remembers an unsuccessful fit for the duration of one model's cold start.
+type Planner struct {
+	lastMiss []byte
+}
+
+func (p *Planner) Propose(ctx context.Context, cfg config.GPUPlacement, id string, m config.ModelConfig, cards []Card, idle []Resident) (*Launch, error) {
 	u, err := url.Parse(m.Proxy)
 	if err != nil {
 		return nil, err
@@ -92,9 +98,18 @@ func Propose(ctx context.Context, cfg config.GPUPlacement, id string, m config.M
 	if m.UseModelName != "" {
 		id = m.UseModelName
 	}
+	// The router checks freshness before and after planning. A later timestamp on
+	// an identical reading gives the fitter the same capacity to work with.
+	cards = slices.Clone(cards)
+	for i := range cards {
+		cards[i].Sampled = time.Time{}
+	}
 	payload, err := json.Marshal(map[string]any{"name": id, "model": m.Placement, "port": port, "cards": cards, "idle": idle, "margin": cfg.ReserveMiB, "mapping": cfg.Devices[m.Placement.Engine]})
 	if err != nil {
 		return nil, err
+	}
+	if bytes.Equal(p.lastMiss, payload) {
+		return nil, ctx.Err()
 	}
 	python := m.Placement.Python
 	if python == "" {
@@ -118,7 +133,9 @@ func Propose(ctx context.Context, cfg config.GPUPlacement, id string, m config.M
 		return nil, fmt.Errorf("invalid engine plan: %w", err)
 	}
 	if len(launch.Argv) == 0 {
+		p.lastMiss = payload
 		return nil, nil
 	}
+	p.lastMiss = nil
 	return &launch, nil
 }

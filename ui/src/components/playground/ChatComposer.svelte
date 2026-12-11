@@ -65,7 +65,7 @@
 </script>
 
 <div
-  class="bg-card focus-within:border-ring focus-within:ring-ring/50 rounded-2xl border shadow-xs transition-[color,box-shadow] focus-within:ring-3"
+  class="rounded-xl border border-input bg-card shadow-xs transition-[color,box-shadow] focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/35 motion-reduce:transition-none"
   class:opacity-60={disabled && !streaming}
 >
   {#if attachments && !isExpanded}
@@ -78,9 +78,10 @@
     <textarea
       bind:this={ref}
       bind:value
-      class="placeholder:text-muted-foreground max-h-48 min-h-9 flex-1 resize-none bg-transparent px-2 py-2 text-base leading-5 outline-none disabled:cursor-not-allowed md:text-sm"
+      class="placeholder:text-muted-foreground max-h-48 min-h-9 min-w-0 flex-1 resize-none bg-transparent px-2 py-2 text-base leading-5 outline-none disabled:cursor-not-allowed md:text-sm"
       rows="1"
       {placeholder}
+      aria-label={placeholder || "Message"}
       {disabled}
       {onkeydown}
       {onpaste}

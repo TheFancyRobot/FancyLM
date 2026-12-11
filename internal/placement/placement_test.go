@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -28,6 +30,86 @@ func TestPlacement_Inventory(t *testing.T) {
 	require.False(t, got[0].Stale)
 	require.True(t, Inventory(samples[:1], time.Minute)[0].Stale)
 	require.True(t, Inventory(samples, -time.Second)[0].Stale)
+}
+
+func TestPlacement_RebalancesLayerSplit(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("fit probe uses a POSIX executable")
+	}
+	fit := filepath.Join(t.TempDir(), "fit")
+	require.NoError(t, os.WriteFile(fit, []byte(`#!/usr/bin/env python3
+import sys
+args = sys.argv
+devices = args[args.index("--device") + 1].split(",")
+shares = list(map(float, args[args.index("--tensor-split") + 1].split(","))) if len(devices) > 1 else [1]
+for device, share in zip(devices, shares):
+    print(device, round(32000 * share / sum(shares)), 0, 1700 if device == "GPU1" else 0)
+`), 0700))
+	cfg := config.GPUPlacement{
+		ReserveMiB: 1024,
+		Devices:    map[string]map[string]string{"llama.cpp": {"a": "GPU0", "b": "GPU1", "c": "GPU2"}},
+	}
+	mc := config.ModelConfig{
+		Proxy: "http://localhost:18100",
+		Placement: &config.ModelPlacement{
+			Engine: "llama.cpp", FitExecutable: fit, Path: "test.gguf", Context: 159744, Parallel: 1,
+		},
+	}
+	cards := []Card{{ID: "a", Free: 30687}, {ID: "b", Free: 10244}, {ID: "c", Free: 9041}}
+	var planner Planner
+	launch, err := planner.Propose(context.Background(), cfg, "chat", mc, cards, nil)
+	require.NoError(t, err)
+	require.NotNil(t, launch)
+	require.Len(t, launch.Needs, 2)
+	require.Contains(t, launch.Argv, "GPU0,GPU1")
+	require.NotContains(t, launch.Needs, "c")
+	splitIndex := slices.Index(launch.Argv, "--tensor-split")
+	require.NotEqual(t, -1, splitIndex)
+	shares := strings.Split(launch.Argv[splitIndex+1], ",")
+	require.Len(t, shares, 2)
+	a, err := strconv.ParseFloat(shares[0], 64)
+	require.NoError(t, err)
+	b, err := strconv.ParseFloat(shares[1], 64)
+	require.NoError(t, err)
+	require.Greater(t, a/(a+b), 29663.0/(29663+9220))
+	require.LessOrEqual(t, launch.Needs["a"], 29663)
+	require.LessOrEqual(t, launch.Needs["b"], 9220)
+}
+
+func TestPlacement_RechecksMissWhenCapacityOrIdleWorkersChange(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("logging Python wrapper uses a POSIX shell")
+	}
+	dir := t.TempDir()
+	python := filepath.Join(dir, "python")
+	log := filepath.Join(dir, "calls")
+	require.NoError(t, os.WriteFile(python, []byte("#!/bin/sh\necho called >>\"$PROBE_LOG\"\nexec python3 \"$@\"\n"), 0700))
+	mc := config.ModelConfig{
+		Proxy:     "http://localhost:18100",
+		Env:       []string{"PROBE_LOG=" + log},
+		Placement: &config.ModelPlacement{Engine: "simulated", Python: python, SimulatedMiB: 120},
+	}
+	cards := []Card{{ID: "a", Total: 200, Free: 100, Sampled: time.Now()}}
+	var planner Planner
+	plan := func(idle []Resident) *Launch {
+		launch, err := planner.Propose(context.Background(), config.GPUPlacement{}, "chat", mc, cards, idle)
+		require.NoError(t, err)
+		return launch
+	}
+	require.Nil(t, plan(nil))
+	cards[0].Sampled = cards[0].Sampled.Add(time.Second)
+	require.Nil(t, plan(nil))
+	calls, err := os.ReadFile(log)
+	require.NoError(t, err)
+	require.Equal(t, "called\n", string(calls))
+	cards[0].Free++
+	require.Nil(t, plan(nil))
+	launch := plan([]Resident{{Model: "idle", Needs: map[string]int{"a": 30}}})
+	require.NotNil(t, launch)
+	require.Equal(t, []string{"idle"}, launch.Evict)
+	calls, err = os.ReadFile(log)
+	require.NoError(t, err)
+	require.Equal(t, 3, strings.Count(string(calls), "called\n"))
 }
 
 func TestPlacement_EngineContracts(t *testing.T) {
@@ -56,7 +138,8 @@ func TestPlacement_EngineContracts(t *testing.T) {
 			if engine == "llama.cpp" {
 				mc.Env = append(mc.Env, "LLAMA_ARG_BATCH=2048", "LLAMA_ARG_UBATCH=1024")
 			}
-			launch, err := Propose(context.Background(), cfg, "chat", mc, cards, nil)
+			var planner Planner
+			launch, err := planner.Propose(context.Background(), cfg, "chat", mc, cards, nil)
 			require.NoError(t, err)
 			require.NotNil(t, launch)
 			require.Len(t, launch.Needs, 1)
