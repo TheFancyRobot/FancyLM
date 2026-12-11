@@ -54,6 +54,9 @@ func TestServer_ServeUI_File(t *testing.T) {
 	if w.Body.String() != "plain" {
 		t.Errorf("body = %q, want plain", w.Body.String())
 	}
+	if got := w.Header().Get("Cache-Control"); got != "" {
+		t.Errorf("Cache-Control = %q, want empty for an asset", got)
+	}
 }
 
 func TestServer_ServeUI_Brotli(t *testing.T) {
@@ -82,6 +85,9 @@ func TestServer_ServeUI_IndexAndRoot(t *testing.T) {
 		if w.Code != http.StatusOK || w.Body.String() != "<html>app</html>" {
 			t.Errorf("%s: status=%d body=%q", path, w.Code, w.Body.String())
 		}
+		if got := w.Header().Get("Cache-Control"); got != "no-cache" {
+			t.Errorf("%s: Cache-Control = %q, want no-cache", path, got)
+		}
 	}
 }
 
@@ -89,6 +95,9 @@ func TestServer_ServeUI_SPAFallback(t *testing.T) {
 	w := serveUIRequest(t, "/ui/models", "")
 	if w.Code != http.StatusOK || w.Body.String() != "<html>app</html>" {
 		t.Errorf("SPA fallback: status=%d body=%q", w.Code, w.Body.String())
+	}
+	if got := w.Header().Get("Cache-Control"); got != "no-cache" {
+		t.Errorf("SPA fallback: Cache-Control = %q, want no-cache", got)
 	}
 }
 

@@ -62,9 +62,11 @@ To open the dashboard from another machine, replace `127.0.0.1` with the server�
 
 ### Add and configure models
 
+For a complete walkthrough, see [Configure a local model in FancyLM](docs/kb/tutorials/configure-a-local-model.md).
+
 1. Open **Models → Model directories**. Add one or more absolute paths **on the server**, select an engine for each directory, then choose **Save and scan**. Scanning registers matching files without loading weights. Use the same button to pick up files added or removed later. If a change would replace the active catalog while a worker is in use or still resident, retry after it unloads.
 2. Select **Configure** beside a local model. Its **model label** appears in the dashboard and the `name` field of `GET /v1/models`. Clients keep sending the stable `id` in the request’s `model` field, even after a rename.
-3. Set the model’s **idle timeout** in seconds. The global default is 300 seconds. A blank field restores the configured value for that setting. Directories, labels, and timeout overrides survive a restart.
+3. Local models unload after 300 idle seconds by default. Change the default in **Settings → Inference** or set a model’s **idle timeout** under **Configure**. Enter `0` to disable idle unloading, or clear the field to restore the configured value. Directories, labels, and timeout overrides survive a restart.
 
 Discovered models start with a 4,096-token context and one sequence. Use a YAML model entry to specify another context, a particular engine executable or Python environment, or embedding mode. A configured entry takes precedence when a scan finds the same artifact for the same engine. [GPU placement and engine configuration](docs/kb/guides/routing/gpu-placement.md)
 
@@ -79,6 +81,7 @@ Discovered models start with a 4,096-token context and one sequence. Use a YAML 
 | `GET /api/placement` | GPU memory readings, worker assignments, and idle timeouts. |
 | `GET /api/placement/events` | Live placement snapshots as server-sent events. |
 | `GET /api/model-library` | Configured server directories and the number of models found in the last scan. |
+| `GET` / `PUT /api/settings/idle-timeout` | Read the configured default and saved override, or save an override with `{"seconds":120}`. Use `0` to disable idle unloading or `null` to restore `globalTTL`. |
 | `PUT /api/models/settings/{model}` | Save both overrides for a local model, e.g. `{"label":"Coding assistant","seconds":120}`. Use `""` for the label or `null` for seconds to restore that field’s configured value. |
 
 For more detail, see the [configuration reference](docs/config.example.yaml), [idle timeout guide](docs/kb/guides/model-runtime/ttl-and-unloading.md), and [performance monitoring guide](docs/kb/guides/operations/performance-monitoring.md).

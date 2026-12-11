@@ -493,7 +493,7 @@
 
 <div class="flex h-full flex-col">
   <!-- Model selector and controls -->
-  <div class="mb-3 shrink-0">
+  <div class="mb-3 shrink-0 border-b pb-3">
     <div class="flex gap-2">
       <HistoryMenu {history} disabled={isStreaming} onSelect={selectHistory} onCleared={conversation.detach} />
       <ModelSelector
@@ -504,7 +504,7 @@
       />
       <Button variant="outline" class="shrink-0" onclick={newChat} disabled={messages.length === 0 && !isStreaming} title="New chat">
         <SquarePen />
-        <span class="hidden sm:inline">New Chat</span>
+        <span class="hidden sm:inline">New chat</span>
       </Button>
     </div>
   </div>
@@ -528,7 +528,7 @@
       {:else if messages.length === 0}
         <EmptyState full>
           <div class="w-full max-w-xl px-4 text-center">
-            <p class="text-foreground text-sm font-medium">Ask about FancyLM</p>
+            <h2 class="pb-0 text-base font-semibold text-foreground">Ask about FancyLM</h2>
             <p class="mt-1 text-sm">
               Choose a topic below or ask a question to get started.
             </p>
@@ -536,14 +536,10 @@
               {#each suggestions as suggestion (suggestion.number)}
                 <button
                   type="button"
-                  class="hover:bg-muted/70 disabled:hover:bg-transparent min-h-14 rounded-md border px-3 py-2 text-left text-sm transition-colors disabled:opacity-50"
+                  class="min-h-12 rounded-lg border bg-background px-3 py-2 text-left text-sm text-foreground transition-colors hover:border-primary/40 hover:bg-accent disabled:text-muted-foreground disabled:hover:border-border disabled:hover:bg-background motion-reduce:transition-none"
                   disabled={!canSend}
                   onclick={() => ask(suggestion.question)}
                 >
-                  <!-- The number is the topic's place in the pool, not this
-                       button's place on screen, so it stays muted: it labels
-                       the question rather than competing with it. -->
-                  <span class="text-muted-foreground tabular-nums">#{suggestion.number}.</span>
                   {suggestion.question}
                 </button>
               {/each}

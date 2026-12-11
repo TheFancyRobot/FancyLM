@@ -52,11 +52,13 @@ gpuPlacement:
 
 **vLLM and SGLang** require their own Linux Python environments with PyTorch and a local dense, unquantized Llama, Mistral, Qwen2 or Qwen3 safetensors checkpoint. Estimates cover the weights, KV cache at the requested context and concurrency, and startup headroom. The worker uses eager FP16 execution and tensor parallelism on matching cards. Set `context` to the per-request token limit and `parallel` to the maximum simultaneous sequences. Unsupported formats return a placement error. Physical engine estimates require calibration for each deployment.
 
-**Models → Local** displays measured free memory and per-worker estimated allocations. Missing or stale readings suspend admission. Select **Configure** beside a local model to set a persistent positive override. With an ephemeral activity store, keep the service user’s config directory writable for its separate settings database. The status API is `GET /api/placement`, with live updates at `GET /api/placement/events`. Use `PUT /api/models/idle-timeout/{model}` with `{"seconds":120}` to save or `{"seconds":null}` to restore the configured value.
+**Models → Local** displays measured free memory and per-worker estimated allocations. Missing or stale readings suspend admission. Select **Configure** beside a local model to override its idle timeout. With an ephemeral activity store, keep the service user’s config directory writable for its separate settings database. The status API is `GET /api/placement`, with live updates at `GET /api/placement/events`. Use `PUT /api/models/idle-timeout/{model}` with `{"seconds":120}` to save a two-minute timeout, `{"seconds":0}` to disable idle unloading, or `{"seconds":null}` to restore the configured value.
 
 For a CPU-only trial use `docs/fancylm-demo.yaml` with `make demo`. Every model in that instance uses the simulated adapter. The profile disables hardware discovery and monitoring.
 
 ## Dashboard model configuration
+
+For setup, validation, and a first request, see [Configure a local model in FancyLM](../../tutorials/configure-a-local-model.md).
 
 Open **Models → Model directories**. Add an absolute directory on the server, select an engine, and choose **Save and scan**. Use the same button after adding or removing files. A llama.cpp directory contributes GGUF models. A vLLM or SGLang directory contributes checkpoint folders containing `config.json` and safetensors weights or an index. The corresponding engine tools must be available in the service environment. Discovered workers use a 4096-token context and one sequence. Use a YAML entry for models that need a specific executable, projector, embedding mode, or other launch settings.
 

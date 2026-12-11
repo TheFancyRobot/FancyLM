@@ -311,17 +311,6 @@ func New(cfg config.Config, logs *logmon.Group, perfCtl *perf.Controller, st sto
 		local.Shutdown(time.Second)
 		return nil, fmt.Errorf("loading model labels: %w", err)
 	}
-	for id, m := range cfg.Models {
-		seconds := defaultIdle(cfg, m)
-		if m.UnloadAfter == 0 {
-			logs.ProxyLogs.Warnf("<%s> legacy disabled idle timeout now inherits %ds", id, seconds)
-		}
-		if n, ok := overrides[id]; ok {
-			seconds = n
-		}
-		local.SetIdleTimeout(id, seconds)
-	}
-
 	shutdownCtx, shutdownFn := context.WithCancel(context.Background())
 	s := &Server{
 		cfg:           cfg,
@@ -340,6 +329,9 @@ func New(cfg config.Config, logs *logmon.Group, perfCtl *perf.Controller, st sto
 		peer:          peer,
 		shutdownCtx:   shutdownCtx,
 		shutdownFn:    shutdownFn,
+	}
+	for id := range cfg.Models {
+		s.refreshIdleTimeout(id)
 	}
 	// a nil *perf.Controller must stay a nil interface
 	if perfCtl != nil {
@@ -451,7 +443,7 @@ func (s *Server) routes() {
 		CreateSelectorMiddleware(s),
 		CreateRequestContextMiddleware(s.cfg),
 		CreateInflightMiddleware(s.inflight, s.cfg),
-		CreateFilterMiddleware(s.cfg),
+		CreateFilterMiddleware(s.cfg, s.store),
 		CreateFormFilterMiddleware(s.cfg),
 		CreateMetricsMiddleware(s.metrics, s.cfg),
 	)
@@ -548,6 +540,11 @@ func (s *Server) routes() {
 	mux.Handle("GET /api/placement", apiChain.ThenFunc(s.handlePlacement))
 	mux.Handle("GET /api/model-library", apiChain.ThenFunc(s.handleLibrary))
 	mux.Handle("PUT /api/model-library", apiChain.ThenFunc(s.handleSaveLibrary))
+	mux.Handle("GET /api/settings/idle-timeout", apiChain.ThenFunc(s.handleGlobalIdleTimeout))
+	mux.Handle("PUT /api/settings/idle-timeout", apiChain.ThenFunc(s.usingCatalog(s.handleGlobalIdleTimeout)))
+	mux.Handle("GET /api/settings/thinking-tags", apiChain.ThenFunc(s.handleThinkingTagSettings))
+	mux.Handle("PUT /api/settings/thinking-tags", apiChain.ThenFunc(s.usingCatalog(s.handleSaveGlobalThinkingTagSettings)))
+	mux.Handle("GET /api/models/settings/{model...}", apiChain.ThenFunc(s.handleThinkingTagSettings))
 	mux.Handle("PUT /api/models/settings/{model...}", apiChain.ThenFunc(s.usingCatalog(s.handleModelSettings)))
 	mux.Handle("PUT /api/models/idle-timeout/{model...}", apiChain.ThenFunc(s.usingCatalog(s.handleIdleTimeout)))
 	mux.Handle("POST /api/models/unload", apiChain.ThenFunc(s.handleAPIUnloadAll))

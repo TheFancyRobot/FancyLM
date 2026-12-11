@@ -12,6 +12,7 @@ import (
 
 	"github.com/mostlygeek/llama-swap/internal/event"
 	"github.com/mostlygeek/llama-swap/internal/modellibrary"
+	"github.com/mostlygeek/llama-swap/internal/store"
 	"github.com/mostlygeek/llama-swap/internal/swaputil"
 )
 
@@ -124,15 +125,16 @@ func (s *Server) handleModelSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		Label   *string         `json:"label"`
-		Seconds json.RawMessage `json:"seconds"`
+		Label                *string         `json:"label"`
+		Seconds              json.RawMessage `json:"seconds"`
+		SuppressThinkingTags json.RawMessage `json:"suppressThinkingTags"`
 	}
 	if !decodeSettings(w, r, &body) {
 		return
 	}
-	var seconds *int
-	if body.Label == nil || json.Unmarshal(body.Seconds, &seconds) != nil || (seconds != nil && (*seconds < 1 || *seconds > 2147483647)) {
-		http.Error(w, "provide a label and a positive idle timeout in seconds (or null to inherit)", 400)
+	seconds, valid := parseIdleTimeout(body.Seconds)
+	if body.Label == nil || !valid {
+		http.Error(w, "provide a label and an idle timeout of 0 to 2147483647 seconds (or null to inherit)", 400)
 		return
 	}
 	label := strings.TrimSpace(*body.Label)
@@ -140,8 +142,20 @@ func (s *Server) handleModelSettings(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "use a single-line label of up to 200 characters", 400)
 		return
 	}
+	settings := store.ModelSettings{Label: label, Seconds: seconds}
+	if body.SuppressThinkingTags != nil {
+		settings.UpdateThinkingTags = true
+		if json.Unmarshal(body.SuppressThinkingTags, &settings.SuppressThinkingTags) != nil {
+			http.Error(w, "provide suppressThinkingTags as true, false, or null", http.StatusBadRequest)
+			return
+		}
+		if settings.SuppressThinkingTags != nil && len(m.Filters.BanTokensWhenThinkingOff) == 0 {
+			http.Error(w, "configure filters.banTokensWhenThinkingOff for this model first", http.StatusBadRequest)
+			return
+		}
+	}
 	s.idleMu.Lock()
-	if err := s.store.SaveModelSettings(r.Context(), id, label, seconds); err != nil {
+	if err := s.store.SaveModelSettings(r.Context(), id, settings); err != nil {
 		s.idleMu.Unlock()
 		http.Error(w, "unable to save model settings", 500)
 		return
@@ -151,7 +165,7 @@ func (s *Server) handleModelSettings(w http.ResponseWriter, r *http.Request) {
 	} else {
 		s.labels[id] = label
 	}
-	s.applyIdle(id, m, seconds)
+	s.applyIdle(id, seconds)
 	s.idleMu.Unlock()
 	event.Emit(swaputil.ModelSettingsChangedEvent{})
 	w.WriteHeader(http.StatusNoContent)

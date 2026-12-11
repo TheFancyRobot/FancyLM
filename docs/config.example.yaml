@@ -190,9 +190,13 @@ includeAliasesInList: false
 # See kb/guides/routing/gpu-placement.md for engine configuration.
 
 # globalTTL: the default TTL in seconds before unloading a model
-# - optional, default: 300. A legacy zero uses 300 seconds.
+# - optional, default: 300. Set to 0 to disable idle unloading by default.
 # - must be >= 0
 globalTTL: 300
+
+# Default for the thinking tag workaround on models that declare verified
+# filters.banTokensWhenThinkingOff IDs. The dashboard can override this setting.
+suppressThinkingTags: true
 
 # unloadTimeout: graceful timeout in seconds when unloading a model (manual, API, or ttl expiry)
 # - optional, default: 10
@@ -508,11 +512,9 @@ models:
     # - use "none" to skip endpoint health checking
     checkEndpoint: /custom-endpoint
 
-    # ttl: automatically unload the model after ttl seconds
+    # ttl: automatically unload the model after this many idle seconds
     # - optional, default: -1 (use global default)
-    # - ttl values must be a value greater than or equal to 0
-    # - a ttl of -1 will use the global TTL value as the default
-    # - a legacy ttl of 0 inherits the finite default
+    # - set to 0 to disable idle unloading for this model
     ttl: 60
 
     # unloadTimeout: graceful timeout in seconds when unloading this model (manual, API, or ttl expiry)
@@ -537,7 +539,6 @@ models:
 
     # filters: a dictionary of filter settings
     # - optional, default: empty dictionary
-    # - same capabilities as peer filters (stripParams, setParams)
     filters:
       # stripParams: a comma separated list of parameters to remove from the request
       # - optional, default: ""
@@ -580,6 +581,14 @@ models:
         "${MODEL_ID}:low":
           chat_template_kwargs:
             reasoning_effort: low
+
+      # banTokensWhenThinkingOff applies when suppression is enabled and
+      # chat_template_kwargs.enable_thinking is false.
+      # Other logit_bias entries are preserved. IDs depend on the tokenizer.
+      # banTokensWhenThinkingOff: [248068]
+
+    # Override the global thinking tag suppression setting for this model.
+    # suppressThinkingTags: false
 
     # aliases: alternative model names that this model configuration is used for
     # - optional, default: empty array
@@ -1056,7 +1065,7 @@ peers:
 
     # filters: a dictionary of filter settings for peer requests
     # - optional, default: empty dictionary
-    # - same capabilities as model filters (stripParams, setParams)
+    # - supports stripParams, setParams, and banTokensWhenThinkingOff
     filters:
       # stripParams: a comma separated list of parameters to remove from the request
       # - optional, default: ""

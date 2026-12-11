@@ -24,6 +24,7 @@ import { connectionState } from "./theme";
 // Stores
 export const models = writable<Model[]>([]);
 export const playgroundModels = writable<Model[]>([]);
+export const peerStatus = writable<Record<string, PeerStatus>>({});
 export const profiles = writable<Profile[]>([]);
 export const activeProfile = writable<string | null>(null);
 /**
@@ -65,6 +66,7 @@ export const versionInfo = writable<VersionInfo>({
 });
 
 let apiEventSource: EventSource | null = null;
+let peerListRequest = 0;
 let profileRevision = 0;
 // Bumped by every pause/resume request and pauseChanged event, so an HTTP
 // response that arrives after newer state cannot overwrite it.
@@ -77,6 +79,8 @@ export function enableAPIEvents(enabled: boolean): void {
   if (!enabled) {
     apiEventSource?.close();
     apiEventSource = null;
+    peerListRequest++;
+    peerStatus.set({});
     activityRevision.set(0);
     inFlightRequests.set(0);
     inflightRequestEntries.set([]);
@@ -118,6 +122,7 @@ export function enableAPIEvents(enabled: boolean): void {
       inferencePaused.set(false);
       retryCount = 0;
       connectionState.set("connected");
+      void fetchPeers().catch((error) => console.error(error));
       void fetchProfiles().catch((error) => console.error(error));
       void fetchTailcatStatus().catch((error) => console.error(error));
     };
@@ -412,11 +417,16 @@ export async function fetchTailcatStatus(): Promise<TailcatStatus> {
 }
 
 export async function fetchPeers(): Promise<PeerStatus[]> {
+  const request = ++peerListRequest;
   const response = await fetch(apiUrl("/api/peers"));
   if (!response.ok) {
     throw new Error(`Failed to fetch peers: ${response.status}`);
   }
-  return await response.json() as PeerStatus[];
+  const peers = await response.json() as PeerStatus[];
+  if (request === peerListRequest) {
+    peerStatus.set(Object.fromEntries(peers.map((peer) => [peer.id, peer])));
+  }
+  return peers;
 }
 
 /**
@@ -567,9 +577,11 @@ export async function checkPerformanceEnabled(): Promise<void> {
 
 /** Fetches performance history; after (unix ms) returns only newer readings. */
 export async function fetchPerformance(after?: number): Promise<PerformanceResponse | null> {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 10_000);
   try {
     const url = after ? `/api/performance?after=${after}` : "/api/performance";
-    const response = await fetch(apiUrl(url));
+    const response = await fetch(apiUrl(url), { signal: controller.signal });
     // 503 with {"enabled": false} means performance monitoring is off
     if (!response.ok && response.status !== 503) {
       throw new Error(`HTTP error! status: ${response.status}`);
@@ -578,6 +590,8 @@ export async function fetchPerformance(after?: number): Promise<PerformanceRespo
   } catch (error) {
     console.error("Failed to fetch performance data:", error);
     return null;
+  } finally {
+    clearTimeout(timeout);
   }
 }
 

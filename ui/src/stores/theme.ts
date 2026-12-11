@@ -94,17 +94,6 @@ export const isNarrow = derived(screenWidth, ($screenWidth) => {
   return $screenWidth === "xs" || $screenWidth === "sm" || $screenWidth === "md";
 });
 
-// Function to toggle theme
-export function toggleTheme(): void {
-  themeMode.update((current) => {
-    if (current === "system") return "light";
-    if (current === "light") return "dark";
-    return "system";
-  });
-}
-
-
-
 // Function to check and update screen width
 export function checkScreenWidth(): void {
   const innerWidth = window.innerWidth;

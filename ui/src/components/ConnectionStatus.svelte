@@ -1,21 +1,19 @@
 <script lang="ts">
   import { connectionState } from "../stores/theme";
 
-  let eventStatusColor = $derived.by(() => {
-    switch ($connectionState) {
-      case "connected":
-        return "bg-emerald-500";
-      case "connecting":
-        return "bg-amber-500";
-      case "disconnected":
-      default:
-        return "bg-red-500";
-    }
-  });
-
-  let tooltipText = $derived(`Event Stream: ${$connectionState ?? "unknown"}`);
+  const states = {
+    connected: { color: "bg-success", label: "Connected" },
+    connecting: { color: "bg-warning", label: "Connecting" },
+    disconnected: { color: "bg-destructive", label: "Disconnected" },
+  };
+  let status = $derived(states[$connectionState]);
 </script>
 
-<div class="flex items-center" title={tooltipText}>
-  <span class="inline-block w-3 h-3 rounded-full {eventStatusColor} mr-2"></span>
+<div
+  role="status"
+  class="flex min-h-8 items-center gap-2 rounded-md bg-sidebar-accent/60 px-2.5 text-xs font-medium text-sidebar-foreground group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0"
+  title="Event stream: {status.label}"
+>
+  <span class="size-2 shrink-0 rounded-full {status.color}" aria-hidden="true"></span>
+  <span class="truncate group-data-[collapsible=icon]:sr-only">{status.label}</span>
 </div>

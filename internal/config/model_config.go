@@ -165,6 +165,8 @@ type ModelConfig struct {
 	// Model filters see issue #174
 	Filters ModelFilters `yaml:"filters"`
 
+	SuppressThinkingTags *bool `yaml:"suppressThinkingTags,omitempty"`
+
 	// Macros: see #264
 	// Model level macros take precedence over the global macros
 	Macros MacroList `yaml:"macros"`

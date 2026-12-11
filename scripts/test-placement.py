@@ -64,6 +64,7 @@ def exercise(directory):
         "gpuPlacement": {"simulatedGPUs": [8192, 8192], "reserveMiB": 512, "waitSeconds": 7},
         "models": {name: {"placement": {"engine": "simulated", "simulatedMiB": size, "executable": str(worker)}} for name, size in models.items()},
     }
+    settings["models"]["wide"]["ttl"] = 2
     settings["models"]["broken"] = {"placement": {"engine": "simulated", "simulatedMiB": 500, "executable": str(directory / "missing-worker")}}
     config.write_text(json.dumps(settings))
 
@@ -93,6 +94,7 @@ def exercise(directory):
         proc = run()
         try:
             assert wait_for(status)["simulated"]
+            ttl("wide", 0)
             with ThreadPoolExecutor(3) as pool:
                 list(pool.map(load, ["a", "b"]))
                 snap = status()
@@ -110,6 +112,10 @@ def exercise(directory):
                 wide.result()
             snap = status()
             assert len(snap["models"]["wide"]["cards"]) == 2 and snap["models"]["a"]["state"] == "stopped", snap
+            time.sleep(3.2)  # Cross the configured TTL and at least one eviction tick.
+            wide_status = status()["models"]["wide"]
+            assert wide_status["state"] == "ready" and wide_status["seconds"] == 0 and "expiresAt" not in wide_status, wide_status
+            assert next(m for m in json.loads(request("/running"))["running"] if m["model"] == "wide")["ttl"] == 0
             ttl("wide", 1)
             wait_for(lambda: status()["models"]["wide"]["state"] == "stopped")
             assert all(c["freeMiB"] == 8192 for c in status()["cards"])
@@ -121,7 +127,7 @@ def exercise(directory):
             snap = status()
             assert not snap["models"]["broken"].get("cards")
             assert all(c["freeMiB"] == 8192 for c in snap["cards"])
-            for value in (0, -1, 1.2):
+            for value in (-1, 1.2):
                 try:
                     ttl("a", value)
                     raise AssertionError(f"accepted invalid timeout {value}")
@@ -144,6 +150,10 @@ def exercise(directory):
             assert snap["models"]["a"]["seconds"] == 1 and snap["models"]["a"]["source"] == "override", snap
             ttl("a", None)
             assert status()["models"]["a"]["seconds"] == 25
+            request("/api/settings/idle-timeout", {"seconds": 1}, "PUT")
+            load("a")
+            wait_for(lambda: status()["models"]["a"]["state"] == "stopped")
+            assert all(c["freeMiB"] == 8192 for c in status()["cards"])
             print("PASS: concurrent admission, multi-GPU placement, active-stream protection, pressure eviction, idle unload, startup rollback, cancellation, 503, durable timeout and reset")
         except BaseException:
             log.flush()
