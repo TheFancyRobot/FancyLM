@@ -98,7 +98,7 @@ permissions:
 # of that architecture; a manifest job then joins them into the tag users pull.
 jobs:
   setup:
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2604
     outputs:
       build_cuda: ${{ steps.plan.outputs.build_cuda }}
       build_cuda13: ${{ steps.plan.outputs.build_cuda13 }}
@@ -293,7 +293,7 @@ jobs:
     needs: [cuda, cuda13, vulkan]
     # Skip on forks: the delete API needs package admin on the upstream account.
     if: ${{ always() && github.repository == 'mostlygeek/llama-swap' }}
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2604
     permissions:
       packages: write
     steps:

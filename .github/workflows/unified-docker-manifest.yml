@@ -30,7 +30,7 @@ permissions:
 jobs:
   manifest:
     name: manifest
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2604
     timeout-minutes: 15
     steps:
       - name: Checkout code
