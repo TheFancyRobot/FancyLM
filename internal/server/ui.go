@@ -69,18 +69,20 @@ func (s *Server) handleUI(w http.ResponseWriter, r *http.Request) {
 // client-side routing works.
 func serveUI(fsys http.FileSystem, w http.ResponseWriter, r *http.Request) {
 	name := strings.TrimPrefix(r.URL.Path, "/ui/")
-	if name == "" {
-		name = "index.html"
-	}
-
-	if err := serveCompressedFile(fsys, w, r, name); err != nil {
+	if name != "" && name != "index.html" {
+		if err := serveCompressedFile(fsys, w, r, name); err == nil {
+			return
+		}
 		if strings.Contains(path.Base(name), ".") {
 			http.NotFound(w, r)
 			return
 		}
-		if err := serveCompressedFile(fsys, w, r, "index.html"); err != nil {
-			http.NotFound(w, r)
-		}
+	}
+
+	// Revalidate the entry point so it always references the deployed chunks.
+	w.Header().Set("Cache-Control", "no-cache")
+	if err := serveCompressedFile(fsys, w, r, "index.html"); err != nil {
+		http.NotFound(w, r)
 	}
 }
 

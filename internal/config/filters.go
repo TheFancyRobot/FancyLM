@@ -29,6 +29,8 @@ type Filters struct {
 	// Keys ending in "?" are set-if-undefined, as in SetParams.
 	// Protected params (like "model") cannot be set.
 	SetParamsByID map[string]map[string]any `yaml:"setParamsByID"`
+
+	BanTokensWhenThinkingOff []uint32 `yaml:"banTokensWhenThinkingOff,omitempty"`
 }
 
 // SanitizedStripParams returns a sorted list of parameters to strip,

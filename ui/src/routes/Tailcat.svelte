@@ -94,19 +94,19 @@
   });
 </script>
 
-<div class="space-y-4 p-2">
+<div class="space-y-4 pb-5">
   <Card.Root>
     <Card.Content>
       {#if $tailcatStatus.enabled && $tailcatStatus.address}
         <Tabs value="token">
-          <TabsList variant="line">
-            <TabsTrigger value="token">Token</TabsTrigger>
-            <TabsTrigger value="peer-config">Peer Config</TabsTrigger>
+          <TabsList variant="line" class="workspace-tablist w-full justify-start">
+            <TabsTrigger value="token">Connection token</TabsTrigger>
+            <TabsTrigger value="peer-config">Peer configuration</TabsTrigger>
           </TabsList>
 
           <TabsContent value="token" class="mt-4 space-y-2">
             <p class="text-muted-foreground text-sm">
-              Treat this case-sensitive token like a capability: anyone holding it can attempt to connect.
+              Anyone with this case-sensitive token can attempt to connect. Share it only with people you trust.
             </p>
             <div class="relative">
               <code class="bg-muted block overflow-x-auto rounded-md px-3 py-2 pr-18 text-xs">
@@ -140,8 +140,7 @@
               </p>
             {:else}
               <p class="text-muted-foreground text-sm">
-                Copy a ready-to-paste <code>peers</code> entry, including the exposed models, for a friend to add to
-                their own config so they can route requests through this server.
+                Copy this <code>peers</code> entry into the other server’s configuration to route requests through this server.
               </p>
               <div class="relative">
                 <code class="bg-muted block overflow-x-auto rounded-md px-3 py-2 pr-18 text-xs whitespace-pre"
@@ -196,6 +195,5 @@
     onSortChange={setSort}
     title="Tailcat activity"
     emptyMessage="No Tailcat activity recorded"
-    cardClass="min-h-[30rem] overflow-auto"
   />
 </div>

@@ -175,8 +175,9 @@ export interface PeerModelGroup {
  * Groups peer models by peer, peers and models in locale-aware numeric order.
  * Local models (no peerID) are skipped.
  */
-export function groupModelsByPeer(models: Model[]): PeerModelGroup[] {
+export function groupModelsByPeer(models: Model[], configuredPeers: string[] = []): PeerModelGroup[] {
   const byPeer = new Map<string, Model[]>();
+  for (const peer of configuredPeers) byPeer.set(peer, []);
   for (const model of models) {
     if (!model.peerID) continue;
     const group = byPeer.get(model.peerID);

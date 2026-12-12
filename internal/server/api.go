@@ -355,10 +355,9 @@ func (s *Server) handleRunning(w http.ResponseWriter, r *http.Request) {
 	list := make([]runningModel, 0, len(states))
 	for id, state := range states {
 		mc := s.cfg.Models[id]
-		ttl := s.local.ModelRuntime(id).Seconds
-		if ttl == 0 {
-			ttl = mc.UnloadAfter
-		}
+		s.idleMu.RLock()
+		ttl, _ := s.effectiveIdleTimeout(id)
+		s.idleMu.RUnlock()
 		list = append(list, runningModel{
 			Model:       id,
 			State:       string(state),

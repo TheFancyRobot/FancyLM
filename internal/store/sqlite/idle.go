@@ -26,9 +26,11 @@ func (s *Store) SaveIdleTimeout(ctx context.Context, id string, seconds *int) er
 	return saveIdleTimeout(ctx, s.idleDB, id, seconds)
 }
 
-func saveIdleTimeout(ctx context.Context, db interface {
+type settingsWriter interface {
 	ExecContext(context.Context, string, ...any) (sql.Result, error)
-}, id string, seconds *int) error {
+}
+
+func saveIdleTimeout(ctx context.Context, db settingsWriter, id string, seconds *int) error {
 	if seconds == nil {
 		_, err := db.ExecContext(ctx, "DELETE FROM model_idle_timeouts WHERE model_id=?", id)
 		return err

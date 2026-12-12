@@ -6,11 +6,14 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/mostlygeek/llama-swap/internal/chain"
 	"github.com/mostlygeek/llama-swap/internal/config"
+	"github.com/mostlygeek/llama-swap/internal/store/sqlite"
 	"github.com/mostlygeek/llama-swap/internal/swaputil"
+	"github.com/stretchr/testify/require"
 	"github.com/tidwall/gjson"
 )
 
@@ -349,7 +352,7 @@ func TestServer_FilterMiddleware_SkipsBodylessRequests(t *testing.T) {
 		name string
 		mw   chain.Middleware
 	}{
-		{"json filters", CreateFilterMiddleware(cfg)},
+		{"json filters", CreateFilterMiddleware(cfg, nil)},
 		{"form filters", CreateFormFilterMiddleware(cfg)},
 	}
 
@@ -405,9 +408,67 @@ func TestServer_FilterMiddleware_RewritesPostJSON(t *testing.T) {
 	r := httptest.NewRequest(http.MethodPost, "/v1/audio/transcriptions",
 		bytes.NewReader([]byte(`{"model":"whisper"}`)))
 	r.Header.Set("Content-Type", "application/json")
-	CreateFilterMiddleware(cfg)(final).ServeHTTP(httptest.NewRecorder(), r)
+	CreateFilterMiddleware(cfg, nil)(final).ServeHTTP(httptest.NewRecorder(), r)
 
 	if got := gjson.GetBytes([]byte(gotBody), "model").String(); got != "whisper-large-v3" {
 		t.Errorf("model = %q, want whisper-large-v3 (body %q)", got, gotBody)
+	}
+}
+
+func TestServer_FilterMiddleware_MergesTokenBans(t *testing.T) {
+	cfg, err := config.LoadConfigFromReader(strings.NewReader(`
+models:
+  qwen:
+    cmd: llama-server --port ${PORT}
+    filters:
+      banTokensWhenThinkingOff: [248068]
+`))
+	require.NoError(t, err)
+	st, err := sqlite.New("", "")
+	require.NoError(t, err)
+	t.Cleanup(func() { st.Close() })
+
+	cases := []struct {
+		name, request, want string
+	}{
+		{"off, bias omitted", `{"model":"qwen","chat_template_kwargs":{"enable_thinking":false}}`, `{"248068":false}`},
+		{"off, null bias", `{"model":"qwen","chat_template_kwargs":{"enable_thinking":false},"logit_bias":null}`, `{"248068":false}`},
+		{
+			"object",
+			`{"model":"qwen","chat_template_kwargs":{"enable_thinking":false},"logit_bias":{"248068":100,"0248068":20,"42":-9.5,"43":false}}`,
+			`{"248068":false,"42":-9.5,"43":false}`,
+		},
+		{
+			"pairs",
+			`{"model":"qwen","chat_template_kwargs":{"enable_thinking":false},"logit_bias":[[42,-9.5],[248068,100],["248068",3],[43,false],[248068,20]]}`,
+			`[[248068,false],[42,-9.5],["248068",3],[43,false]]`,
+		},
+		{
+			"thinking on",
+			`{"model":"qwen","chat_template_kwargs":{"enable_thinking":true},"logit_bias":{"248068":100,"42":-9.5}}`,
+			`{"248068":100,"42":-9.5}`,
+		},
+		{"defaults left to upstream", `{"model":"qwen"}`, ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			r := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(tc.request))
+			r.Header.Set("Content-Type", "application/json")
+			rec := httptest.NewRecorder()
+			next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				body, err := io.ReadAll(r.Body)
+				require.NoError(t, err)
+				require.Equal(t, "qwen", gjson.GetBytes(body, "model").String())
+				got := gjson.GetBytes(body, "logit_bias")
+				if tc.want == "" {
+					require.False(t, got.Exists())
+				} else {
+					require.JSONEq(t, tc.want, got.Raw)
+				}
+				w.WriteHeader(http.StatusNoContent)
+			})
+			CreateFilterMiddleware(cfg, st)(next).ServeHTTP(rec, r)
+			require.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
+		})
 	}
 }

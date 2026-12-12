@@ -3,6 +3,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   activeProfile,
   activityRevision,
+  enableAPIEvents,
+  fetchPeers,
+  fetchPerformance,
   fetchPlaygroundModels,
   fetchProfiles,
   fetchTailcatStatus,
@@ -15,6 +18,7 @@ import {
   inflightRequestEntries,
   models,
   pauseInference,
+  peerStatus,
   playgroundModels,
   profileModels,
   profiles,
@@ -30,6 +34,7 @@ import {
 afterEach(() => {
   vi.unstubAllGlobals();
   models.set([]);
+  peerStatus.set({});
   playgroundModels.set([]);
   profiles.set([]);
   activeProfile.set(null);
@@ -54,6 +59,72 @@ describe("tailcat api", () => {
     expect(fetch).toHaveBeenCalledWith(
       "/api/metrics/activity?page=2&limit=10&sort=src&order=asc&src_prefix=tc%3A"
     );
+  });
+});
+
+describe("peer list", () => {
+  it("refreshes configured peers on stream open and ignores an older dashboard response", async () => {
+    const stream = { onopen: undefined as (() => void) | undefined, close: vi.fn() };
+    vi.stubGlobal("EventSource", class {
+      constructor() { return stream; }
+    });
+    const oldPeer = { id: "old", models: 0 };
+    const emptyPeer = { id: "empty", models: 0 };
+    peerStatus.set({ old: oldPeer });
+    let finishDashboard!: (response: Response) => void;
+    const pending = new Promise<Response>((resolve) => { finishDashboard = resolve; });
+    vi.stubGlobal("fetch", vi.fn()
+      .mockReturnValueOnce(pending)
+      .mockImplementation(async (url: string) => Response.json(
+        url === "/api/peers" ? [emptyPeer] : url === "/api/profiles" ? { profiles: [], active: null } : {},
+      )));
+    try {
+      const dashboard = fetchPeers();
+      enableAPIEvents(true);
+      stream.onopen!();
+      await vi.waitFor(() => expect(get(peerStatus)).toEqual({ empty: emptyPeer }));
+      finishDashboard(Response.json([oldPeer]));
+      await dashboard;
+      expect(get(peerStatus)).toEqual({ empty: emptyPeer });
+    } finally {
+      enableAPIEvents(false);
+    }
+  });
+
+  it("preserves the last peer list when refresh fails", async () => {
+    const peer = { id: "offline", models: 0 };
+    peerStatus.set({ offline: peer });
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(null, { status: 503 })));
+    await expect(fetchPeers()).rejects.toThrow("503");
+    expect(get(peerStatus)).toEqual({ offline: peer });
+  });
+});
+
+describe("performance polling", () => {
+  it("aborts a stalled body and can fetch readings again", async () => {
+    vi.useFakeTimers();
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const readings = { enabled: true, now: 42, devices: [], series: [] };
+    const fetchMock = vi.fn()
+      .mockImplementationOnce(async (_url: string, { signal }: { signal: AbortSignal }) => ({
+        ok: true,
+        json: () => new Promise((_resolve, reject) => {
+          signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+        }),
+      }))
+      .mockResolvedValueOnce({ ok: true, json: async () => readings });
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      const stalled = fetchPerformance();
+      await vi.advanceTimersByTimeAsync(10_000);
+      await expect(stalled).resolves.toBeNull();
+      await expect(fetchPerformance(41)).resolves.toEqual(readings);
+      expect(fetchMock.mock.calls[1][0]).toBe("/api/performance?after=41");
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+      log.mockRestore();
+    }
   });
 });
 

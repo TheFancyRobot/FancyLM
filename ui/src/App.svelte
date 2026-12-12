@@ -8,10 +8,9 @@
   import AlwaysMountedStub from "./routes/AlwaysMountedStub.svelte";
   import * as Sidebar from "$lib/components/ui/sidebar/index.js";
   import * as Tooltip from "$lib/components/ui/tooltip/index.js";
-  import { Separator } from "$lib/components/ui/separator/index.js";
   import * as Select from "$lib/components/ui/select/index.js";
   import * as DropdownMenu from "$lib/components/ui/dropdown-menu/index.js";
-  import { Check, ChevronDown, FlaskConical, Loader2, Pause, Play } from "@lucide/svelte";
+  import { Check, ChevronDown, FlaskConical, Loader2, Monitor, Moon, Pause, Play, Sun } from "@lucide/svelte";
   import {
     activeProfile,
     checkPerformanceEnabled,
@@ -23,7 +22,7 @@
     setActiveProfile,
     pendingProfileSwitch,
   } from "./stores/api";
-  import { initScreenWidth, initSystemThemeListener, isDarkMode, themeName, appTitle, connectionState } from "./stores/theme";
+  import { initScreenWidth, initSystemThemeListener, isDarkMode, themeMode, themeName, appTitle, connectionState, type ThemeMode } from "./stores/theme";
   import { currentRoute } from "./stores/route";
   import { selectedPlaygroundTab, playgroundTabs } from "./stores/playground";
   import { sidebarOpen, sidebarWidth } from "./stores/sidebar";
@@ -53,7 +52,6 @@
   };
 
   const routeTitles: Record<string, string> = {
-    "/": "Activity",
     "/playground": "Playground",
     "/help": "Help",
     "/models": "Models",
@@ -65,27 +63,28 @@
     "/tailcat": "Tailcat",
   };
 
-  // The phone header is tight (sidebar button, title, profile picker), so the
-  // Playground's tab picker there shows the tab name alone rather than the
-  // full "Playground / Chat", which would truncate to nothing useful.
-  let playgroundTabLabel = $derived(
-    playgroundTabs.find((t) => t.id === $selectedPlaygroundTab)?.label ?? "Playground"
-  );
+  const routeDescriptions: Record<string, string> = {
+    "/activity": "Track inference requests, token usage, and throughput.",
+    "/models": "Manage local and peer models, placement, and inference profiles.",
+    "/playground": "Try your models across modalities.",
+    "/performance": "Monitor GPU and system resources over time.",
+    "/hardware": "Inspect the system, processors, and accelerators on this server.",
+    "/logs": "Watch proxy, upstream, and HTTP logs.",
+    "/tailcat": "Connect peers and share access to models.",
+    "/settings": "Manage your workspace preferences.",
+    "/help": "Ask the docs or look up how FancyLM works.",
+  };
 
-  let sectionTitle = $derived.by(() => {
-    if ($currentRoute === "/playground") {
-      const tab = playgroundTabs.find((t) => t.id === $selectedPlaygroundTab);
-      return `Playground / ${tab?.label ?? ""}`;
-    }
-    if ($currentRoute.startsWith("/models/")) {
-      const id = $currentRoute.slice("/models/".length);
-      return id ? `Models / ${decodeURIComponent(id)}` : "Models";
-    }
-    if ($currentRoute === "/models") {
-      return "Models";
-    }
-    return routeTitles[$currentRoute] ?? "Activity";
-  });
+  const modes = [
+    { value: "light", label: "Light", icon: Sun },
+    { value: "dark", label: "Dark", icon: Moon },
+    { value: "system", label: "System", icon: Monitor },
+  ] as const;
+  let path = $derived($currentRoute === "/" ? "/activity" : $currentRoute);
+  let sectionTitle = $derived(path.startsWith("/models/") ? "Model details" : routeTitles[path] ?? "Activity");
+  let sectionDescription = $derived(routeDescriptions[path]);
+  let playgroundTabLabel = $derived(playgroundTabs.find((t) => t.id === $selectedPlaygroundTab)?.label ?? "Chat");
+  let mainContent: HTMLElement | undefined = $state();
 
   // While inference is paused a banner is fixed across the top of the window.
   // --banner-h pushes the layout, including the fixed sidebar, down by its
@@ -119,7 +118,9 @@
     // Prefer the actual URL path so parameterised routes (e.g. /models/:id)
     // are reflected accurately in currentRoute for sidebar highlighting.
     const loc = event.detail.location;
-    currentRoute.set(loc ?? (typeof route === "string" ? route : "/"));
+    const nextRoute = loc ?? (typeof route === "string" ? route : "/");
+    if (nextRoute !== $currentRoute) mainContent?.scrollTo({ top: 0, left: 0 });
+    currentRoute.set(nextRoute);
   }
 
   $effect(() => {
@@ -134,7 +135,7 @@
 
   $effect(() => {
     const icon = $connectionState === "connecting" ? "\u{1F7E1}" : $connectionState === "connected" ? "\u{1F7E2}" : "\u{1F534}";
-    document.title = `${icon} ${$appTitle}`;
+    document.title = `${icon} ${sectionTitle} · ${$appTitle}`;
   });
 
   // Playground and Help are always mounted (rather than routed) so they keep
@@ -174,7 +175,7 @@
   {#if $inferencePaused}
     <div
       role="status"
-      class="bg-warning text-black fixed inset-x-0 top-0 z-30 flex h-9 items-center justify-center gap-2 px-4 text-sm font-medium"
+      class="fixed inset-x-0 top-0 z-30 flex h-9 items-center justify-center gap-2 border-b border-warning/35 bg-[var(--warning-surface)] px-4 text-sm font-medium text-[var(--warning-text)]"
     >
       <Pause class="size-4 shrink-0" />
       <span class="truncate">
@@ -182,7 +183,7 @@
       </span>
       <button
         type="button"
-        class="ml-1 flex h-6 shrink-0 items-center gap-1 rounded-md border border-black/30 bg-white/80 px-2 text-xs font-medium text-black hover:bg-white disabled:opacity-60"
+        class="ml-1 flex h-6 shrink-0 items-center gap-1 rounded-md border border-current/35 px-2 text-xs font-semibold hover:bg-warning/15 disabled:opacity-60"
         onclick={handleResume}
         disabled={resuming}
       >
@@ -203,83 +204,114 @@
     width={$sidebarWidth}
     onWidthChange={(w) => sidebarWidth.set(w)}
   >
+    <button
+      type="button"
+      class="sr-only focus:not-sr-only focus:fixed focus:top-10 focus:left-3 focus:z-50 focus:rounded-md focus:bg-primary focus:px-4 focus:py-2 focus:text-primary-foreground"
+      onclick={() => mainContent?.focus()}
+    >
+      Skip to content
+    </button>
     <AppSidebar />
-    <Sidebar.Inset class="h-[calc(100vh-var(--banner-h))] min-w-0 overflow-hidden">
-      <header
-        class="bg-background sticky top-0 z-10 flex h-14 shrink-0 items-center gap-2 border-b px-4"
-      >
-        <Sidebar.Trigger class="-ml-1" />
-        <Separator orientation="vertical" class="mr-2 !h-4" />
-        {#if $currentRoute === "/playground"}
-          <!-- Phones hide the Playground's tab strip so the full height goes to
-               the tab itself, so the header title doubles as the tab picker
-               there. Wider screens keep the strip and a plain title. -->
-          <DropdownMenu.Root>
-            <DropdownMenu.Trigger
-              class="hover:bg-muted -mx-1 flex min-w-0 items-center gap-1 rounded-md px-1 py-1 sm:hidden"
-              aria-label="Switch playground tab"
-            >
-              <span class="truncate text-sm font-semibold">{playgroundTabLabel}</span>
-              <ChevronDown class="text-muted-foreground size-4 shrink-0" />
-            </DropdownMenu.Trigger>
-            <DropdownMenu.Content align="start" class="min-w-44">
-              {#each playgroundTabs as tab (tab.id)}
-                <DropdownMenu.Item class="gap-2 py-2 text-base" onSelect={() => selectedPlaygroundTab.set(tab.id)}>
-                  <Check
-                    class="size-4 {$selectedPlaygroundTab === tab.id ? '' : 'invisible'}"
-                  />
-                  {tab.label}
-                </DropdownMenu.Item>
-              {/each}
-            </DropdownMenu.Content>
-          </DropdownMenu.Root>
-          <h2 class="hidden truncate pb-0 text-sm font-semibold sm:block">{sectionTitle}</h2>
-        {:else}
-          <h2 class="truncate pb-0 text-sm font-semibold">{sectionTitle}</h2>
+    <Sidebar.Inset class="h-[calc(100dvh-var(--banner-h))] min-w-0 overflow-hidden">
+      <header class="shrink-0 border-b bg-card">
+        <div class="workspace-page flex min-h-16 flex-wrap items-center gap-2 px-3 py-2 sm:min-h-22 sm:flex-nowrap sm:gap-4 sm:px-6 xl:px-8">
+          <Sidebar.Trigger class="size-9 shrink-0 border border-border bg-card text-muted-foreground hover:text-foreground" />
+          <div class="min-w-0 flex-1">
+            <h1 class="truncate pb-0 text-lg font-semibold tracking-tight sm:text-[1.8rem] sm:leading-tight">{sectionTitle}</h1>
+            {#if sectionDescription}
+              <p class="mt-0.5 hidden text-sm text-muted-foreground sm:block">{sectionDescription}</p>
+            {/if}
+          </div>
+          {#if $currentRoute === "/playground"}
+            <DropdownMenu.Root>
+              <DropdownMenu.Trigger
+                class="flex min-h-9 min-w-0 max-w-28 items-center gap-1 rounded-md border bg-card px-2 hover:bg-muted sm:hidden"
+                aria-label="Switch playground tab"
+              >
+                <span class="truncate text-sm font-semibold">{playgroundTabLabel}</span>
+                <ChevronDown class="text-muted-foreground size-4 shrink-0" />
+              </DropdownMenu.Trigger>
+              <DropdownMenu.Content align="start" class="min-w-44">
+                {#each playgroundTabs as tab (tab.id)}
+                  <DropdownMenu.Item class="gap-2 py-2 text-base" onSelect={() => selectedPlaygroundTab.set(tab.id)}>
+                    <Check
+                      class="size-4 {$selectedPlaygroundTab === tab.id ? '' : 'invisible'}"
+                    />
+                    {tab.label}
+                  </DropdownMenu.Item>
+                {/each}
+              </DropdownMenu.Content>
+            </DropdownMenu.Root>
+          {/if}
           {#if $currentRoute === "/performance"}
             <a
               href="https://github.com/mostlygeek/llama-swap/discussions/771"
               target="_blank"
               rel="noopener noreferrer"
               title="Performance monitoring is experimental. Share feedback in discussion #771."
-              class="ml-auto inline-flex shrink-0 items-center gap-1 rounded-full border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-xs font-medium text-amber-700 hover:bg-amber-500/20 dark:text-amber-400"
+              class="hidden shrink-0 items-center gap-1 rounded-md border border-warning/30 bg-[var(--warning-surface)] px-2 py-1 text-xs font-medium text-[var(--warning-text)] hover:underline md:inline-flex"
             >
               <FlaskConical class="size-3.5" aria-label="Experimental" />
-              <!-- icon only on the narrowest screens, so the profile selector fits -->
-              <span class="hidden min-[400px]:inline"
-                >Experimental<span class="hidden sm:inline">, please share feedback</span></span
-              >
+              <span>Experimental</span>
             </a>
           {/if}
-        {/if}
-        {#if $profiles.length > 0}
-          <div class="ml-auto flex items-center gap-2">
-            <span class="text-muted-foreground hidden text-xs sm:inline">Profile</span>
-            <Select.Root
-              type="single"
-              value={$activeProfile ?? noProfileValue}
-              onValueChange={(value) => value && void handleProfileChange(value)}
-            >
-              <Select.Trigger
-                class="w-40"
-                aria-label="Active profile"
-                disabled={$pendingProfileSwitch !== undefined}
+          {#if $profiles.length > 0}
+            <div class={[
+              "flex min-w-0 shrink-0 items-center gap-2",
+              path === "/playground" && "max-sm:order-last max-sm:w-full max-sm:pl-11",
+            ]}>
+              <span class="hidden text-xs text-muted-foreground lg:inline">Profile</span>
+              <Select.Root
+                type="single"
+                value={$activeProfile ?? noProfileValue}
+                onValueChange={(value) => value && void handleProfileChange(value)}
               >
-                {$activeProfile ?? "None"}
-              </Select.Trigger>
-              <Select.Content>
-                <Select.Item value={noProfileValue}>None</Select.Item>
-                {#each $profiles as profile (profile.id)}
-                  <Select.Item value={profile.id}>{profile.id}</Select.Item>
+                <Select.Trigger
+                  class="max-w-23 min-w-0 sm:w-36 sm:max-w-none [&>span]:truncate"
+                  aria-label="Active profile"
+                  disabled={$pendingProfileSwitch !== undefined}
+                >
+                  {$activeProfile ?? "None"}
+                </Select.Trigger>
+                <Select.Content>
+                  <Select.Item value={noProfileValue}>None</Select.Item>
+                  {#each $profiles as profile (profile.id)}
+                    <Select.Item value={profile.id}>{profile.id}</Select.Item>
+                  {/each}
+                </Select.Content>
+              </Select.Root>
+            </div>
+          {/if}
+          <DropdownMenu.Root>
+            <DropdownMenu.Trigger
+              class="grid size-9 shrink-0 place-items-center rounded-md border bg-card text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+              aria-label="Appearance"
+            >
+              {#if $themeMode === "system"}
+                <Monitor class="size-4" />
+              {:else if $isDarkMode}
+                <Moon class="size-4" />
+              {:else}
+                <Sun class="size-4" />
+              {/if}
+            </DropdownMenu.Trigger>
+            <DropdownMenu.Content align="end">
+              <DropdownMenu.Label>Appearance</DropdownMenu.Label>
+              <DropdownMenu.RadioGroup value={$themeMode} onValueChange={(value) => themeMode.set(value as ThemeMode)}>
+                {#each modes as mode (mode.value)}
+                  <DropdownMenu.RadioItem value={mode.value}>
+                    <mode.icon class="size-4" />
+                    {mode.label}
+                  </DropdownMenu.RadioItem>
                 {/each}
-              </Select.Content>
-            </Select.Root>
-          </div>
-        {/if}
+              </DropdownMenu.RadioGroup>
+            </DropdownMenu.Content>
+          </DropdownMenu.Root>
+        </div>
       </header>
 
-      <main class="min-h-0 flex-1 overflow-auto p-2 sm:p-4">
-        <div class="h-full" class:hidden={$currentRoute !== "/playground"}>
+      <main bind:this={mainContent} tabindex="-1" class="workspace-main min-h-0 flex-1 overflow-auto px-3 py-3 sm:px-6 sm:py-5 xl:px-8">
+        <div class="workspace-page h-full" class:hidden={$currentRoute !== "/playground"}>
           {#if PlaygroundComponent}
             <PlaygroundComponent />
           {:else}
@@ -287,7 +319,7 @@
           {/if}
         </div>
         {#if $helpAgentEnabled}
-          <div class="h-full" class:hidden={$currentRoute !== "/help"}>
+          <div class="workspace-page h-full" class:hidden={$currentRoute !== "/help"}>
             {#if HelpComponent}
               <HelpComponent />
             {:else}
@@ -295,7 +327,7 @@
             {/if}
           </div>
         {/if}
-        <div class="h-full" class:hidden={$currentRoute === "/playground" || $currentRoute === "/help"}>
+        <div class="workspace-page h-full" class:hidden={$currentRoute === "/playground" || $currentRoute === "/help"}>
           <Router {routes} on:routeLoaded={handleRouteLoaded} />
         </div>
       </main>

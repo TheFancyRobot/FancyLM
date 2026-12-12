@@ -31,12 +31,10 @@
     return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
   }
 
-  // thermal ramp (red -> orange -> yellow) from --heat-lo/mid/hi, defined on
-  // the wrapper for the active theme below
   const FALLBACK_STOPS: RGB[] = [
-    [220, 38, 38],
-    [249, 115, 22],
-    [251, 191, 36],
+    [45, 48, 113],
+    [153, 68, 190],
+    [153, 101, 9],
   ];
   function heatStops(canvas: HTMLCanvasElement): RGB[] {
     const cs = getComputedStyle(canvas);
@@ -83,7 +81,7 @@
         if (x1 <= 0) continue;
         const f = Math.min(1, Math.max(0, p.v[i] / 100));
         const [r, g, b] = heatOf(stops, f);
-        ctx.fillStyle = `rgba(${r},${g},${b},${(0.06 + 0.94 * Math.pow(f, 0.75)).toFixed(3)})`;
+        ctx.fillStyle = `rgba(${r},${g},${b},${(0.14 + 0.86 * Math.pow(f, 0.75)).toFixed(3)})`;
         // 1px gap between rows keeps them readable
         ctx.fillRect(x0, top, Math.max(1, x1 - x0 + 0.5), rowH - (rowH > 4 ? 1 : 0));
       }
@@ -103,42 +101,56 @@
   }
 </script>
 
-<div
-  class="heat relative w-full"
-  bind:clientWidth={width}
-  style:height="{height}px"
-  role="img"
-  aria-label="CPU utilization per core over time"
-  onpointermove={onMove}
-  onpointerleave={() => {
-    hoverTime.set(null);
-    hoverCore = null;
-  }}
->
-  <canvas bind:this={canvas} class="block" style:width="{width}px" style:height="{height}px"></canvas>
-  {#if hoverX !== null}
-    <div class="pointer-events-none absolute inset-y-0 w-px bg-[var(--perf-cursor)]" style:left="{hoverX}px"></div>
-  {/if}
-  {#if hoverCore !== null}
-    <div
-      class="pointer-events-none absolute inset-x-0 outline outline-1 outline-[var(--perf-cursor)]"
-      style:top="{hoverCore * rowH}px"
-      style:height="{rowH}px"
-    ></div>
-  {/if}
+<div class="heat">
+  <div
+    class="relative w-full"
+    bind:clientWidth={width}
+    style:height="{height}px"
+    role="img"
+    aria-label="CPU utilization per core over time, on a scale from zero to 100 percent"
+    onpointermove={onMove}
+    onpointerleave={() => {
+      hoverTime.set(null);
+      hoverCore = null;
+    }}
+  >
+    <canvas bind:this={canvas} class="block" style:width="{width}px" style:height="{height}px"></canvas>
+    {#if hoverX !== null}
+      <div class="pointer-events-none absolute inset-y-0 w-px bg-[var(--perf-cursor)]" style:left="{hoverX}px"></div>
+    {/if}
+    {#if hoverCore !== null}
+      <div
+        class="pointer-events-none absolute inset-x-0 outline outline-1 outline-[var(--perf-cursor)]"
+        style:top="{hoverCore * rowH}px"
+        style:height="{rowH}px"
+      ></div>
+    {/if}
+  </div>
+  <div class="mt-2 flex flex-wrap items-center justify-end gap-x-2 gap-y-1 text-xs tabular-nums text-muted-foreground">
+    <span>Core utilization</span>
+    <span>0%</span>
+    <span class="heat-key h-2 w-18 rounded-sm" aria-hidden="true"></span>
+    <span>100%</span>
+  </div>
 </div>
 
 <style>
-  /* utilization heat ramp: red at low load, orange mid, yellow at full; dark
-     mode shifts brighter so hot cores pop against the card */
   .heat {
-    --heat-lo: #dc2626;
-    --heat-mid: #f97316;
-    --heat-hi: #fbbf24;
+    --heat-lo: var(--brand-indigo);
+    --heat-mid: var(--brand-violet);
+    --heat-hi: var(--brand-ochre);
   }
   :global(.dark) .heat {
-    --heat-lo: #ef4444;
-    --heat-mid: #fb923c;
-    --heat-hi: #fde047;
+    --heat-lo: #7578d3;
+    --heat-mid: #bf72df;
+    --heat-hi: #f0b658;
+  }
+  .heat-key {
+    background: linear-gradient(
+      to right,
+      color-mix(in srgb, var(--heat-lo) 14%, var(--card)),
+      color-mix(in srgb, var(--heat-mid) 65%, var(--card)),
+      var(--heat-hi)
+    );
   }
 </style>

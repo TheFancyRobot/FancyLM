@@ -1,5 +1,6 @@
 """Plan a cold start in the inference engine's environment. Input/output are JSON."""
 import ctypes as C
+from functools import lru_cache
 import itertools
 import json
 import math
@@ -112,16 +113,9 @@ def engine_plan(req):
         server = m["executable"] or "llama-server"
         mapping = override or ggml_devices(server)
         fit = m["fitExecutable"] or str(Path(shutil.which(server) or server).with_name("llama-fit-params"))
-        def llama(cards, budgets):
-            devices = [mapping[d["id"]] for d in cards]
-            if len({s.rstrip("0123456789") for s in devices}) > 1:
-                return None
-            args = ["-m", m["path"], "-c", str(context * parallel), "-np", str(parallel),
-                    "-b", os.environ.get("LLAMA_ARG_BATCH", "512"),
-                    "-ub", os.environ.get("LLAMA_ARG_UBATCH", "512"), "-ngl", "999", "--split-mode", "layer",
-                    "--device", ",".join(devices)]
-            if len(cards) > 1:
-                args += ["--tensor-split", ",".join(map(str, budgets))]
+
+        @lru_cache(maxsize=128)
+        def probe(args, devices):
             result = subprocess.run([fit, *args, "--fit-print", "on"], capture_output=True, text=True)
             if result.returncode:
                 raise ValueError(f"{fit} failed: {result.stderr[-800:].strip()}")
@@ -129,10 +123,27 @@ def engine_plan(req):
                          re.findall(r"^(\S+)\s+(\d+)\s+(\d+)\s+(\d+)\s*$", result.stdout, re.M)}
             if any(d not in estimates for d in devices):
                 raise ValueError("llama-fit-params omitted a selected device")
-            argv = [server, *args, "--fit", "off", "--host", "127.0.0.1", "--port", port, "--alias", name]
+            return [estimates[d] for d in devices]
+
+        def llama(cards, budgets):
+            devices = tuple(mapping[d["id"]] for d in cards)
+            if len({s.rstrip("0123456789") for s in devices}) > 1:
+                return None
+            args = ["-m", m["path"], "-c", str(context * parallel), "-np", str(parallel),
+                    "-b", os.environ.get("LLAMA_ARG_BATCH", "512"),
+                    "-ub", os.environ.get("LLAMA_ARG_UBATCH", "512"), "-ngl", "999", "--split-mode", "layer",
+                    "--device", ",".join(devices)]
+            split_args = ["--tensor-split", ",".join(map(str, budgets))] if len(cards) > 1 else []
+            needs = probe(tuple(args + split_args), devices)
+            if split_args and sum(needs) <= sum(budgets) and any(n > b for n, b in zip(needs, budgets)):
+                # Layer rounding and per-device buffers skew a split based on free memory alone.
+                split = [budget * (budget / need) for budget, need in zip(budgets, needs)]
+                split_args = ["--tensor-split", ",".join(format(weight, ".9g") for weight in split)]
+                needs = probe(tuple(args + split_args), devices)
+            argv = [server, *args, *split_args, "--fit", "off", "--host", "127.0.0.1", "--port", port, "--alias", name]
             if m["embedding"]:
                 argv += ["--embeddings"]
-            return [estimates[d] for d in devices], argv, {}
+            return needs, argv, {}
         return mapping, llama
 
     # Bound the supported estimate to local, dense, 16-bit attention models.

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { params } from "svelte-spa-router";
+  import { link, params } from "svelte-spa-router";
   import { models } from "../stores/api";
   import { loadingMessage, loadingPercent, statusDotColor } from "../stores/modelLoad";
   import type { Model } from "../lib/types";
@@ -7,7 +7,7 @@
   import CopyableId from "../components/CopyableId.svelte";
   import * as Card from "$lib/components/ui/card/index.js";
   import { Tabs, TabsList, TabsTrigger, TabsContent } from "$lib/components/ui/tabs/index.js";
-  import { ExternalLink } from "@lucide/svelte";
+  import { ArrowLeft, ExternalLink } from "@lucide/svelte";
   import ModelActivityTab from "../components/model/ModelActivityTab.svelte";
   import ModelLogsTab from "../components/model/ModelLogsTab.svelte";
   import ModelDetailsTab from "../components/model/ModelDetailsTab.svelte";
@@ -49,11 +49,13 @@
   let message = $derived(loadingMessage(model));
 </script>
 
-<div class="flex h-full flex-col gap-3 overflow-y-auto p-0 sm:gap-4 sm:p-2">
+<div class="flex h-full flex-col gap-3 overflow-y-auto sm:gap-4">
+  <a href="/models" use:link class="inline-flex w-fit shrink-0 items-center gap-2 text-sm font-medium text-muted-foreground hover:text-foreground hover:underline">
+    <ArrowLeft class="size-4" /> All models
+  </a>
   {#if !model}
     <Card.Root class="shrink-0 p-6">
       <p class="text-muted-foreground">Model “{modelId}” not found.</p>
-      <a href="/" class="text-primary hover:underline">Back to Playground</a>
     </Card.Root>
   {:else}
     <Card.Root class="shrink-0 gap-0 overflow-hidden py-0">
@@ -71,7 +73,7 @@
               {#if hasName}
                 <CopyableId value={model.id} class="-ml-1 font-mono text-xs" />
               {/if}
-              <span class="text-xs uppercase tracking-wide">{model.state}</span>
+              <span class="rounded-md bg-muted px-2 py-0.5 text-xs font-medium capitalize">{model.state}</span>
               {#if percent !== undefined}
                 <span class="text-xs tabular-nums">{percent}%</span>
               {/if}
@@ -129,7 +131,7 @@
     </Card.Root>
 
     <Tabs value="activity" class="min-h-[min(20rem,70vh)] flex-1">
-      <TabsList variant="line">
+      <TabsList variant="line" class="workspace-tablist w-full justify-start">
         <TabsTrigger value="activity">Activity</TabsTrigger>
         <TabsTrigger value="logs">Logs</TabsTrigger>
         <TabsTrigger value="details">Details</TabsTrigger>

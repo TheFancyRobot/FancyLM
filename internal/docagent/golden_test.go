@@ -168,7 +168,7 @@ func TestDocs_RealConfigExample_SectionKeys(t *testing.T) {
 	want := []string{
 		"healthCheckTimeout", "logLevel", "logTimeFormat", "logToStdout",
 		"metricsMaxInMemory", "captureBuffer", "ui", "performance", "helpagent", "startPort",
-		"sendLoadingState", "includeAliasesInList", "globalTTL", "unloadTimeout",
+		"sendLoadingState", "includeAliasesInList", "globalTTL", "suppressThinkingTags", "unloadTimeout",
 		"globalConcurrencyLimit", "maxRequestBodyMB", "macros", "apiKeys",
 		"security", "tailcat", "upstream", "profiles", "selectors", "models",
 		"hooks", "routing", "peers",

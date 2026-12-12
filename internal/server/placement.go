@@ -4,22 +4,26 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"time"
 
-	"github.com/mostlygeek/llama-swap/internal/config"
 	"github.com/mostlygeek/llama-swap/internal/router"
 )
 
-func defaultIdle(c config.Config, m config.ModelConfig) int {
-	if m.UnloadAfter > 0 {
-		return m.UnloadAfter
+// The empty key holds the Settings override for models that inherit globalTTL.
+const globalIdleKey = ""
+
+func (s *Server) effectiveIdleTimeout(id string) (int, string) {
+	if seconds, ok := s.idleOverrides[id]; ok {
+		return seconds, "override"
 	}
-	if c.GlobalTTL > 0 {
-		return c.GlobalTTL
+	if m := s.cfg.Models[id]; !m.IdleInherited {
+		return m.UnloadAfter, "model"
 	}
-	return 300
+	if seconds, ok := s.idleOverrides[globalIdleKey]; ok {
+		return seconds, "default"
+	}
+	return s.cfg.GlobalTTL, "default"
 }
 
 func (s *Server) placementSnapshot(ctx context.Context) map[string]any {
@@ -28,14 +32,7 @@ func (s *Server) placementSnapshot(ctx context.Context) map[string]any {
 	s.idleMu.RLock()
 	for id, m := range s.cfg.Models {
 		v := s.local.ModelRuntime(id)
-		switch {
-		case s.idleOverrides[id] > 0:
-			v.Source = "override"
-		case !m.IdleInherited && m.UnloadAfter > 0:
-			v.Source = "model"
-		default:
-			v.Source = "default"
-		}
+		_, v.Source = s.effectiveIdleTimeout(id)
 		v.LabelOverride = s.labels[id]
 		v.DefaultLabel = m.Name
 		models[id] = v
@@ -80,20 +77,46 @@ func (s *Server) handlePlacementEvents(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleIdleTimeout(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("model")
-	m, exists := s.cfg.Models[id]
-	if !exists {
+	if _, exists := s.cfg.Models[id]; !exists || id == "" {
 		http.Error(w, "unknown local model", 404)
 		return
 	}
-	var fields map[string]json.RawMessage
-	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
-	if err := decoder.Decode(&fields); err != nil || len(fields) != 1 || fields["seconds"] == nil || decoder.Decode(new(any)) != io.EOF {
-		http.Error(w, "expected a seconds field", 400)
+	s.saveIdleTimeout(w, r, id)
+}
+
+func (s *Server) handleGlobalIdleTimeout(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodPut {
+		s.saveIdleTimeout(w, r, globalIdleKey)
 		return
 	}
+	s.idleMu.RLock()
+	seconds, ok := s.idleOverrides[globalIdleKey]
+	s.idleMu.RUnlock()
+	var override *int
+	if ok {
+		override = &seconds
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	json.NewEncoder(w).Encode(map[string]any{"defaultSeconds": s.cfg.GlobalTTL, "override": override})
+}
+
+func parseIdleTimeout(raw json.RawMessage) (*int, bool) {
 	var seconds *int
-	if err := json.Unmarshal(fields["seconds"], &seconds); err != nil || (seconds != nil && (*seconds <= 0 || *seconds > 2147483647)) {
-		http.Error(w, "seconds must be a positive integer or null", 400)
+	err := json.Unmarshal(raw, &seconds)
+	return seconds, err == nil && (seconds == nil || (*seconds >= 0 && *seconds <= 2147483647))
+}
+
+func (s *Server) saveIdleTimeout(w http.ResponseWriter, r *http.Request, id string) {
+	var body struct {
+		Seconds json.RawMessage `json:"seconds"`
+	}
+	if !decodeSettings(w, r, &body) {
+		return
+	}
+	seconds, valid := parseIdleTimeout(body.Seconds)
+	if !valid {
+		http.Error(w, "seconds must be a nonnegative integer up to 2147483647 or null", 400)
 		return
 	}
 	s.idleMu.Lock()
@@ -102,17 +125,26 @@ func (s *Server) handleIdleTimeout(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unable to save idle timeout", 500)
 		return
 	}
-	s.applyIdle(id, m, seconds)
+	s.applyIdle(id, seconds)
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (s *Server) applyIdle(id string, m config.ModelConfig, seconds *int) {
-	n := defaultIdle(s.cfg, m)
+func (s *Server) applyIdle(id string, seconds *int) {
 	if seconds == nil {
 		delete(s.idleOverrides, id)
 	} else {
-		n = *seconds
-		s.idleOverrides[id] = n
+		s.idleOverrides[id] = *seconds
 	}
-	s.local.SetIdleTimeout(id, n)
+	if id == globalIdleKey {
+		for modelID := range s.cfg.Models {
+			s.refreshIdleTimeout(modelID)
+		}
+	} else {
+		s.refreshIdleTimeout(id)
+	}
+}
+
+func (s *Server) refreshIdleTimeout(id string) {
+	seconds, _ := s.effectiveIdleTimeout(id)
+	s.local.SetIdleTimeout(id, seconds)
 }

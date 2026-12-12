@@ -4,18 +4,18 @@ summary: How ttl, globalTTL, unloadTimeout and Docker cmdStop interact, plus how
 category: guides
 tags: [ttl, unload, vram, memory, idle, docker, container, cmd-stop, pause, resume, gaming]
 config_keys: [globalTTL, unloadTimeout, models.*.ttl, models.*.unloadTimeout, models.*.cmdStop, models.*.compat.ignoreWebsockets]
-updated: 2026-11-04
+updated: 2026-12-09
 ---
 
 # Automatic model unloading with ttl
 
-By default llama-swap keeps a model loaded until something else needs the GPU.
-TTL frees the VRAM after a period of inactivity instead.
+By default FancyLM unloads local models after 300 seconds (5 minutes) of inactivity.
+The idle period begins when a worker is ready and starts again when its last active request finishes.
 
 Docker needs one extra setting: use `cmdStop: docker stop ${MODEL_ID}` so an
 unload stops the container, not only the local `docker run` client process.
 
-## The two settings
+## Configure the idle timeout
 
 ```yaml
 # default idle period in seconds
@@ -31,16 +31,20 @@ models:
 
 | value | behaviour |
 | --- | --- |
-| `-1` (default) | inherit `globalTTL` |
-| `0` | inherit the finite default (legacy configurations) |
+| `-1` (default) | inherit the global idle timeout |
+| `0` | disable idle unloading for this model |
 | `> 0` | unload after this many seconds of inactivity |
 
-So `globalTTL: 600` with no per-model `ttl` unloads every model after 10
-minutes idle. A legacy global value of zero uses 300 seconds.
+In **Settings → Inference**, set **Default idle timeout (seconds)** to override
+`globalTTL`. Enter `0` to disable idle unloading for models that inherit it.
+An explicit model `ttl` takes precedence over the global setting.
 
-Open Models → Local and click a model's idle timeout. Enter a positive number of seconds to apply it immediately, including to an already idle worker. Choose **Use config** to remove the override. The service saves overrides by local model ID in SQLite. With in-memory activity logging, it keeps a separate settings database in the user's FancyLM config directory.
+To override one model's timeout, open **Models → Local → Configure**. Clear either
+timeout field and save to restore its configured value. Changes apply to the
+current idle period and survive a restart. A shorter timeout can unload an
+already idle worker on the next check. With idle unloading disabled, a manual
+unload or a model swap can still stop the worker.
 
-The timer measures **inactivity**, not lifetime — it resets on every request.
 Websocket traffic is not a request here when `compat.ignoreWebsockets` is on,
 which it always is for ComfyUI, so a long render you watch over its websocket
 counts as idle and can be unloaded. Use a longer `ttl`; see

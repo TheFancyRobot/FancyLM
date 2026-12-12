@@ -14,7 +14,7 @@
   refreshPlaygroundModels();
 </script>
 
-<Card.Root class="flex h-full flex-col gap-0 overflow-hidden p-4">
+<Card.Root class="h-full min-h-0 gap-0 overflow-hidden p-4 max-sm:p-2">
   <div class="relative flex-1 overflow-hidden">
     <DocsInterface />
   </div>

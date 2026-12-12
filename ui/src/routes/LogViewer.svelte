@@ -29,14 +29,14 @@
   );
 </script>
 
-<div class="flex flex-col h-full w-full gap-2">
+<div class="flex h-full min-h-0 w-full flex-col">
   <Tabs
     value={$viewModeStore}
     onValueChange={(v) => v && viewModeStore.set(v as ViewMode)}
-    class="flex flex-1 w-full flex-col gap-2 overflow-hidden"
+    class="flex min-h-0 w-full flex-1 flex-col gap-3 overflow-hidden"
   >
-    <TabsList variant="line">
-      <TabsTrigger value="panels">Both</TabsTrigger>
+    <TabsList variant="line" class="workspace-tablist w-full justify-start">
+      <TabsTrigger value="panels">Split view</TabsTrigger>
       <TabsTrigger value="proxy">Proxy</TabsTrigger>
       <TabsTrigger value="upstream">Upstream</TabsTrigger>
       <TabsTrigger value="http">HTTP</TabsTrigger>

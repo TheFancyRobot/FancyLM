@@ -7,6 +7,7 @@ import (
 	"errors"
 
 	"github.com/mostlygeek/llama-swap/internal/modellibrary"
+	"github.com/mostlygeek/llama-swap/internal/store"
 )
 
 func (s *Store) ModelLabels(ctx context.Context) (map[string]string, error) {
@@ -26,22 +27,27 @@ func (s *Store) ModelLabels(ctx context.Context) (map[string]string, error) {
 	return labels, rows.Err()
 }
 
-func (s *Store) SaveModelSettings(ctx context.Context, id, label string, seconds *int) error {
+func (s *Store) SaveModelSettings(ctx context.Context, id string, settings store.ModelSettings) error {
 	tx, err := s.idleDB.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	if label == "" {
+	if settings.Label == "" {
 		_, err = tx.ExecContext(ctx, "DELETE FROM model_labels WHERE model_id=?", id)
 	} else {
-		_, err = tx.ExecContext(ctx, "INSERT INTO model_labels(model_id,label) VALUES(?,?) ON CONFLICT(model_id) DO UPDATE SET label=excluded.label", id, label)
+		_, err = tx.ExecContext(ctx, "INSERT INTO model_labels(model_id,label) VALUES(?,?) ON CONFLICT(model_id) DO UPDATE SET label=excluded.label", id, settings.Label)
 	}
 	if err != nil {
 		return err
 	}
-	if err := saveIdleTimeout(ctx, tx, id, seconds); err != nil {
+	if err := saveIdleTimeout(ctx, tx, id, settings.Seconds); err != nil {
 		return err
+	}
+	if settings.UpdateThinkingTags {
+		if err := saveThinkingTagOverride(ctx, tx, id, settings.SuppressThinkingTags); err != nil {
+			return err
+		}
 	}
 	return tx.Commit()
 }
