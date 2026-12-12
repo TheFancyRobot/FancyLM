@@ -1,4 +1,4 @@
-// Package sourcecode serves llama-swap's own source code over MCP, so the Help
+// Package sourcecode serves FancyLM's own source code over MCP, so the Help
 // page's Docs agent can check what the knowledge base says against the code
 // that implements it.
 //
@@ -16,12 +16,12 @@ import (
 	"regexp"
 	"time"
 
-	"github.com/mostlygeek/llama-swap/internal/mcptools"
+	"github.com/TheFancyRobot/FancyLM/internal/mcptools"
 )
 
-// DefaultRepoURL is the canonical llama-swap repository, which code__read
+// DefaultRepoURL is the canonical FancyLM repository, which code__read
 // links to.
-const DefaultRepoURL = "https://github.com/mostlygeek/llama-swap"
+const DefaultRepoURL = "https://github.com/TheFancyRobot/FancyLM"
 
 // DefaultRef names the source when the binary is not a tagged release.
 const DefaultRef = "main"
@@ -42,7 +42,7 @@ func RefForVersion(version string) string {
 
 // notEmbedded is what every code__* tool says when the binary carries no
 // source, so the agent can tell the user why.
-const notEmbedded = "llama-swap's source code is not embedded in this build: it was built without the " +
+const notEmbedded = "FancyLM's source code is not embedded in this build: it was built without the " +
 	"embed_src build tag, which release builds and `make` builds set. Answer from the docs__* tools " +
 	"instead and say the answer was not checked against the code."
 
@@ -56,7 +56,7 @@ type Options struct {
 	Ref string
 }
 
-// Provider serves llama-swap's source code as the "code" tool namespace. It
+// Provider serves FancyLM's source code as the "code" tool namespace. It
 // is built once per process and shared across config reloads, which is why
 // Shutdown leaves it alone.
 type Provider struct {

@@ -12,9 +12,9 @@ ARG BASE_IMAGE
 FROM ${BASE_IMAGE}
 
 USER root
-RUN groupadd --system --gid 10001 llama-swap && \
+RUN groupadd --system --gid 10001 fancylm && \
     useradd --system --uid 10001 --gid 10001 \
-      --home /app --shell /sbin/nologin llama-swap && \
-    chown -R 10001:10001 /etc/llama-swap /models
+      --home /app --shell /sbin/nologin fancylm && \
+    chown -R 10001:10001 /etc/fancylm /models
 
 USER 10001

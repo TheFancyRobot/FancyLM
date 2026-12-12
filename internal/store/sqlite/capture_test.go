@@ -11,7 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/mostlygeek/llama-swap/internal/store"
+	"github.com/TheFancyRobot/FancyLM/internal/store"
 )
 
 // newCaptureStore returns an in-memory store with its capture repository.

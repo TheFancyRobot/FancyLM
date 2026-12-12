@@ -1,10 +1,10 @@
 #!/bin/sh
-# This script installs llama-swap on Linux.
-# It detects the current operating system architecture and installs the appropriate version of llama-swap.
+# This script installs FancyLM on Linux.
+# Pass a locally built Linux binary, or omit it to install the latest published release.
 
 set -eu
 
-LLAMA_SWAP_DEFAULT_ADDRESS=${LLAMA_SWAP_DEFAULT_ADDRESS:-"127.0.0.1:8080"}
+FANCYLM_DEFAULT_ADDRESS=${FANCYLM_DEFAULT_ADDRESS:-"127.0.0.1:8080"}
 
 red="$( (/usr/bin/tput bold || :; /usr/bin/tput setaf 1 || :) 2>&-)"
 plain="$( (/usr/bin/tput sgr0 || :) 2>&-)"
@@ -34,7 +34,7 @@ if [ "$(id -u)" -ne 0 ]; then
     SUDO="sudo"
 fi
 
-NEEDS=$(require tee tar python3 mktemp)
+NEEDS=$(require tee install)
 if [ -n "$NEEDS" ]; then
     status "ERROR: The following tools are required but missing:"
     for NEED in $NEEDS; do
@@ -62,69 +62,53 @@ case "$KERN" in
 esac
 
 download_binary() {
-    ASSET_NAME="linux_$ARCH"
+    for tool in tar python3 mktemp; do
+        available "$tool" || error "Downloading a release requires $tool."
+    done
 
     TMPDIR=$(mktemp -d)
     trap 'rm -rf "${TMPDIR}"' EXIT INT TERM HUP
-    PYTHON_SCRIPT=$(cat <<EOF
-import os
+    python3 - "$ARCH" "$TMPDIR/fancylm.tar.gz" <<'PYTHON'
 import json
 import sys
+import urllib.error
 import urllib.request
 
-ASSET_NAME = "${ASSET_NAME}"
+arch, destination = sys.argv[1:]
+try:
+    with urllib.request.urlopen("https://api.github.com/repos/TheFancyRobot/FancyLM/releases/latest") as response:
+        release = json.load(response)
+except urllib.error.HTTPError as exc:
+    if exc.code == 404:
+        sys.exit("No FancyLM release is available. Run make native and pass its binary to install.sh.")
+    raise
 
-with urllib.request.urlopen("https://api.github.com/repos/mostlygeek/llama-swap/releases/latest") as resp:
-    data = json.load(resp)
-    for asset in data.get("assets", []):
-        if ASSET_NAME in asset.get("name", ""):
-            url = asset["browser_download_url"]
-            break
-    else:
-        print("ERROR: Matching asset not found.", file=sys.stderr)
-        exit(1)
-
-print("Downloading:", url, file=sys.stderr)
-output_path = os.path.join("${TMPDIR}", "llama-swap.tar.gz")
-urllib.request.urlretrieve(url, output_path)
-print(output_path)
-EOF
-)
-
-    TARFILE=$(python3 -c "$PYTHON_SCRIPT")
-    if [ ! -f "$TARFILE" ]; then
-        error "Failed to download binary."
-    fi
+name = f"fancylm_{release['tag_name'].lstrip('v')}_linux_{arch}.tar.gz"
+for asset in release.get("assets", []):
+    if asset["name"] == name:
+        print("Downloading:", asset["browser_download_url"], file=sys.stderr)
+        urllib.request.urlretrieve(asset["browser_download_url"], destination)
+        break
+else:
+    sys.exit(f"Release archive {name} is missing.")
+PYTHON
 
     status "Extracting to /usr/local/bin"
-    $SUDO tar -xzf "$TARFILE" -C /usr/local/bin llama-swap
+    tar -xzf "$TMPDIR/fancylm.tar.gz" -C "$TMPDIR" fancylm
+    $SUDO install -m 0755 "$TMPDIR/fancylm" /usr/local/bin/fancylm
 }
-download_binary
+case $# in
+    0) download_binary ;;
+    1) [ -f "$1" ] && [ -x "$1" ] || error "Expected an executable FancyLM binary at $1."
+       $SUDO install -m 0755 "$1" /usr/local/bin/fancylm ;;
+    *) error "Usage: install.sh [path/to/fancylm]" ;;
+esac
 
-configure_systemd() {
-    if ! id llama-swap >/dev/null 2>&1; then
-        status "Creating llama-swap user..."
-        $SUDO useradd -r -s /bin/false -U -m -d /usr/share/llama-swap llama-swap
-    fi
-    if getent group render >/dev/null 2>&1; then
-        status "Adding llama-swap user to render group..."
-        $SUDO usermod -a -G render llama-swap
-    fi
-    if getent group video >/dev/null 2>&1; then
-        status "Adding llama-swap user to video group..."
-        $SUDO usermod -a -G video llama-swap
-    fi
-    if getent group docker >/dev/null 2>&1; then
-        status "Adding llama-swap user to docker group..."
-        $SUDO usermod -a -G docker llama-swap
-    fi
-
-    status "Adding current user to llama-swap group..."
-    $SUDO usermod -a -G llama-swap "$(whoami)"
-
-    if [ ! -f "/usr/share/llama-swap/config.yaml" ]; then
+configure_files() {
+    $SUDO install -d -m 0755 /etc/fancylm
+    if [ ! -f "/etc/fancylm/config.yaml" ]; then
         status "Creating default config.yaml..."
-        cat <<EOF | $SUDO -u llama-swap tee /usr/share/llama-swap/config.yaml >/dev/null
+        cat <<EOF | $SUDO tee /etc/fancylm/config.yaml >/dev/null
 # default 15s likely to fail for default models due to downloading models
 healthCheckTimeout: 60
 
@@ -150,19 +134,41 @@ models:
     cmdStop: docker stop smollm2
 EOF
     fi
+}
 
-    status "Creating llama-swap systemd service..."
-    cat <<EOF | $SUDO tee /etc/systemd/system/llama-swap.service >/dev/null
+configure_systemd() {
+    if ! id fancylm >/dev/null 2>&1; then
+        status "Creating fancylm user..."
+        $SUDO useradd -r -s /bin/false -U -m -d /var/lib/fancylm fancylm
+    fi
+    if getent group render >/dev/null 2>&1; then
+        status "Adding fancylm user to render group..."
+        $SUDO usermod -a -G render fancylm
+    fi
+    if getent group video >/dev/null 2>&1; then
+        status "Adding fancylm user to video group..."
+        $SUDO usermod -a -G video fancylm
+    fi
+    if getent group docker >/dev/null 2>&1; then
+        status "Adding fancylm user to docker group..."
+        $SUDO usermod -a -G docker fancylm
+    fi
+
+    status "Adding current user to fancylm group..."
+    $SUDO usermod -a -G fancylm "$(whoami)"
+
+    status "Creating fancylm systemd service..."
+    cat <<EOF | $SUDO tee /etc/systemd/system/fancylm.service >/dev/null
 [Unit]
-Description=llama-swap
+Description=FancyLM
 After=network.target
 
 [Service]
-User=llama-swap
-Group=llama-swap
+User=fancylm
+Group=fancylm
 
 # set this to match your environment
-ExecStart=/usr/local/bin/llama-swap --config /usr/share/llama-swap/config.yaml --watch-config -listen ${LLAMA_SWAP_DEFAULT_ADDRESS}
+ExecStart=/usr/local/bin/fancylm --config /etc/fancylm/config.yaml --watch-config -listen ${FANCYLM_DEFAULT_ADDRESS}
 
 Restart=on-failure
 RestartSec=3
@@ -175,12 +181,12 @@ EOF
     SYSTEMCTL_RUNNING="$(systemctl is-system-running || true)"
     case $SYSTEMCTL_RUNNING in
         running|degraded)
-            status "Enabling and starting llama-swap service..."
+            status "Enabling and starting fancylm service..."
             $SUDO systemctl daemon-reload
-            $SUDO systemctl enable llama-swap
+            $SUDO systemctl enable fancylm
 
-            start_service() { $SUDO systemctl restart llama-swap; }
-            trap start_service EXIT
+            $SUDO systemctl restart fancylm
+            status "The FancyLM API is now available at http://${FANCYLM_DEFAULT_ADDRESS}"
             ;;
         *)
             warning "systemd is not running"
@@ -191,15 +197,10 @@ EOF
     esac
 }
 
+configure_files
 if available systemctl; then
     configure_systemd
 fi
-
-install_success() {
-    status "The llama-swap API is now available at http://${LLAMA_SWAP_DEFAULT_ADDRESS}"
-    status 'Customize the config file at /usr/share/llama-swap/config.yaml.'
-    status 'Install complete.'
-}
 
 # WSL2 only supports GPUs via nvidia passthrough
 # so check for nvidia-smi to determine if GPU is available
@@ -210,4 +211,5 @@ if [ "$IS_WSL2" = true ]; then
     exit 0
 fi
 
-install_success
+status 'Customize the config file at /etc/fancylm/config.yaml.'
+status 'Install complete.'

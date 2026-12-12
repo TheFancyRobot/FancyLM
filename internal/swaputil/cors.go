@@ -6,7 +6,7 @@ import (
 )
 
 // corsResponseHeaders are the CORS headers an upstream may set on its own
-// responses. llama-swap's CORS middleware has already set its values on the
+// responses. FancyLM's CORS middleware has already set its values on the
 // ResponseWriter by the time a proxied response comes back, and
 // httputil.ReverseProxy merges upstream headers with Header.Add rather than
 // Header.Set, so leaving these in place sends two values under one key. Strict
@@ -23,8 +23,8 @@ var corsResponseHeaders = []string{
 }
 
 // browserRequestHeaders are headers a browser attaches to cross-origin
-// requests. They describe the hop from the browser to llama-swap, not the hop
-// from llama-swap to an upstream.
+// requests. They describe the hop from the browser to FancyLM, not the hop
+// from FancyLM to an upstream.
 var browserRequestHeaders = []string{
 	"Origin",
 	"Referer",
@@ -37,7 +37,7 @@ var browserRequestHeaders = []string{
 // Referer, Sec-Fetch-* and the CORS preflight request headers) from a request
 // about to be sent upstream.
 //
-// llama-swap's CORS middleware already answered the browser, so these only
+// FancyLM's CORS middleware already answered the browser, so these only
 // matter to an upstream that treats them as a policy signal. Anthropic's API
 // rejects any request carrying Origin unless it also sets
 // anthropic-dangerous-direct-browser-access. See issue #1214.
@@ -53,7 +53,7 @@ func StripBrowserRequestHeaders(h http.Header) {
 }
 
 // StripUpstreamCORSHeaders deletes every CORS header an upstream set so that
-// llama-swap's CORS middleware remains the single source of these headers.
+// FancyLM's CORS middleware remains the single source of these headers.
 //
 // Call it from httputil.ReverseProxy.ModifyResponse, which runs before the
 // proxy copies the upstream headers onto the client response. It must run on

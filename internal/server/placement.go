@@ -7,7 +7,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/mostlygeek/llama-swap/internal/router"
+	"github.com/TheFancyRobot/FancyLM/internal/router"
 )
 
 // The empty key holds the Settings override for models that inherit globalTTL.

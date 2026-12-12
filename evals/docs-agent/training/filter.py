@@ -37,8 +37,8 @@ NEGATIVE = re.compile(
     r"isn't|is not|not available|no native|cannot|can't|has no|have no)\b",
     re.I,
 )
-# llama-swap's sendLoadingState text, which a peer streams as reasoning.
-LOADING = "llama-swap loading model"
+# FancyLM's sendLoadingState text, which a peer streams as reasoning.
+LOADING = "FancyLM loading model"
 SCHEMA = json.loads(
     (pathlib.Path(__file__).resolve().parents[3] / "config-schema.json").read_text()
 )
@@ -125,7 +125,7 @@ def unknown_keys(node, schema, path=""):
 
 
 def schema_errors(record):
-    """YAML keys in the answer's llama-swap config that the schema rejects.
+    """YAML keys in the answer's FancyLM config that the schema rejects.
 
     Only whole configs and model blocks can be placed. Anything else, such as a
     Kubernetes manifest or a nested fragment, is skipped.
@@ -186,7 +186,7 @@ def invented_keys(record):
         if not KEY.match(token) or token.lower() in source:
             continue
         # An answer that a feature is missing may name an outside tool, such as
-        # rclone. Only a key-shaped name is a claim about llama-swap.
+        # rclone. Only a key-shaped name is a claim about FancyLM.
         if record["kind"] == "nonexistent" and not KEY_SHAPED.search(token):
             continue
         invented.append(token)

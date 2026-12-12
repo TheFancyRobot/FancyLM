@@ -1,16 +1,16 @@
 ---
-title: Connecting an MCP client to llama-swap
-summary: Point any MCP client at /api/mcp to search llama-swap's documentation and source code.
+title: Connecting an MCP client to FancyLM
+summary: Point any MCP client at /api/mcp to search FancyLM's documentation and source code.
 category: guides
 tags: [mcp, tools, agent, api, integration, source, code, help, disable]
 config_keys: [apiKeys, helpagent.disable]
 updated: 2026-10-23
 ---
 
-# Connecting an MCP client to llama-swap
+# Connecting an MCP client to FancyLM
 
-llama-swap serves its own documentation as an MCP server at `/api/mcp`. Any
-MCP client can point at a running instance and ask about llama-swap
+FancyLM serves its own documentation as an MCP server at `/api/mcp`. Any
+MCP client can point at a running instance and ask about FancyLM
 configuration — the same tools the web UI's Help page uses.
 
 ```
@@ -21,7 +21,7 @@ http://localhost:8080/api/mcp
 
 The endpoint speaks **MCP revision 2026-07-28 and nothing else.** That is the
 revision which removed the `initialize`/`initialized` handshake and the
-`Mcp-Session-Id` header, which is what lets llama-swap serve MCP from a single
+`Mcp-Session-Id` header, which is what lets FancyLM serve MCP from a single
 stateless POST route with no session bookkeeping.
 
 A client pinned to an older revision gets a clear JSON-RPC error rather than
@@ -35,19 +35,19 @@ mysterious behaviour:
 ```
 
 If you see that, the client needs updating; there is nothing to configure on
-the llama-swap side.
+the FancyLM side.
 
 ## Authentication
 
 If your config sets `apiKeys`, the MCP endpoint requires one like every other
-llama-swap API. Present it as a bearer token:
+FancyLM API. Present it as a bearer token:
 
 ```
 Authorization: Bearer sk-your-key
 ```
 
 `x-api-key` and HTTP Basic work too. With no `apiKeys` configured the endpoint
-is open, so treat it the same way you treat the rest of llama-swap — see
+is open, so treat it the same way you treat the rest of FancyLM — see
 `guides/api-integration/api-keys-and-auth`.
 
 ## Turning it off
@@ -70,9 +70,9 @@ configuration and source code tools at all. Protecting the endpoint with
 ## The tools
 
 Tool names are namespaced `<provider>__<tool>`. The prefix says where a tool comes
-from, which keeps names unique once llama-swap starts proxying other MCP servers.
+from, which keeps names unique once FancyLM starts proxying other MCP servers.
 
-**`docs__*` — llama-swap's own documentation**
+**`docs__*` — FancyLM's own documentation**
 
 | tool | what it does |
 | --- | --- |
@@ -124,7 +124,7 @@ is stopped while it is still building it.
 | --- | --- |
 | `sys__now` | current date and time, in UTC, server local time, and an optional named timezone |
 
-**`code__*` — llama-swap's source code**
+**`code__*` — FancyLM's source code**
 
 | tool | what it does |
 | --- | --- |
@@ -141,7 +141,7 @@ embedded in the binary. Release builds and the `make` build targets include it:
 `embed_src` build tag embeds them. It adds about 1.7MB to the binary and takes no
 memory until a tool reads it. Nothing is downloaded, and git is not needed at
 run time. `code__read` links to the same lines on GitHub at the release tag
-(`v266` for llama-swap v266; `main` for a development build).
+(`v266` for FancyLM v266; `main` for a development build).
 
 What goes wrong:
 

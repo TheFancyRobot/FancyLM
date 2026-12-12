@@ -5,7 +5,7 @@ fixed speed. It never loads a model, so it needs no GPU and starts instantly.
 
 ## Why use this?
 
-Testing llama-swap behavior with a real model is slow and uses VRAM. With
+Testing FancyLM behavior with a real model is slow and uses VRAM. With
 `fake-model` you control how long "loading" takes and how fast tokens stream,
 so you can reproduce:
 
@@ -14,7 +14,7 @@ so you can reproduce:
 - client streaming behavior at a known tokens per second
 - config changes, without waiting on a real backend
 
-It also reports a full usage and timings block on every reply, so llama-swap's
+It also reports a full usage and timings block on every reply, so FancyLM's
 activity columns (Prompt, Generated, Cached, Prefill, Decode, Duration, Drafted)
 are all populated, not just the token counts. It is a test helper: the text is
 lorem ipsum and it ignores the prompt.
@@ -66,7 +66,7 @@ curl localhost:9898/v1/chat/completions \
   -d '{"model":"fake-model","stream":true,"messages":[{"role":"user","content":"hi"}]}'
 ```
 
-## Usage in llama-swap
+## Usage in FancyLM
 
 ```yaml
 models:
@@ -76,7 +76,7 @@ models:
     cmd: ./fake-model -listen localhost:${PORT} -tps 200 -prefill-tps 4000
 ```
 
-The default `/health` check passes once `-load` has elapsed, so llama-swap shows
+The default `/health` check passes once `-load` has elapsed, so FancyLM shows
 the model as loading for that long.
 
 To exercise the Cached, Prefill and Drafted columns, set `-cache-tokens`,

@@ -1,0 +1,115 @@
+# Model-loading progress for the unified llama.cpp server.
+# Adapted from https://github.com/mostlygeek/mg-llama.cpp/commit/154601214b32a7528d7e2012365cc150b8802c76 (MIT).
+diff --git a/tools/server/server-http.cpp b/tools/server/server-http.cpp
+--- a/tools/server/server-http.cpp
++++ b/tools/server/server-http.cpp
+@@ -54,6 +54,13 @@ server_http_context::~server_http_context() {
+     }
+ }
+
++void server_http_context::set_load_progress(float progress, const std::string & message) {
++    std::lock_guard<std::mutex> lock(mutex_load_progress);
++    load_progress     = std::min(std::max(progress, 0.0f), 1.0f);
++    load_message      = message;
++    has_load_progress = true;
++}
++
+ static void log_server_request(const httplib::Request & req, const httplib::Response & res) {
+     // skip logging requests that are regularly sent, to avoid log spam
+     if (req.path == "/health"
+@@ -402,16 +409,22 @@ bool server_http_context::init_listener(const common_params & params) {
+             // no endpoints are allowed to be accessed when the server is not ready
+             // this is to prevent any data races or inconsistent states
+             res.status = 503;
+-            res.set_content(
+-                safe_json_to_str(json {
+-                    {"error", {
+-                        {"message", "Loading model"},
+-                        {"type", "unavailable_error"},
+-                        {"code", 503}
+-                    }}
+-                }),
+-                "application/json; charset=utf-8"
+-            );
++            json body = {
++                {"error", {
++                    {"message", "Loading model"},
++                    {"type", "unavailable_error"},
++                    {"code", 503}
++                }}
++            };
++            // only the health endpoints report loading progress (top-level "progress" and "message")
++            if (req.path == "/health" || req.path == "/v1/health") {
++                std::lock_guard<std::mutex> lock(mutex_load_progress);
++                if (has_load_progress) {
++                    body["progress"] = load_progress;
++                    body["message"]  = load_message;
++                }
++            }
++            res.set_content(safe_json_to_str(body), "application/json; charset=utf-8");
+             return false;
+         }
+         return true;
+diff --git a/tools/server/server-http.h b/tools/server/server-http.h
+--- a/tools/server/server-http.h
++++ b/tools/server/server-http.h
+@@ -4,6 +4,7 @@
+ #include <functional>
+ #include <map>
+ #include <memory>
++#include <mutex>
+ #include <string>
+ #include <thread>
+ #include <vector>
+@@ -70,6 +71,18 @@ struct server_http_context {
+
+     std::atomic<bool> is_ready = false;
+
++    // model loading progress, reported in the /health body while is_ready is false
++    // overall fraction in [0, 1] across all loading stages
++    void set_load_progress(float progress, const std::string & message);
++
++private:
++    std::mutex  mutex_load_progress;
++    float       load_progress = 0.0f;
++    std::string load_message;
++    bool        has_load_progress = false;
++
++public:
++
+     // note: the handler should never throw exceptions
+     using handler_t = std::function<server_http_res_ptr(const server_http_req & req)>;
+     mutable std::unordered_map<std::string, handler_t> handlers;
+diff --git a/tools/server/server.cpp b/tools/server/server.cpp
+--- a/tools/server/server.cpp
++++ b/tools/server/server.cpp
+@@ -855,6 +855,29 @@ static int server_run_instance(common_params & params, server_role & role, commo
+
+     // setup communication child --> router, or to the SSE clients
+     ctx_server.set_state_callback([&](server_state state, json payload) {
++        // report loading progress via /health
++        if (state == SERVER_STATE_LOADING && payload.contains("current") && payload.contains("value")) {
++            const auto & stages  = payload.at("stages");
++            const auto   current = payload.at("current").get<std::string>();
++            const float  value   = payload.at("value").get<float>();
++            size_t idx = 0;
++            for (size_t i = 0; i < stages.size(); i++) {
++                if (stages[i] == current) {
++                    idx = i;
++                    break;
++                }
++            }
++            const size_t n = std::max<size_t>(stages.size(), 1);
++            std::string msg =
++                current == "text_model"   ? "Loading model" :
++                current == "spec_model"   ? "Loading draft model" :
++                current == "mmproj_model" ? "Loading vision projector" :
++                "Loading " + current;
++            if (n > 1) {
++                msg += " (" + std::to_string(idx + 1) + "/" + std::to_string(n) + ")";
++            }
++            ctx_http.set_load_progress((idx + value) / n, msg);
++        }
+         if (managed) {
+             role.notify_to_router(server_state_to_str(state), payload);
+             return;

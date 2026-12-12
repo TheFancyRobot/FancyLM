@@ -15,9 +15,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/mostlygeek/llama-swap/internal/config"
-	"github.com/mostlygeek/llama-swap/internal/hint"
-	"github.com/mostlygeek/llama-swap/internal/logmon"
+	"github.com/TheFancyRobot/FancyLM/internal/config"
+	"github.com/TheFancyRobot/FancyLM/internal/hint"
+	"github.com/TheFancyRobot/FancyLM/internal/logmon"
 )
 
 // The fixtures under testdata/ are built from the documented response shapes:
@@ -228,7 +228,7 @@ func TestCapcompat_DetectLlamaServerIgnoresUnmappedModalities(t *testing.T) {
 }
 
 func TestCapcompat_DetectLlamaServerCapture(t *testing.T) {
-	// Verbatim from running llama-servers. A text-only build reports all
+	// Captured with anonymized home paths. A text-only build reports all
 	// three modality keys as false, which is what confirmed their names.
 	//
 	// These two files are from different servers, so the only thing the
@@ -450,8 +450,8 @@ func TestCapcompat_DetectVLLMCapture(t *testing.T) {
 		assert.Equal(t, 0, up.hits["/props"], "vllm has no /props to read")
 	})
 
-	t.Run("llama-swap model id that vllm does not know", func(t *testing.T) {
-		// A model llama-swap calls something else, with no useModelName set.
+	t.Run("FancyLM model id that vllm does not know", func(t *testing.T) {
+		// A model FancyLM calls something else, with no useModelName set.
 		// parent is null, so this entry is still the base model to read.
 		info, err := Detect(context.Background(), up.client(t), "my-local-name")
 		require.NoError(t, err)

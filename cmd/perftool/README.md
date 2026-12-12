@@ -1,7 +1,7 @@
 # perftool
 
-Runs llama-swap's performance monitors on their own and prints the merged
-stats. It uses the same monitors, merging and config as llama-swap, without
+Runs FancyLM's performance monitors on their own and prints the merged
+stats. It uses the same monitors, merging and config as FancyLM, without
 starting the server or any models. Use it to see what a machine's GPU tools
 report, or to test a `performance` config before using it.
 
@@ -19,13 +19,13 @@ Or run it straight from the repo with `go run ./cmd/perftool`.
 perftool [-every duration | -config file] [-count n]
 ```
 
-- No flags: auto detects the monitors for this machine, as llama-swap does
+- No flags: auto detects the monitors for this machine, as FancyLM does
   when `performance.monitors` is empty, and prints stats every 5s. After the
   first few readings, monitors that add nothing to the ones before them are
-  pruned, as in llama-swap.
+  pruned, as in FancyLM.
 - `-every 10s`: prints stats at another interval (minimum 5s). It is also the
   polling interval for every monitor.
-- `-config config.yaml`: runs the `performance` section of a llama-swap
+- `-config config.yaml`: runs the `performance` section of a FancyLM
   config: its monitors, settings and `every`. It cannot be combined with
   other flags; set those in the config instead. A config with
   `performance.disabled: true` is an error.

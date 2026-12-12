@@ -10,10 +10,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mostlygeek/llama-swap/internal/config"
-	"github.com/mostlygeek/llama-swap/internal/logmon"
-	"github.com/mostlygeek/llama-swap/internal/process"
-	"github.com/mostlygeek/llama-swap/internal/swaputil"
+	"github.com/TheFancyRobot/FancyLM/internal/config"
+	"github.com/TheFancyRobot/FancyLM/internal/logmon"
+	"github.com/TheFancyRobot/FancyLM/internal/process"
+	"github.com/TheFancyRobot/FancyLM/internal/swaputil"
 )
 
 func TestServer_HandleListModels(t *testing.T) {
@@ -889,11 +889,11 @@ func TestServer_HandleListModels_Capabilities(t *testing.T) {
 		if m.ContextWindow != 4096 {
 			t.Errorf("top-level context_window = %d, want 4096", m.ContextWindow)
 		}
-		if m.Meta == nil || m.Meta["llamaswap"] == nil {
-			t.Fatal("meta.llamaswap should exist")
+		if m.Meta == nil || m.Meta["fancylm"] == nil {
+			t.Fatal("meta.fancylm should exist")
 		}
-		// custom metadata is kept as configured under meta.llamaswap
-		meta := m.Meta["llamaswap"].(map[string]any)
+		// custom metadata is kept as configured under meta.fancylm
+		meta := m.Meta["fancylm"].(map[string]any)
 		if meta["architecture"] != "preserved" {
 			t.Errorf("architecture = %v, want preserved", meta["architecture"])
 		}
@@ -921,10 +921,10 @@ func TestServer_HandleListModels_Capabilities(t *testing.T) {
 		if m.Architecture != nil {
 			t.Error("should not have architecture when caps is empty")
 		}
-		if m.Meta == nil || m.Meta["llamaswap"] == nil {
-			t.Fatal("meta.llamaswap should exist")
+		if m.Meta == nil || m.Meta["fancylm"] == nil {
+			t.Fatal("meta.fancylm should exist")
 		}
-		meta := m.Meta["llamaswap"].(map[string]any)
+		meta := m.Meta["fancylm"].(map[string]any)
 		if _, ok := meta["architecture"]; !ok {
 			t.Error("architecture should be preserved in metadata when caps is empty")
 		}

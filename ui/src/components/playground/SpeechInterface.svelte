@@ -32,7 +32,7 @@
   let isLoadingVoices = $state(false);
 
   const defaultVoices = ["coral", "alloy", "echo", "fable", "onyx", "nova", "shimmer"];
-  const CACHE_KEY = "playground-speech-voices-cache";
+  const CACHE_KEY = "fancylm:playground-speech-voices-cache";
 
   // schema detection for openai format or plain list of strings
   function getVoiceIds(data: unknown): string[] {

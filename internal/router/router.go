@@ -5,12 +5,12 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/mostlygeek/llama-swap/internal/logmon"
-	"github.com/mostlygeek/llama-swap/internal/perf"
-	"github.com/mostlygeek/llama-swap/internal/placement"
-	"github.com/mostlygeek/llama-swap/internal/process"
-	"github.com/mostlygeek/llama-swap/internal/router/scheduler"
-	"github.com/mostlygeek/llama-swap/internal/swaputil"
+	"github.com/TheFancyRobot/FancyLM/internal/logmon"
+	"github.com/TheFancyRobot/FancyLM/internal/perf"
+	"github.com/TheFancyRobot/FancyLM/internal/placement"
+	"github.com/TheFancyRobot/FancyLM/internal/process"
+	"github.com/TheFancyRobot/FancyLM/internal/router/scheduler"
+	"github.com/TheFancyRobot/FancyLM/internal/swaputil"
 )
 
 // Eviction describes what starting a model would stop right now. It is an

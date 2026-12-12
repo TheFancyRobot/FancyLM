@@ -11,8 +11,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/mostlygeek/llama-swap/internal/config"
-	"github.com/mostlygeek/llama-swap/internal/perf"
+	"github.com/TheFancyRobot/FancyLM/internal/config"
+	"github.com/TheFancyRobot/FancyLM/internal/perf"
 )
 
 // appleGPUID is the device ID of the Apple Silicon integrated GPU. mactop and

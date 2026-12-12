@@ -1,6 +1,6 @@
 # Adding upstream compatibility
 
-How llama-swap identifies the server behind a model or peer, discovers its
+How FancyLM identifies the server behind a model or peer, discovers its
 capabilities, and reads token usage from its responses. Use this when adding
 support for a new inference server or fixing how an existing one is read.
 
@@ -36,7 +36,7 @@ Three packages are involved:
 - Remote providers are matched by host in `hostUpstreams` (`ForHost`).
 - `Task` (`task.go`) is the kind of inference, derived from the endpoint
   path. New metered endpoints go in `meteredRoutes`.
-- The package imports nothing from llama-swap. Keep it to types and small
+- The package imports nothing from FancyLM. Keep it to types and small
   helpers. Only the request goroutine writes a `Request`, before the handler
   returns, so no lock is needed.
 - A missing or `Unknown` hint is valid. Consumers fall back to a best guess.
@@ -104,7 +104,7 @@ Building blocks in `usage.go`:
   `applyOMLXRates`, `applyTensorFold`, `applyKyojinDrafts`,
   `applyGufoTimings`, `applyRadianceTotal`, `applyHipfireTimings`.
 - `autoExtractor` applies every `apply*` it finds. It serves `Unknown` and
-  llama-swap peers. When you add an `apply*`, add it to auto too, ordered so
+  FancyLM peers. When you add an `apply*`, add it to auto too, ordered so
   the more precise source runs last.
 
 Adding an extractor:

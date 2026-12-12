@@ -1,5 +1,5 @@
 ---
-title: Test llama-swap without a GPU using fake-model
+title: Test FancyLM without a GPU using fake-model
 summary: fake-model is a tiny OpenAI-compatible server with a configurable load time and token speed, for testing swapping, loading and streaming without a real model.
 category: guides
 tags: [fake-model, testing, mock, load-test, streaming, health-check, tools]
@@ -7,9 +7,9 @@ config_keys: [models.*.cmd, models.*.checkEndpoint, models.*.ttl]
 updated: 2026-10-30
 ---
 
-# Test llama-swap without a GPU using fake-model
+# Test FancyLM without a GPU using fake-model
 
-`fake-model` is a small server in the llama-swap repository that answers
+`fake-model` is a small server in the FancyLM repository that answers
 `/v1/chat/completions` with lorem ipsum at a fixed speed. It loads no model, so
 use it to try out swapping, TTL, groups, client streaming and loading feedback
 without spending VRAM or waiting on a real backend. It ignores the prompt.
@@ -49,7 +49,7 @@ models:
     cmd: ./fake-model -listen localhost:${PORT} -tps 200 -prefill-tps 4000
 ```
 
-`/health` returns 503 until `-load` has passed, then 200, so llama-swap reports
+`/health` returns 503 until `-load` has passed, then 200, so FancyLM reports
 the model as loading for that long. Choose `-load` larger than
 `healthCheckTimeout` to see how a model that never becomes ready is reported.
 

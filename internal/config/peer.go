@@ -6,7 +6,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/mostlygeek/llama-swap/internal/tailcat"
+	"github.com/TheFancyRobot/FancyLM/internal/tailcat"
 )
 
 type PeerDictionaryConfig map[string]PeerConfig

@@ -6,8 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 
-	"github.com/mostlygeek/llama-swap/internal/modellibrary"
-	"github.com/mostlygeek/llama-swap/internal/store"
+	"github.com/TheFancyRobot/FancyLM/internal/modellibrary"
+	"github.com/TheFancyRobot/FancyLM/internal/store"
 )
 
 func (s *Store) ModelLabels(ctx context.Context) (map[string]string, error) {

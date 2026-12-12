@@ -10,8 +10,8 @@ import (
 	"testing"
 	"testing/fstest"
 
-	"github.com/mostlygeek/llama-swap/internal/mcpserver"
-	"github.com/mostlygeek/llama-swap/internal/mcptools/sourcecode"
+	"github.com/TheFancyRobot/FancyLM/internal/mcpserver"
+	"github.com/TheFancyRobot/FancyLM/internal/mcptools/sourcecode"
 )
 
 // call posts one JSON-RPC request with the MCP headers and decodes the
@@ -144,7 +144,7 @@ func TestDocbot_PseudoVersionRef(t *testing.T) {
 	if m == nil || m[1] != "e77fe59e642b" {
 		t.Errorf("pseudoRev = %v", m)
 	}
-	// Inside llama-swap's own tests there is no dependency to read.
+	// Inside FancyLM's own tests there is no dependency to read.
 	if got := buildRef(); got != sourcecode.DefaultRef {
 		t.Errorf("buildRef() = %q", got)
 	}

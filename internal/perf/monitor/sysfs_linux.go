@@ -15,8 +15,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/mostlygeek/llama-swap/internal/config"
-	"github.com/mostlygeek/llama-swap/internal/perf"
+	"github.com/TheFancyRobot/FancyLM/internal/config"
+	"github.com/TheFancyRobot/FancyLM/internal/perf"
 )
 
 // Sysfs reads GPU stats from Linux kernel interfaces, so it works without
@@ -32,7 +32,7 @@ import (
 //
 // Nothing needs root: hwmon and PCI resource files are world readable, and
 // /proc/<pid>/fdinfo is readable for processes of the same user, which
-// includes llama-swap's own backends. Other processes are skipped.
+// includes FancyLM's own backends. Other processes are skipped.
 //
 // Reading hwmon or gpu_busy_percent wakes a runtime suspended GPU, so they
 // are only read while the card is in use: a process holds its render node,

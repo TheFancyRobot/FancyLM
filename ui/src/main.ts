@@ -2,12 +2,12 @@ import "./index.css";
 import App from "./App.svelte";
 import { mount } from "svelte";
 
-// After llama-swap is upgraded, a tab that was left open still references the
+// After FancyLM is upgraded, a tab that was left open still references the
 // old hashed chunk filenames. The server answers those with a 404 (text/plain),
 // the lazy route import fails and the page hangs on its spinner. Reload once to
 // pick up the new index.html; the timestamp guard prevents a reload loop if the
 // failure is something else (e.g. the server is down).
-const RELOAD_KEY = "chunk-reload-at";
+const RELOAD_KEY = "fancylm:chunk-reload-at";
 function reloadOnStaleChunk() {
   const last = Number(sessionStorage.getItem(RELOAD_KEY) ?? 0);
   if (Date.now() - last < 10_000) return;

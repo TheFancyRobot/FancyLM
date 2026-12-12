@@ -14,11 +14,11 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/mostlygeek/llama-swap/internal/config"
-	"github.com/mostlygeek/llama-swap/internal/hint"
-	"github.com/mostlygeek/llama-swap/internal/logmon"
-	"github.com/mostlygeek/llama-swap/internal/swaputil"
-	"github.com/mostlygeek/llama-swap/internal/tailcat"
+	"github.com/TheFancyRobot/FancyLM/internal/config"
+	"github.com/TheFancyRobot/FancyLM/internal/hint"
+	"github.com/TheFancyRobot/FancyLM/internal/logmon"
+	"github.com/TheFancyRobot/FancyLM/internal/swaputil"
+	"github.com/TheFancyRobot/FancyLM/internal/tailcat"
 )
 
 var _ PeerRouter = (*Peer)(nil)
@@ -132,7 +132,7 @@ func NewPeer(cfg config.Config, logger *logmon.Monitor) (*Peer, error) {
 		}
 
 		reverseProxy.ModifyResponse = func(resp *http.Response) error {
-			// The peer is another llama-swap that already applied its own CORS
+			// The peer is another FancyLM that already applied its own CORS
 			// policy. ReverseProxy adds rather than replaces headers, so keep
 			// only this instance's; see issue #85.
 			swaputil.StripUpstreamCORSHeaders(resp.Header)

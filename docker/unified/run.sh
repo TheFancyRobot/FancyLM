@@ -1,23 +1,23 @@
 #!/bin/bash
-# Container entrypoint: turn LLAMA_SWAP_* environment variables into llama-swap
+# Container entrypoint: turn FANCYLM_* environment variables into FancyLM
 # flags, so the server can be configured from a compose file or a Kubernetes
 # manifest without rewriting its command line.
 #
-# The mapping is mechanical. A flag in llama-swap.go becomes LLAMA_SWAP_ plus
+# The mapping is mechanical. A flag in fancylm.go becomes FANCYLM_ plus
 # its name, uppercased, with dashes as underscores:
 #
-#   -config          LLAMA_SWAP_CONFIG
-#   -config-dir      LLAMA_SWAP_CONFIG_DIR
-#   -listen          LLAMA_SWAP_LISTEN
-#   -tls-cert-file   LLAMA_SWAP_TLS_CERT_FILE
-#   -tls-key-file    LLAMA_SWAP_TLS_KEY_FILE
-#   -listen-tailcat  LLAMA_SWAP_LISTEN_TAILCAT
-#   -watch-config    LLAMA_SWAP_WATCH_CONFIG    (boolean)
+#   -config          FANCYLM_CONFIG
+#   -config-dir      FANCYLM_CONFIG_DIR
+#   -listen          FANCYLM_LISTEN
+#   -tls-cert-file   FANCYLM_TLS_CERT_FILE
+#   -tls-key-file    FANCYLM_TLS_KEY_FILE
+#   -listen-tailcat  FANCYLM_LISTEN_TAILCAT
+#   -watch-config    FANCYLM_WATCH_CONFIG    (boolean)
 #
 # An unset or empty variable contributes nothing, so the flag keeps whatever
-# default llama-swap itself applies.
+# default FancyLM itself applies.
 #
-# -validate is deliberately not mapped. It makes llama-swap check the config
+# -validate is deliberately not mapped. It makes FancyLM check the config
 # and exit instead of serving, so as a standing environment variable on a
 # long-running container it would either do nothing (server already running)
 # or turn the container into something that exits right after start -- neither
@@ -25,17 +25,17 @@
 # Use `docker run <image> -config /path/to.yaml -validate` for that instead.
 #
 # -version is deliberately not mapped. As an environment variable it would only
-# make the container print a version and exit, and LLAMA_SWAP_VERSION is the
+# make the container print a version and exit, and FANCYLM_VERSION is the
 # name someone would most plausibly already be using to record which release
 # they are running. Use `docker run <image> -version` for that instead.
 
 set -euo pipefail
 
-BIN=llama-swap
+BIN=fancylm
 
 # Backwards compatibility, and the reason this is not simply additive.
 #
-# Before this script existed the image was ENTRYPOINT ["llama-swap"] with its
+# Before this script existed the image was ENTRYPOINT ["FancyLM"] with its
 # defaults in CMD, so passing any argument to the container replaced all of
 # them. Arguments therefore still win outright: anyone already running
 # `docker run <image> -config /models/my.yaml` gets exactly the command line
@@ -45,13 +45,13 @@ if [[ $# -gt 0 ]]; then
 fi
 
 # Flags that take a value, and flags that are on/off. Keep both lists in sync
-# with the flag definitions in llama-swap.go.
+# with the flag definitions in fancylm.go.
 STRING_FLAGS=(config config-dir listen tls-cert-file tls-key-file listen-tailcat)
 BOOL_FLAGS=(watch-config)
 
 env_name() {
     local flag="$1"
-    printf 'LLAMA_SWAP_%s' "$(printf '%s' "${flag}" | tr 'a-z-' 'A-Z_')"
+    printf 'FANCYLM_%s' "$(printf '%s' "${flag}" | tr 'a-z-' 'A-Z_')"
 }
 
 # Only a real boolean is accepted. Quietly reading a typo as "off" would leave
@@ -70,14 +70,14 @@ parse_bool() {
 
 # The defaults the image shipped in CMD, so a container started with no
 # arguments and no environment behaves exactly as it did before.
-: "${LLAMA_SWAP_LISTEN:=0.0.0.0:8080}"
-: "${LLAMA_SWAP_WATCH_CONFIG:=true}"
+: "${FANCYLM_LISTEN:=0.0.0.0:8080}"
+: "${FANCYLM_WATCH_CONFIG:=true}"
 
 # The config default applies only when neither config source is named. Adding it
-# alongside a LLAMA_SWAP_CONFIG_DIR would silently merge the example models this
+# alongside a FANCYLM_CONFIG_DIR would silently merge the example models this
 # image ships into the operator's own set, since -config-dir is additive.
-if [[ -z "${LLAMA_SWAP_CONFIG:-}" && -z "${LLAMA_SWAP_CONFIG_DIR:-}" ]]; then
-    LLAMA_SWAP_CONFIG=/etc/llama-swap/config/config.yaml
+if [[ -z "${FANCYLM_CONFIG:-}" && -z "${FANCYLM_CONFIG_DIR:-}" ]]; then
+    FANCYLM_CONFIG=/etc/fancylm/config/config.yaml
 fi
 
 args=()

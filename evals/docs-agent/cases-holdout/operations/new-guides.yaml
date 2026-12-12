@@ -28,13 +28,13 @@
   expect_any: ["restart", "startup"]
   expect_tools: [docs__search_docs]
   reference: |
-    It is read at startup only. Restart llama-swap.
+    It is read at startup only. Restart fancylm.
   rubric:
     - Says logToStdout is read at startup only
-    - Says to restart llama-swap
+    - Says to restart fancylm
 
 - id: holdout-tailcat-reload
-  question: Which Tailcat settings can change with a config reload, and what needs a llama-swap restart?
+  question: Which Tailcat settings can change with a config reload, and what needs a FancyLM restart?
   tags: [tailcat, holdout]
   expect_regex: ["allow", "listen-tailcat|listener key"]
   expect_tools: [docs__search_docs]
@@ -46,7 +46,7 @@
     - Says only the listener key needs a restart
 
 - id: holdout-hipfire-decode
-  question: Hipfire reports no decode rate on a multi-slot route. Does llama-swap use hipfire.tok_s for the Decode column?
+  question: Hipfire reports no decode rate on a multi-slot route. Does FancyLM use hipfire.tok_s for the Decode column?
   tags: [metrics, holdout]
   expect_any: ["\\bno\\b", "not", "unknown"]
   expect_tools: [docs__search_docs]

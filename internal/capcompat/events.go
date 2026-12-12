@@ -1,6 +1,6 @@
 package capcompat
 
-import "github.com/mostlygeek/llama-swap/internal/swaputil"
+import "github.com/TheFancyRobot/FancyLM/internal/swaputil"
 
 // DetectedEvent is published by a local process after it has run Detect
 // against its own upstream, once per start. Err is set when detection

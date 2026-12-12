@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/mostlygeek/llama-swap/internal/config"
+	"github.com/TheFancyRobot/FancyLM/internal/config"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -31,7 +31,7 @@ peers:
 			"owned_by":       "kitchen-owner",
 			"status":         map[string]any{"value": "loaded"},
 			"meta": map[string]any{
-				"llamaswap": map[string]any{"type": "model", "modelID": "qwen", "family": "qwen"},
+				"fancylm": map[string]any{"type": "model", "modelID": "qwen", "family": "qwen"},
 			},
 		}},
 	})
@@ -62,7 +62,7 @@ peers:
 	assert.Equal(t, 32768, rec.ContextWindow)
 	assert.Equal(t, "kitchen-owner", rec.OwnedBy)
 	assert.Nil(t, rec.Status)
-	assert.Equal(t, map[string]any{"type": "peer", "peerID": "kitchen", "family": "qwen"}, rec.Meta["llamaswap"])
+	assert.Equal(t, map[string]any{"type": "peer", "peerID": "kitchen", "family": "qwen"}, rec.Meta["fancylm"])
 
 	var status *apiModel
 	for _, m := range s.modelStatus() {

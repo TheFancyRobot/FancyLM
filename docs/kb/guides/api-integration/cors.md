@@ -1,6 +1,6 @@
 ---
 title: CORS and browser access
-summary: How llama-swap decides which Access-Control headers to send, and how to allow a specific dashboard origin.
+summary: How FancyLM decides which Access-Control headers to send, and how to allow a specific dashboard origin.
 category: guides
 tags: [cors, browser, origin, dashboard, litellm, preflight]
 config_keys: [security.cors.allowedOrigins, security.cors.allowCredentials, security.cors.allowedMethods, security.cors.allowedHeaders, security.cors.exposedHeaders, security.cors.maxAge]
@@ -11,7 +11,7 @@ updated: 2026-09-21
 
 ## Two modes
 
-`security.cors.allowedOrigins` is the switch. Leave it out and llama-swap
+`security.cors.allowedOrigins` is the switch. Leave it out and FancyLM
 allows any origin, which is what it did before the option existed — so configs
 written without it are unaffected.
 
@@ -60,7 +60,7 @@ Two rules apply in both modes:
 1. **Headers are only sent when the request carries an `Origin`.** Only browsers
    send that header. curl, litellm and most SDKs do not, so they get a response
    with no `Access-Control-*` header at all.
-2. **llama-swap is the only source of these headers.** Any CORS headers set by
+2. **FancyLM is the only source of these headers.** Any CORS headers set by
    an upstream — `llama-server` and vLLM both set their own — are stripped from
    proxied responses.
 
@@ -77,12 +77,12 @@ security:
 ```
 
 Each origin is a bare `scheme://host[:port]`. A trailing slash or a path would
-never match what a browser sends, so llama-swap rejects the config at startup
+never match what a browser sends, so FancyLM rejects the config at startup
 rather than failing silently later.
 
 The matching origin is echoed back and `Vary: Origin` is set.
 
-A request from an unlisted origin is still handled normally — llama-swap runs
+A request from an unlisted origin is still handled normally — FancyLM runs
 it and returns the full response, just without CORS headers. The browser then
 refuses to hand that response to the page that asked for it. Enforcement is
 entirely on the browser side, so `allowedOrigins` is not access control: curl,
@@ -96,7 +96,7 @@ happens and the result is thrown away.
 
 `allowCredentials: true` lets browsers attach cookies and `Authorization`
 headers. It cannot be combined with `"*"`: the Fetch spec forbids that pairing,
-so llama-swap refuses to start instead of quietly ignoring one of the settings.
+so FancyLM refuses to start instead of quietly ignoring one of the settings.
 
 ## What goes wrong
 
@@ -104,7 +104,7 @@ so llama-swap refuses to start instead of quietly ignoring one of the settings.
 This is [issue #85](https://github.com/mostlygeek/llama-swap/issues/85). The
 backend sets its own `Access-Control-Allow-Origin`, Go's reverse proxy *adds*
 upstream headers rather than replacing them, and the client folds the two into
-one invalid value. llama-swap strips the upstream's copies to prevent it. If
+one invalid value. FancyLM strips the upstream's copies to prevent it. If
 you see this again, check whether something else in your chain — a reverse
 proxy, an ingress — is adding a second set.
 
@@ -126,7 +126,7 @@ There must be exactly one such line.
 ## Preflight requests
 
 Browsers send `OPTIONS` before a cross-origin `POST` with a JSON body.
-llama-swap answers those itself with `204 No Content` before authentication
+FancyLM answers those itself with `204 No Content` before authentication
 runs, because browsers never attach credentials to a preflight — requiring an
 API key there would break every cross-origin request.
 
@@ -134,15 +134,15 @@ API key there would break every cross-origin request.
 `Access-Control-Request-Headers`, after dropping any name that is not a valid
 HTTP token. Set it explicitly to pin the list instead.
 
-## Reaching llama-swap on a LAN address
+## Reaching FancyLM on a LAN address
 
 Chrome blocks a page on a public origin from reaching a more-private address,
-so an HTTPS dashboard talking to llama-swap at `192.168.1.50:8080` fails even
+so an HTTPS dashboard talking to FancyLM at `192.168.1.50:8080` fails even
 with the origin allowed. The browser sends a preflight carrying
 `Access-Control-Request-Private-Network: true` and needs
 `Access-Control-Allow-Private-Network: true` back.
 
-llama-swap sends it only if you ask:
+FancyLM sends it only if you ask:
 
 ```yaml
 security:
@@ -153,12 +153,12 @@ security:
 ```
 
 It is off by default and cannot be combined with `allowedOrigins: ["*"]` —
-that pairing would let any page in any open tab drive a llama-swap on your own
+that pairing would let any page in any open tab drive a FancyLM on your own
 network, which is the attack Private Network Access exists to stop. The header
 is only sent on a preflight that asked for it, never on an ordinary response.
 
 Chrome is moving this to **Local Network Access**, which asks the user for
 permission instead of reading a server header. Where that applies, the setting
 above is necessary but not sufficient: the person at the browser has to accept
-the prompt, and nothing llama-swap sends can grant it. Firefox and Safari have
+the prompt, and nothing FancyLM sends can grant it. Firefox and Safari have
 never implemented either handshake, so neither blocks these requests today.

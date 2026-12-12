@@ -15,7 +15,7 @@ import (
 )
 
 // maxArchiveFileBytes bounds one file read back from an archive. The largest
-// llama-swap source file is well under this.
+// FancyLM source file is well under this.
 const maxArchiveFileBytes = 8 << 20
 
 // IsSourceFile reports whether a repository path belongs in the source the
@@ -102,7 +102,7 @@ func WriteArchive(w io.Writer, root fs.FS) error {
 }
 
 // ReadArchive loads an archive written by WriteArchive into memory. The
-// llama-swap source is about 2 MB uncompressed.
+// FancyLM source is about 2 MB uncompressed.
 func ReadArchive(data []byte) (fs.FS, error) {
 	gz, err := gzip.NewReader(bytes.NewReader(data))
 	if err != nil {

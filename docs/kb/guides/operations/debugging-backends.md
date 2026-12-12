@@ -10,7 +10,7 @@ updated: 2026-11-04
 # Debugging kubeswap backends when a model fails to load
 
 This guide only applies to models running through kubeswap on Kubernetes. For
-a model llama-swap starts itself with `cmd`, its output is at
+a model FancyLM starts itself with `cmd`, its output is at
 `curl http://localhost:8080/logs` or on the Logs page; see
 `guides/model-runtime/troubleshooting-model-wont-load`.
 
@@ -26,8 +26,8 @@ kubectl logs         →  same as kubeswap logs, for when the wrapper is not
 ```
 
 ```bash
-kubeswap status --namespace llama-swap
-kubeswap logs --model lfm25-230m --namespace llama-swap --tail 200
+kubeswap status --namespace fancylm
+kubeswap logs --model lfm25-230m --namespace fancylm --tail 200
 ```
 
 `kubeswap logs` finds the model's pod by its deployment label, so models
@@ -62,7 +62,7 @@ Two semantics that catch people out:
 
 ## When the head-end is the suspect
 
-The head-end's readiness/liveness probes hit llama-swap's own `/health`,
+The head-end's readiness/liveness probes hit FancyLM's own `/health`,
 which is unconditional while the process is alive — a slow model load can
 never crash-loop the head-end. If the head-end pod itself restarts, look at
 its logs (config parse, RBAC 403s against the namespace, a config reload

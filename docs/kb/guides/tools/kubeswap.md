@@ -1,6 +1,6 @@
 ---
 title: Running inference servers in Kubernetes with kubeswap
-summary: Use the kubeswap wrapper as cmd/cmdStop so llama-swap starts and stops backend servers as Kubernetes workloads in a dedicated namespace.
+summary: Use the kubeswap wrapper as cmd/cmdStop so FancyLM starts and stops backend servers as Kubernetes workloads in a dedicated namespace.
 category: guides
 tags: [kubernetes, kubeswap, deployment, k8s, operator, pod, namespace, pvc, gpu, dra, resourceclaim, multi-backend, sd-server, whisper-server, audiocpp_server]
 config_keys: [models.*.cmd, models.*.cmdStop, models.*.proxy, models.*.checkEndpoint, models.*.capabilities, healthCheckTimeout, unloadTimeout, routing]
@@ -9,22 +9,22 @@ updated: 2026-11-04
 
 # Running inference servers in Kubernetes with kubeswap
 
-`kubeswap` is a small wrapper binary shipped with llama-swap. It stands in
+`kubeswap` is a small wrapper binary shipped with FancyLM. It stands in
 where `docker` would stand in a model's `cmd`/`cmdStop`: instead of starting
 a local process, `kubeswap serve` creates (or adopts) a Deployment that runs
 the inference server in a dedicated namespace, proxies to it on `${PORT}`,
-and `kubeswap delete` tears it down. The llama-swap core is unchanged — a
+and `kubeswap delete` tears it down. The FancyLM core is unchanged — a
 Kubernetes model is just a model whose commands happen to talk to the
 Kubernetes API.
 
 ## How it fits
 
-- **Head end**: llama-swap (with `kubeswap` on its PATH) runs as a Deployment
+- **Head end**: FancyLM (with `kubeswap` on its PATH) runs as a Deployment
   with a mounted `config.yaml` (`-watch-config` enabled) and a ServiceAccount
   with namespaced RBAC (deployments, services, PVCs, pods, pods/log).
-- **Backends**: one pod per model, labeled `llama-swap.io/managed-by:
-  llama-swap`. The wrapper polls pod readiness, streams the backend's logs
-  into llama-swap's logs, and answers llama-swap's health check from pod
+- **Backends**: one pod per model, labeled `fancylm.io/managed-by:
+  fancylm`. The wrapper polls pod readiness, streams the backend's logs
+  into FancyLM's logs, and answers FancyLM's health check from pod
   readiness, so `checkEndpoint` can stay at the default `/health` for every
   engine.
 - **Models**: a shared ReadWriteMany PVC (e.g. longhorn) holds the weights;
@@ -49,7 +49,7 @@ models:
       --image <backend image>
       --gpu amd.com/gpu=1
       --node-selector feature.node.kubernetes.io/amd-gpu=true
-      --volume pvc:llama-swap-models:/models:ro
+      --volume pvc:fancylm-models:/models:ro
       --
       --diffusion-model /models/krea-2-turbo-Q4_K_M.gguf
       --listen-port 8080
@@ -68,16 +68,15 @@ there. No macro holds the namespace, so it stays literal.
 Key flags:
 
 - `--listen 127.0.0.1:${PORT}` — where the wrapper proxies; `${PORT}` is
-  llama-swap's assigned port.
+  FancyLM's assigned port.
 - `--command <binary>` — override the image entrypoint and run the chosen
-  server binary. The unified image's entrypoint runs llama-swap itself
-  (the head-end), so kubeswap models need this: `llama-server`,
-  `sd-server`, `whisper-server`, `audiocpp_server`.
+  server binary when needed. Images with a server entrypoint take the
+  engine arguments directly.
 - `--health-path <path>` — the engine's real health endpoint, driving the
   in-pod readiness probe (`/health` default; `/v1/models` for sd-server).
 - `--startup-timeout <dur>` — how long the startup probe tolerates model
   loading before restarting the pod (default 10m); it also gates
-  readiness/liveness until the first answer. Keep llama-swap's global
+  readiness/liveness until the first answer. Keep FancyLM's global
   `healthCheckTimeout` at least this long.
 - `--request name=quantity` / `--limit name=quantity` — generic resource
   overrides; `--gpu key=1` sets both request and limit for an exclusive
@@ -86,7 +85,7 @@ Key flags:
   (e.g. a metrics port).
 - `--annotation K=V` — arbitrary annotations on the pod and its
   Deployment, repeatable (e.g. `prometheus.io/scrape: "true"`); the
-  value may contain `=`. `llama-swap.io/model-id` is reserved — kubeswap
+  value may contain `=`. `fancylm.io/model-id` is reserved — kubeswap
   uses it to find the objects it manages. Keys in the `kubernetes.io`
   and `k8s.io` domains are ignored by `--strict` (reserved for
   Kubernetes, e.g. the rollout controller's
@@ -141,7 +140,7 @@ apiVersion: resource.k8s.io/v1
 kind: ResourceClaim
 metadata:
   name: single-gpu
-  namespace: llama-swap
+  namespace: fancylm
 spec:
   devices:
     requests:
@@ -167,7 +166,7 @@ Any engine with a port works. Verified examples:
 | audio.cpp | `audiocpp_server --config server.json` | native `/health` | `/v1/audio/speech` |
 
 For audio.cpp the server reads a JSON config (model id, family, GGUF path,
-voice presets); the config's model id must equal the llama-swap model id
+voice presets); the config's model id must equal the FancyLM model id
 because the server rejects unknown `model` request fields. Voice cloning
 needs a reference WAV plus its transcript (`reference_text`) declared as a
 voice preset, and the `voice` value in a request must name one of those
@@ -178,7 +177,7 @@ presets.
 - `kubeswap serve` **adopts**: if a live Deployment for the model already
   exists (left over from a crashed head end), it is reused — no model reload.
 - **Two clean-shutdown behaviors, chosen per model.** With `cmdStop` (the
-  usual story), a clean llama-swap shutdown or config reload stops every
+  usual story), a clean FancyLM shutdown or config reload stops every
   loaded model via `kubeswap delete` — backends are unloaded, nothing is
   left behind. Without `cmdStop`, the wrapper merely exits and keeps the
   Deployment, so backends *survive* a clean restart/reload and are adopted
@@ -187,7 +186,7 @@ presets.
 - **A crashed backend fails fast.** When the pod's container crashes
   (Terminated or CrashLoopBackOff), `serve` flushes the pod log tail,
   deletes the model's Deployment and Service, and exits with the backend's
-  exit code. llama-swap then reports the load failure within seconds
+  exit code. FancyLM then reports the load failure within seconds
   ("upstream command exited prematurely") instead of waiting out
   `healthCheckTimeout`, and a model that was already running transitions
   to stopped. The crash output is in the forwarded pod logs; fix the root
@@ -199,25 +198,20 @@ presets.
 
 ## Deploying with Helm
 
-The chart deploys the head-end end to end. It is published to an OCI
-registry (one version per llama-swap release — tag `vNNN` publishes
-chart `NNN.0.0` with appVersion `NNN`; the published chart ships
-`image.tag` unset and derives its default image from the app version,
-`unified-vulkan-<appVersion>`, whose versioned docker tag the publish
-workflow mints as an alias of the floating manifest):
+Each release packages chart `NNN.0.0` and the engine-free router image
+`vNNN` from the same commit. Install a published chart from GHCR:
 
 ```bash
-helm install llama-swap oci://ghcr.io/mostlygeek/charts/llama-swap \
-  -n llama-swap --create-namespace \
-  --version 256.0.0    # the chart version for release v256; omit for latest
+helm install fancylm oci://ghcr.io/thefancyrobot/charts/fancylm \
+  -n fancylm --create-namespace
 ```
 
 For development, install from a checkout instead (the chart lives in
 `cmd/kubeswap/chart/`, floating image tag by default):
 
 ```bash
-helm install llama-swap ./cmd/kubeswap/chart \
-  -n llama-swap --create-namespace
+helm install fancylm ./cmd/kubeswap/chart \
+  -n fancylm --create-namespace
 ```
 
 It renders the ServiceAccount, the RBAC Role/RoleBinding, a ConfigMap from
@@ -233,9 +227,11 @@ values table in the chart README):
 - `extraResources` — a list of full manifests rendered verbatim; the
   idiomatic home for a pre-staged model-cache PVC.
 
-The default values need no PVC at all: one tiny model that llama-server
-pulls from Hugging Face into a per-pod emptyDir. A complete multi-engine
-`config.inline` is in the examples article below.
+A default install starts with an empty catalog. The GC init container skips cleanup when the config has only peers or an explicitly empty model map. For a CPU demo use
+`-f cmd/kubeswap/chart/examples/smollm2.yaml`. On the first request an upstream
+llama.cpp pod downloads SmolLM2. Set an engine image in each structured
+model or in `config.defaults.image`. The multi-engine example below uses
+separately provisioned backend images.
 
 The head-end pod also carries a `checksum/config` annotation over the
 rendered ConfigMap: the pod already hot-reloads via `-watch-config`, but a
@@ -244,7 +240,7 @@ annotation makes config drift visible as a rollout.
 
 ### Matrix router builder
 
-For a model fleet, `config.matrix` generates the llama-swap `routing`
+For a model fleet, `config.matrix` generates the FancyLM `routing`
 section from the `config.models` roster, so the matrix DSL is never written
 by hand. It replaces a `routing:` block under `config.top` (defining both
 fails rendering) and requires `config.models` — it is not available with
@@ -306,14 +302,8 @@ charset (`[A-Za-z0-9._-]`); anything else fails rendering with a message
 instead of breaking the router at runtime. The full values table, including
 the `pools` and `manual` shapes, is in the chart README.
 
-The published chart ships `image.tag` unset and derives its default
-image from the app version (`unified-vulkan-<appVersion>`) rather than
-codifying the version into the tag string. The publish workflow mints
-the versioned docker tags `unified-<variant>-NNN` as manifest aliases of
-the current floating `unified-<variant>` tags (digest logged) so the
-names the chart references exist; a checkout install defaults to the
-floating tag. To use a different variant or a hand-built image, override
-`image.repository`/`image.tag`.
+Override `image.repository` and `image.tag` to select your own router.
+A checkout defaults to `latest`. Release charts use their app version.
 
 ## Hand-rolled RBAC
 
@@ -327,14 +317,14 @@ with `--strict`), so a tighter role is not a trade-off.
 apiVersion: v1
 kind: ServiceAccount
 metadata:
-  name: llama-swap
-  namespace: llama-swap
+  name: fancylm
+  namespace: fancylm
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
-  name: llama-swap
-  namespace: llama-swap
+  name: fancylm
+  namespace: fancylm
 rules:
   - apiGroups: ["apps"]
     resources: [deployments]
@@ -355,20 +345,20 @@ rules:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
-  name: llama-swap
-  namespace: llama-swap
+  name: fancylm
+  namespace: fancylm
 subjects:
   - kind: ServiceAccount
-    name: llama-swap
-    namespace: llama-swap
+    name: fancylm
+    namespace: fancylm
 roleRef:
   kind: Role
-  name: llama-swap
+  name: fancylm
   apiGroup: rbac.authorization.k8s.io
 ```
 
 Bind the head-end Deployment to the ServiceAccount
-(`serviceAccountName: llama-swap`) and keep `--namespace` in every model
+(`serviceAccountName: fancylm`) and keep `--namespace` in every model
 command equal to it — the role is namespace-scoped, so anything else fails
 with 403s.
 

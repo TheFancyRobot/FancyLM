@@ -1,10 +1,10 @@
 // Package capcompat discovers what an upstream inference server can do and
-// maps the answer onto llama-swap's model capabilities.
+// maps the answer onto FancyLM's model capabilities.
 //
 // Every supported server exposes /v1/models, and the owned_by field in that
 // listing identifies the server family. Detect fetches the listing once, picks
 // the matching Prober, and lets it query whatever else it needs. A server
-// nobody recognises is not an error worth shouting about: llama-swap also
+// nobody recognises is not an error worth shouting about: FancyLM also
 // fronts image, speech and transcription servers that have no capability
 // surface at all.
 //
@@ -24,9 +24,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/mostlygeek/llama-swap/internal/config"
-	"github.com/mostlygeek/llama-swap/internal/hint"
-	"github.com/mostlygeek/llama-swap/internal/logmon"
+	"github.com/TheFancyRobot/FancyLM/internal/config"
+	"github.com/TheFancyRobot/FancyLM/internal/hint"
+	"github.com/TheFancyRobot/FancyLM/internal/logmon"
 )
 
 // ErrUnsupportedUpstream is returned by Detect when no prober recognises the
@@ -183,7 +183,7 @@ func defaultProbers() []Prober {
 
 // Detect identifies the upstream behind c and returns what it reports about
 // modelName. modelName is the name the upstream knows the model by, which is
-// useModelName when set and the llama-swap model ID otherwise; it only matters
+// useModelName when set and the FancyLM model ID otherwise; it only matters
 // for servers that list more than one model.
 //
 // It returns ErrUnsupportedUpstream when no prober recognises the server.
@@ -233,7 +233,7 @@ const maxResponseBytes = 8 << 20
 
 // NewClient returns a Client for base, honouring the model's proxy timeouts.
 // A zero timeout in the config means no timeout, matching the rest of
-// llama-swap, but the overall request deadline still comes from the context.
+// FancyLM, but the overall request deadline still comes from the context.
 // logger receives the warnings a probe logs when a field it reads is
 // missing or of the wrong type; nil is fine, the probe just stays quiet.
 func NewClient(base *url.URL, timeouts config.TimeoutsConfig, logger *logmon.Monitor) *Client {

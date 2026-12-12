@@ -37,10 +37,10 @@ length or tool/vision capabilities; configure those manually when needed.
 
 ## Log streams
 
-llama-swap keeps three log streams. Each has its own tab on the UI's Logs page
+FancyLM keeps three log streams. Each has its own tab on the UI's Logs page
 and its own endpoint, `GET /logs/stream/<stream>`:
 
-- `proxy`: llama-swap's own messages, such as model swaps, loading and errors.
+- `proxy`: FancyLM's own messages, such as model swaps, loading and errors.
 - `upstream`: a copy of the upstream processes' stdout and stderr.
 - `http`: one access log line per HTTP request (client, method, path, status,
   size, duration).
@@ -55,7 +55,7 @@ What goes wrong:
   `"proxy"` they no longer reach stdout. Use `"proxy,http"` to keep them.
 - A value outside the list, like `true` or `"proxy,debug"`, fails config
   loading.
-- `logToStdout` is read at startup only. Restart llama-swap after changing it.
+- `logToStdout` is read at startup only. Restart FancyLM after changing it.
 
 ## Keeping activity and captures across restarts
 
@@ -98,7 +98,7 @@ What goes wrong:
 
 A `/v1/realtime` websocket (the Playground's Realtime tab, or any OpenAI
 Realtime client) is one Activity row, written when the socket closes. Its task
-is `realtime`, its status `101` and its duration the whole session. llama-swap
+is `realtime`, its status `101` and its duration the whole session. FancyLM
 reads the session's events as they pass through and fills in:
 
 - Generated: the sum of every reply's `output_tokens`.

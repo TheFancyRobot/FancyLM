@@ -10,6 +10,12 @@ name: Build Unified Docker Image (manifest)
 on:
   workflow_call:
     inputs:
+      source_sha:
+        required: true
+        type: string
+      tag_suffix:
+        required: true
+        type: string
       variant:
         description: "cuda, cuda13 or vulkan"
         required: true
@@ -30,11 +36,13 @@ permissions:
 jobs:
   manifest:
     name: manifest
-    runs-on: blacksmith-4vcpu-ubuntu-2604
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - name: Checkout code
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # 6.0.2
+        with:
+          ref: ${{ inputs.source_sha || github.sha }}
 
       - name: Log in to GitHub Container Registry
         uses: docker/login-action@4907a6ddec9925e35a0a9e82d7399ccc52663121 #v4.1.0
@@ -52,7 +60,7 @@ jobs:
           VARIANT: ${{ inputs.variant }}
           PLATFORMS: ${{ inputs.platforms }}
           DATE_TAG: ${{ inputs.date_tag }}
-          DOCKER_IMAGE_TAG: ghcr.io/mostlygeek/llama-swap:unified-${{ inputs.variant }}
+          DOCKER_IMAGE_TAG: ghcr.io/thefancyrobot/fancylm:unified-${{ inputs.variant }}${{ inputs.tag_suffix }}
         run: |
           chmod +x docker/unified/build-image.sh
           docker/unified/build-image.sh \

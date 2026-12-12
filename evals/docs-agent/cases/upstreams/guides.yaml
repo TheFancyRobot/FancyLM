@@ -1,6 +1,6 @@
 # Grounded in docs/kb/guides/upstreams/comfyui.md and audiocpp.md
 - id: upstream-comfyui-setup
-  question: How do I run ComfyUI behind llama-swap so its open websocket does not block model swapping?
+  question: How do I run ComfyUI behind FancyLM so its open websocket does not block model swapping?
   tags: [comfyui]
   expect_regex: ["comfyui_auto", "/comfyui/"]
   expect_tools: [docs__search_docs]
@@ -12,7 +12,7 @@
     - Sets checkEndpoint or cmdStop for the container
 
 - id: upstream-audiocpp-ui
-  question: How do I reach audio.cpp's own web UI through llama-swap?
+  question: How do I reach audio.cpp's own web UI through FancyLM?
   tags: [audiocpp]
   expect_regex: ["audiocpp_auto", "/audiocpp/"]
   expect_tools: [docs__search_docs]

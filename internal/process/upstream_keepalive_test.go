@@ -11,8 +11,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/mostlygeek/llama-swap/internal/config"
-	"github.com/mostlygeek/llama-swap/internal/logmon"
+	"github.com/TheFancyRobot/FancyLM/internal/config"
+	"github.com/TheFancyRobot/FancyLM/internal/logmon"
 )
 
 // closeAfterStreamUpstream mimics llama-server after a streamed response

@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/mostlygeek/llama-swap/docbot"
+	"github.com/TheFancyRobot/FancyLM/docbot"
 )
 
 func TestGensource_ArchivesDirectory(t *testing.T) {
@@ -39,7 +39,7 @@ func TestGensource_ArchivesDirectory(t *testing.T) {
 	}
 }
 
-// In llama-swap's own module, `go list -m` finds the main module itself.
+// In FancyLM's own module, `go list -m` finds the main module itself.
 func TestGensource_FindsModuleDir(t *testing.T) {
 	dir, err := moduleDir()
 	if err != nil {

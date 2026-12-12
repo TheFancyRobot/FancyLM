@@ -9,9 +9,9 @@ updated: 2026-11-29
 
 # Performance monitoring and GPU stats
 
-llama-swap collects CPU, RAM and GPU stats for the Performance page and the
+FancyLM collects CPU, RAM and GPU stats for the Performance page and the
 Prometheus `/metrics` endpoint. Each source is a **monitor**. With no
-`monitors` list, llama-swap picks them for you, so most setups need no config.
+`monitors` list, FancyLM picks them for you, so most setups need no config.
 
 When a GPU monitor reports a power limit, the Performance page shows power
 draw alongside the limit sampled at that time, for example `4 / 300W`. If the
@@ -19,7 +19,7 @@ monitor only reports draw, the page shows watts without a limit.
 
 ## Auto detect
 
-When `performance.monitors` is empty (the default), llama-swap runs `sysmon`
+When `performance.monitors` is empty (the default), FancyLM runs `sysmon`
 (CPU, RAM, swap, load, network) plus every GPU monitor it finds, in order of
 preference:
 
@@ -53,7 +53,7 @@ percentage of a maximum it does not report.
 
 Each value comes from the first monitor that reports it; later monitors only
 add values the earlier ones do not report. After the first three readings,
-llama-swap stops each monitor that adds nothing:
+FancyLM stops each monitor that adds nothing:
 
 ```
 performance: auto detected monitors: sysmon, sysfs, rocm-smi, lactd
@@ -62,7 +62,7 @@ performance: pruned lactd: everything it reports comes from sysfs
 performance: running monitors: sysmon, sysfs
 ```
 
-llama-swap checks again when the GPUs being reported change, for example
+FancyLM checks again when the GPUs being reported change, for example
 when an external GPU is plugged in or a monitor starts failing, and every 10
 minutes. Monitors you list yourself always run.
 
@@ -93,7 +93,7 @@ stops the config from loading.
 
 - `xpu-smi` reports everything, but temperatures need root.
 - `sysfs` needs no tools or root. It reads sensors only while a process holds
-  the GPU, and counts VRAM only for processes of llama-swap's user, so it can
+  the GPU, and counts VRAM only for processes of FancyLM's user, so it can
   read low when other users share the GPU.
 
 Both identify GPUs by PCI address, so they can run together. Auto detect

@@ -133,7 +133,7 @@ describe("hardware api", () => {
     const snapshot = {
       schema_version: 1,
       captured_at: "2026-08-03T12:00:00Z",
-      capture: { scope: "inference_host", method: "detected", detector: { name: "llama-swap", version: "246" } },
+      capture: { scope: "inference_host", method: "detected", detector: { name: "fancylm", version: "246" } },
       architecture: { name: "x86_64" },
       operating_system: { family: "linux", name: "Ubuntu", version: "24.04", kernel: "6.8" },
       environment: { kind: "native", name: null, version: null },
@@ -385,20 +385,20 @@ describe("api store event handling", () => {
             name: "Real",
             capabilities: { vision: true },
             architecture: { input_modalities: ["text", "image"], output_modalities: ["text"] },
-            meta: { llamaswap: { type: "model", aliases: ["variant", "alternate"] } },
+            meta: { fancylm: { type: "model", aliases: ["variant", "alternate"] } },
           },
           {
             id: "variant",
-            meta: { llamaswap: { type: "alias", modelID: "real" } },
+            meta: { fancylm: { type: "alias", modelID: "real" } },
           },
           {
             id: "remote/remote-model",
-            meta: { llamaswap: { type: "peer", peerID: "remote" } },
+            meta: { fancylm: { type: "peer", peerID: "remote" } },
           },
           {
             id: "pool",
             meta: {
-              llamaswap: {
+              fancylm: {
                 type: "selector",
                 strategy: "spillover",
                 targets: ["real", "remote/remote-model"],
@@ -409,7 +409,7 @@ describe("api store event handling", () => {
           {
             id: "fitter",
             meta: {
-              llamaswap: {
+              fancylm: {
                 type: "selector",
                 strategy: "fit",
                 targets: ["real"],
@@ -419,7 +419,7 @@ describe("api store event handling", () => {
           },
           {
             id: "public",
-            meta: { llamaswap: { type: "profile" } },
+            meta: { fancylm: { type: "profile" } },
           },
         ],
       }),

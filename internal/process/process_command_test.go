@@ -14,8 +14,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mostlygeek/llama-swap/internal/config"
-	"github.com/mostlygeek/llama-swap/internal/logmon"
+	"github.com/TheFancyRobot/FancyLM/internal/config"
+	"github.com/TheFancyRobot/FancyLM/internal/logmon"
 )
 
 const (
@@ -174,8 +174,8 @@ func TestProcessCommand_StartStop(t *testing.T) {
 	if rr.Code != http.StatusServiceUnavailable {
 		t.Errorf("before start: expected 503, got %d", rr.Code)
 	}
-	if body := rr.Body.String(); !strings.Contains(body, `"src":"llama-swap"`) || !strings.Contains(body, "process is not ready") {
-		t.Errorf("before start: expected llama-swap error envelope, got %q", body)
+	if body := rr.Body.String(); !strings.Contains(body, `"src":"fancylm"`) || !strings.Contains(body, "process is not ready") {
+		t.Errorf("before start: expected FancyLM error envelope, got %q", body)
 	}
 
 	runErr := runAsync(t, p)
@@ -213,8 +213,8 @@ func TestProcessCommand_StartStop(t *testing.T) {
 	if rr.Code != http.StatusServiceUnavailable {
 		t.Errorf("after stop: expected 503, got %d", rr.Code)
 	}
-	if body := rr.Body.String(); !strings.Contains(body, `"src":"llama-swap"`) || !strings.Contains(body, "process is not ready") {
-		t.Errorf("after stop: expected llama-swap error envelope, got %q", body)
+	if body := rr.Body.String(); !strings.Contains(body, `"src":"fancylm"`) || !strings.Contains(body, "process is not ready") {
+		t.Errorf("after stop: expected FancyLM error envelope, got %q", body)
 	}
 }
 
@@ -427,7 +427,7 @@ func TestProcessCommand_RunStopCycle(t *testing.T) {
 // TestProcessCommand_StripsUpstreamCORSHeaders is the model-proxy half of the
 // issue #85 regression. llama-server sets its own Access-Control-Allow-Origin
 // on every response, and httputil.ReverseProxy adds upstream headers rather
-// than replacing them, so llama-swap's CORS middleware and the upstream would
+// than replacing them, so FancyLM's CORS middleware and the upstream would
 // both contribute a value. Clients that fold repeated headers then see the
 // illegal "*, " and drop the request. The proxy must forward none of them.
 func TestProcessCommand_StripsUpstreamCORSHeaders(t *testing.T) {

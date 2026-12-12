@@ -83,16 +83,16 @@ test-windows:
 # chart's own contradictory-input guards still fail rendering.
 test-chart:
 	helm lint cmd/kubeswap/chart
-	@helm template llama-swap cmd/kubeswap/chart -n llama-swap > /dev/null \
-		&& echo "chart: default (inline demo) render OK"
-	@for f in cmd/kubeswap/chart/test-values/*.yaml; do \
-		if ! helm template llama-swap cmd/kubeswap/chart -n llama-swap -f $$f > /dev/null; then \
+	@helm template fancylm cmd/kubeswap/chart -n fancylm > /dev/null \
+		&& echo "chart: default (empty catalog) render OK"
+	@for f in cmd/kubeswap/chart/examples/*.yaml cmd/kubeswap/chart/test-values/*.yaml; do \
+		if ! helm template fancylm cmd/kubeswap/chart -n fancylm -f $$f > /dev/null; then \
 			echo "chart: render FAILED: $$f"; exit 1; \
 		fi; \
 		echo "chart: render OK: $$f"; \
 	done
 	@for f in cmd/kubeswap/chart/test-values-invalid/*.yaml; do \
-		if helm template llama-swap cmd/kubeswap/chart -n llama-swap -f $$f > /dev/null 2>&1; then \
+		if helm template fancylm cmd/kubeswap/chart -n fancylm -f $$f > /dev/null 2>&1; then \
 			echo "chart: $$f was expected to fail rendering"; exit 1; \
 		else \
 			echo "chart: correctly rejected: $$f"; \
@@ -198,7 +198,7 @@ wol-proxy: $(BUILD_DIR)
 	go build -o $(BUILD_DIR)/wol-proxy-$(GOOS)-$(GOARCH)-$(shell date +%Y-%m-%d) cmd/wol-proxy/wol-proxy.go
 
 # Build the kubeswap Kubernetes backend wrapper (host-side binary; also
-# built into the unified image, see docker/unified/install-kubeswap.sh)
+# built into the unified image, see docker/fancylm.Containerfile)
 KUBESWAP_VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 
 kubeswap: $(BUILD_DIR)
@@ -209,7 +209,7 @@ test-ui:
 	cd ui && npm ci && npm run check && npm test
 
 # Score the Playground's Docs Agent against a local model. Builds and starts
-# llama-swap itself; see evals/docs-agent/README.md for the tuning loop.
+# FancyLM itself; see evals/docs-agent/README.md for the tuning loop.
 eval-docs-agent:
 	./evals/docs-agent/run.sh $(EVAL_ARGS)
 

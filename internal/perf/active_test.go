@@ -3,7 +3,7 @@ package perf
 import (
 	"testing"
 
-	"github.com/mostlygeek/llama-swap/internal/swaputil"
+	"github.com/TheFancyRobot/FancyLM/internal/swaputil"
 	"github.com/stretchr/testify/assert"
 )
 

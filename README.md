@@ -4,6 +4,70 @@ FancyLM serves local models through an OpenAI-compatible API and places them on 
 
 FancyLM is an MIT-licensed fork of llama-swap v279. It retains the request proxy, Playground, logs, and YAML configuration from upstream. [Upstream project at v279](https://github.com/mostlygeek/llama-swap/tree/v279) · [License](LICENSE.md)
 
+[![Linux CI](https://github.com/TheFancyRobot/FancyLM/actions/workflows/go-ci.yml/badge.svg)](https://github.com/TheFancyRobot/FancyLM/actions/workflows/go-ci.yml)
+
+## Install from this checkout
+
+Build the embedded dashboard and native executable with `make native`. On Linux,
+install it as a systemd service with `sh scripts/install.sh "./build/fancylm-linux-$(go env GOARCH)"`.
+The service listens on `127.0.0.1:8080` and reads `/etc/fancylm/config.yaml`.
+
+### Run the container
+
+The default image contains the FancyLM router, its dashboard, kubeswap, and the Docker client. It starts with an empty model catalog and runs as UID 10001. Build it from this checkout and open <http://127.0.0.1:8080/ui/>.
+
+```sh
+./docker/build-container.sh
+docker run --rm -p 127.0.0.1:8080:8080 ghcr.io/thefancyrobot/fancylm:latest
+```
+
+### Run on-demand engines with Docker Compose
+
+On a Linux ROCm host, build the router with `./docker/build-container.sh` and
+set the path to a GGUF file on the host. Stop the empty example container first
+if it is using port 8080. The [Compose file](docker/compose.yaml) starts one
+engine-free router. It uses the same GPU planner and idle timeouts as the native
+service. Access to the Docker socket gives the router control of the host daemon,
+so use trusted configurations and engine images.
+
+```sh
+export FANCYLM_MODEL_FILE=/srv/models/chat.gguf
+export FANCYLM_DOCKER_GID=$(stat -c %g /var/run/docker.sock)
+docker pull ghcr.io/ggml-org/llama.cpp:server-rocm
+docker compose -f docker/compose.yaml up -d --wait
+```
+
+Select `local-chat` in the [dashboard](http://127.0.0.1:8080/ui/) or send it a
+request at `/v1/chat/completions`. The first request starts a separate worker
+container. Five idle minutes unload it.
+
+For an existing catalog, set `FANCYLM_CONFIG_FILE` to the absolute path of
+your YAML file before running Compose. Configure `gpuPlacement.docker` as in
+[the ROCm example](docker/placement.rocm.yaml). Only that example needs
+`FANCYLM_MODEL_FILE`. Set `FANCYLM_PUBLISH` to change the host address and port
+from `127.0.0.1:8080`. Compose keeps files under `/app` in a named volume,
+including the example's SQLite database. [GPU placement and engine image requirements](docs/kb/guides/routing/gpu-placement.md#docker-managed-engines)
+
+### Route to a running engine
+
+To route to an already running service, use a peer. For example, if a llama.cpp container named `backend` serves the model alias `stories` on port 8080, put both containers on the same Docker network and save this as `config.yaml`:
+
+```yaml
+peers:
+  engine:
+    proxy: http://backend:8080
+    models: [stories]
+```
+
+```sh
+docker run --rm --network model-services -p 127.0.0.1:8080:8080 \
+  -v "$PWD/config.yaml:/etc/fancylm/config/config.yaml:ro" ghcr.io/thefancyrobot/fancylm:latest
+```
+
+Use the network name you assigned to the backend. Clients select `engine/stories`. On Kubernetes the chart can also launch a separately configured backend pod on demand. [Helm installation and model configuration](cmd/kubeswap/chart/README.md)
+
+Run `./docker/test-integration.sh cpu` and `./docker/test-integration.sh rocm` after the local build to test real requests with upstream llama.cpp images and a small test model. Both run on CPU-only hosts. On a ROCm host, `ROCM_GPU=1 ./docker/test-integration.sh rocm` also checks physical GPU selection, sibling inference and teardown. Bundled engine images are local developer builds only.
+
 ## Try it without a GPU
 
 The demo runs CPU test workers and simulates two 8 GiB GPUs. It needs GNU Make, Go (version specified in `go.mod`), Node.js 24 with npm, and Python 3. No model downloads are needed. [Demo configuration](docs/fancylm-demo.yaml)
@@ -72,7 +136,7 @@ Discovered models start with a 4,096-token context and one sequence. Use a YAML 
 
 ### Inspect placement
 
-**Models → Local** shows measured free VRAM on each physical card, estimated VRAM per worker and card, and the idle countdown. The example budgets 1 GiB of headroom per card. If memory is tight, it can unload its own idle workers. Requests wait for fresh readings and sufficient capacity up to `waitSeconds`. Active requests and streams are protected from idle unloading.
+**Models → Local** shows measured free VRAM on each physical card, estimated VRAM per worker and card, and the idle countdown. The example budgets 1 GiB of headroom per card. If memory is tight, it can unload its own idle workers. Requests wait for fresh readings and sufficient capacity up to `waitSeconds`. Set it to `0` to wait as long as a client remains connected. Follow-ups share the model load and queue when its serving slots are busy. Active requests and streams are protected from idle unloading.
 
 | Endpoint | Purpose |
 | --- | --- |

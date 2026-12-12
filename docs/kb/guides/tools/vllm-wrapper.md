@@ -1,6 +1,6 @@
 ---
 title: Fast vLLM swapping with vllm-wrapper and sleep mode
-summary: vllm-wrapper is used as cmd and cmdStop so llama-swap puts a running vLLM server to sleep instead of stopping it, and wakes it up on the next request.
+summary: vllm-wrapper is used as cmd and cmdStop so FancyLM puts a running vLLM server to sleep instead of stopping it, and wakes it up on the next request.
 category: guides
 tags: [vllm-wrapper, vllm, sleep-mode, wake-up, vram, swap, tools]
 config_keys: [models.*.cmd, models.*.cmdStop, models.*.proxy, models.*.ttl]
@@ -11,7 +11,7 @@ updated: 2026-10-23
 
 Starting vLLM from scratch is slow. vLLM's sleep mode frees the GPU memory while
 keeping the process alive, so waking it is much faster than a cold start.
-`vllm-wrapper` connects that to llama-swap:
+`vllm-wrapper` connects that to FancyLM:
 
 - `vllm-wrapper serve` is the model's `cmd`. It wakes the vLLM server (or starts
   it if it is not running), waits until it is healthy, then proxies `${PORT}` to it.
@@ -19,7 +19,7 @@ keeping the process alive, so waking it is much faster than a cold start.
   the `serve` process. The vLLM server keeps running, asleep.
 
 vLLM must be started with `--enable-sleep-mode`. vllm-wrapper runs on Linux and
-macOS, and ships in the unified llama-swap image. To build it from the
+macOS, and ships in the unified FancyLM image. To build it from the
 repository root:
 
 ```bash
@@ -62,7 +62,7 @@ port; two models sharing one would wake the same server.
 | `--wait-timeout` | `120s` | how long to wait for vLLM to become healthy after a cold start |
 | `--health-path` | `/health` | vLLM health endpoint |
 | `--sleep-level` | `1` | level used when `serve` receives SIGTERM |
-| `--journal-unit` | none | systemd user unit whose logs are copied to llama-swap's log (see `guides/tools/vllm-wrapper-systemd`) |
+| `--journal-unit` | none | systemd user unit whose logs are copied to FancyLM's log (see `guides/tools/vllm-wrapper-systemd`) |
 
 `sleep`:
 
@@ -80,9 +80,9 @@ port; two models sharing one would wake the same server.
   with `--enable-sleep-mode`; without it `cmdStop` fails.
 - **VRAM is not freed.** Check vLLM's own logs for the `/sleep` request and its
   result. What a sleep level frees is defined by vLLM, not by vllm-wrapper.
-- **vLLM is killed on unload and the next swap-in is a cold start.** llama-swap
+- **vLLM is killed on unload and the next swap-in is a cold start.** FancyLM
   treats the model as stopped when `serve` exits. Without `--stop-pid ${PID}` in
   `cmdStop`, `serve` keeps running; after `unloadTimeout` (default 10s)
-  llama-swap kills the whole process group, including a vLLM started directly
+  FancyLM kills the whole process group, including a vLLM started directly
   after `--`. Always pass `--stop-pid ${PID}`. Starting vLLM with `systemd-run`
   also keeps it out of the process group.

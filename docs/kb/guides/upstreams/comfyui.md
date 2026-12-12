@@ -12,7 +12,7 @@ updated: 2026-09-21
 ComfyUI is a web app, not an OpenAI-compatible server, so it does not swap well
 through the normal endpoints. Its browser frontend holds a websocket open for
 as long as the tab is open. Counted as a normal request, that connection makes
-the model look permanently busy and llama-swap will not swap it out.
+the model look permanently busy and FancyLM will not swap it out.
 
 `/comfyui/` is a dedicated passthrough that applies the needed settings for
 you. It is wired to one reserved model ID: `comfyui_auto`.
@@ -50,7 +50,7 @@ models:
     unlisted: true      # it is not an OpenAI model, keep it out of /v1/models
 ```
 
-`cmdStop` matters here: without it llama-swap stops the local `docker run`
+`cmdStop` matters here: without it FancyLM stops the local `docker run`
 client and the container keeps the GPU. See
 `guides/model-runtime/ttl-and-unloading`.
 
@@ -58,7 +58,7 @@ Nothing else is required. `/comfyui` (no trailing slash) redirects to
 `/comfyui/` and keeps the query string, so `?token=...` style links survive.
 API key checks apply exactly as they do on other endpoints.
 
-## What llama-swap forces on comfyui_auto
+## What FancyLM forces on comfyui_auto
 
 Two settings are applied while the config loads:
 

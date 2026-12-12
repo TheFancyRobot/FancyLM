@@ -19,7 +19,7 @@ before adding or changing a monitor.
   - Auto detected: the **earlier** one wins, and the later ones only add
     missing metrics. Monitors that add nothing are pruned
     (`internal/perf/prune.go`).
-- llama-swap is CGO free. No cgo, and no packages that need it.
+- FancyLM is CGO free. No cgo, and no packages that need it.
 
 ## Interfaces (`internal/perf/perf.go`)
 
@@ -215,8 +215,8 @@ before adding or changing a monitor.
 - `go run ./cmd/perftool -config cfg.yaml`: an explicit monitor list.
 - `go run ./cmd/monitor-test -use <name>`: one reading per monitor.
 - UI without GPUs: use `testdata-smi` (see
-  `docs/kb/guides/operations/performance-monitoring.md`), then run llama-swap
-  and `cd ui && LLAMA_SWAP_URL=http://localhost:<port> npx vite`.
+  `docs/kb/guides/operations/performance-monitoring.md`), then run FancyLM
+  and `cd ui && FANCYLM_URL=http://localhost:<port> npx vite`.
 - Before committing, check other OSes:
   - `GOOS=windows go vet ./internal/perf/...`
   - `GOOS=darwin go vet ./internal/perf/...`

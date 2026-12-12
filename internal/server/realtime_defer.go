@@ -17,14 +17,14 @@ import (
 	"sync"
 	"time"
 
-	"github.com/mostlygeek/llama-swap/internal/swaputil"
+	"github.com/TheFancyRobot/FancyLM/internal/swaputil"
 	"github.com/tidwall/gjson"
 )
 
 // OpenAI's Realtime transcription guide has clients connect to
 // /v1/realtime?intent=transcription with no model in the URL, and name the
 // model afterwards in a session.update event
-// (session.audio.input.transcription.model). llama-swap routes on the model
+// (session.audio.input.transcription.model). FancyLM routes on the model
 // before it connects upstream, so for such a connection it answers the
 // websocket handshake itself, reads the client's events until one names a
 // model, and only then dispatches the request through the model chain with

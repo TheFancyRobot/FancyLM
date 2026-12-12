@@ -2,6 +2,7 @@ import "fake-indexeddb/auto";
 import { beforeEach, describe, expect, it } from "vitest";
 import { IDBFactory } from "fake-indexeddb";
 import { openDB } from "idb";
+import { get } from "svelte/store";
 import { createChatHistory, normalizeLimit, resetChatHistoryDb } from "./chatHistory";
 import type { ChatMessage } from "../lib/types";
 
@@ -33,7 +34,7 @@ function conv(id: string, text = id, messages?: ChatMessage[]) {
 }
 
 function open(namespace = "chat", limit = 3) {
-  storage.set(`${namespace}-history-limit`, String(limit));
+  storage.set(`fancylm:${namespace}-history-limit`, String(limit));
   return createChatHistory<S>({ namespace });
 }
 
@@ -42,13 +43,23 @@ async function tick() {
 }
 
 async function blobCount(): Promise<number> {
-  const db = await openDB("llama-swap-chat");
+  const db = await openDB("fancylm-chat");
   const n = await db.count("blobs");
   db.close();
   return n;
 }
 
 const withImage: ChatMessage[] = [{ role: "user", content: [{ type: "image_url", image_url: { url: PNG } }] }];
+
+async function openVersionOne(name: string) {
+  return openDB(name, 1, {
+    upgrade(db) {
+      const conversations = db.createObjectStore("conversations", { keyPath: "id" });
+      conversations.createIndex("byNamespace", ["namespace", "updatedAt"]);
+      db.createObjectStore("blobs", { keyPath: "id" });
+    },
+  });
+}
 
 describe("ChatHistory", () => {
   beforeEach(async () => {
@@ -62,6 +73,55 @@ describe("ChatHistory", () => {
     expect(normalizeLimit(2.9)).toBe(2);
     expect(normalizeLimit(9999)).toBe(100);
     expect(normalizeLimit("x")).toBe(1);
+  });
+
+  it("imports Chat and Help with shared images once and preserves newer saves", async () => {
+    const old = await openVersionOne("llama-swap-chat");
+    const messages: ChatMessage[] = [
+      { role: "user", content: [{ type: "image_url", image_url: { url: "idb:photo" } }] },
+    ];
+    const data = Uint8Array.from(atob(PNG.split(",")[1]), (c) => c.charCodeAt(0)).buffer;
+    await old.put("blobs", { id: "photo", data, type: "image/png" });
+    for (const namespace of ["chat", "docs"]) {
+      await old.put("conversations", {
+        ...conv(namespace, "saved", messages), namespace, updatedAt: 10, blobIds: ["photo"],
+      });
+    }
+    await old.put("conversations", { ...conv("both", "old"), namespace: "chat", updatedAt: 15, blobIds: [] });
+    old.close();
+
+    const current = await openVersionOne("fancylm-chat");
+    await current.put("conversations", { ...conv("both", "new"), namespace: "chat", updatedAt: 20, blobIds: [] });
+    current.close();
+
+    storage.set("chat-active-id", '"chat"');
+    storage.set("chat-history-limit", "8");
+    const chat = createChatHistory<S>({ namespace: "chat" });
+    const docs = open("docs");
+    expect(get(chat.activeId)).toBe("chat");
+    expect(get(chat.limit)).toBe(8);
+    expect(storage.get("fancylm:chat-history-limit")).toBe("8");
+    expect((await chat.list()).map((c) => c.title)).toEqual(["new", "saved"]);
+    expect((await chat.load("chat"))?.messages).toEqual(withImage);
+    await chat.clear();
+    expect((await docs.load("docs"))?.messages).toEqual(withImage);
+    await docs.clear();
+    await resetChatHistoryDb();
+    expect(await open().list()).toEqual([]);
+    expect(await open("docs").list()).toEqual([]);
+    expect(await blobCount()).toBe(0);
+  });
+
+  it("prefers a disabled history and cleared active ID over old preferences", async () => {
+    storage.set("chat-history-limit", "5");
+    storage.set("chat-active-id", '"old"');
+    storage.set("fancylm:chat-history-limit", "0");
+    storage.set("fancylm:chat-active-id", "null");
+    const chat = createChatHistory<S>({ namespace: "chat" });
+    expect(get(chat.limit)).toBe(0);
+    expect(get(chat.activeId)).toBeNull();
+    await chat.list();
+    expect((await indexedDB.databases()).map((db) => db.name)).toEqual(["fancylm-chat"]);
   });
 
   it("round-trips messages and settings, newest first", async () => {
@@ -141,7 +201,7 @@ describe("ChatHistory", () => {
   });
 
   it("applies sanitize on load", async () => {
-    storage.set("docs-history-limit", "1");
+    storage.set("fancylm:docs-history-limit", "1");
     const h = createChatHistory<S>({
       namespace: "docs",
       sanitize: (m) => m.filter((x) => x.role !== "tool"),
@@ -164,9 +224,9 @@ describe("ChatHistory", () => {
 describe("ChatHistory legacy keys", () => {
   it("deletes the old localStorage keys without reading them", () => {
     storage.set("playground-messages", "[...]");
-    storage.set("other", "keep");
+    storage.set("fancylm:playground-messages", "[...]");
     createChatHistory<S>({ namespace: "chat", legacyKeys: ["playground-messages"] });
-    expect(storage.has("playground-messages")).toBe(false);
-    expect(storage.get("other")).toBe("keep");
+    expect(storage.has("fancylm:playground-messages")).toBe(false);
+    expect(storage.get("playground-messages")).toBe("[...]");
   });
 });

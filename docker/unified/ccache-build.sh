@@ -32,7 +32,7 @@ SEED_DIR=/ccache-seed/ccache
 EXPORT_DIR=/ccache-out
 # Written into every exported cache. The seed falls back to the builder base
 # when no cache has been published yet, and this tells the two apart.
-MARKER=.llama-swap-ccache
+MARKER=.fancylm-ccache
 
 CCACHE_DIR="${CCACHE_DIR:-/ccache}"
 export CCACHE_DIR

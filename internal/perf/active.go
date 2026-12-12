@@ -4,8 +4,8 @@ import (
 	"context"
 	"sync"
 
-	"github.com/mostlygeek/llama-swap/internal/event"
-	"github.com/mostlygeek/llama-swap/internal/swaputil"
+	"github.com/TheFancyRobot/FancyLM/internal/event"
+	"github.com/TheFancyRobot/FancyLM/internal/swaputil"
 )
 
 // activityCounter counts model processes that are starting, ready or

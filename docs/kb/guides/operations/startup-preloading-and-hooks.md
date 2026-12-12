@@ -9,7 +9,7 @@ updated: 2026-08-28
 
 # Startup preloading and hooks
 
-Use startup hooks when an external action must run as llama-swap starts, and
+Use startup hooks when an external action must run as FancyLM starts, and
 choose models that fit in available memory. A preloaded model also follows its
 idle timeout, starting from readiness.
 

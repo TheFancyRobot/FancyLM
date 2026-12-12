@@ -9,7 +9,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/mostlygeek/llama-swap/internal/store"
+	"github.com/TheFancyRobot/FancyLM/internal/store"
 )
 
 // captureRepository implements store.CaptureRepository over the captures

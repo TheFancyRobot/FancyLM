@@ -1,6 +1,6 @@
 ---
 title: Debug GPU and system stats with perftool
-summary: perftool runs llama-swap's performance monitors on their own and prints the merged stats, to see what a machine's GPU tools report or to test a performance config.
+summary: perftool runs FancyLM's performance monitors on their own and prints the merged stats, to see what a machine's GPU tools report or to test a performance config.
 category: guides
 tags: [perftool, performance, gpu, monitors, debugging, tools]
 config_keys: [performance, performance.every, performance.monitors]
@@ -9,8 +9,8 @@ updated: 2026-11-28
 
 # Debug GPU and system stats with perftool
 
-`perftool` is a small program in the llama-swap repository. It runs the same
-performance monitors, merging and config as llama-swap, without starting the
+`perftool` is a small program in the FancyLM repository. It runs the same
+performance monitors, merging and config as FancyLM, without starting the
 server or any models. Use it when the Performance page or `/metrics` shows
 missing or wrong GPU values.
 
@@ -59,7 +59,7 @@ shows only the stats.
   normally show as `pci:<address>`; an ID like `uuid:...` or `xpu-smi:0`
   means that monitor could not find the PCI address.
 - **An auto detected monitor shows as pruned**: every value it reported also
-  came from a monitor earlier in the list, so llama-swap stops it too. Use
+  came from a monitor earlier in the list, so FancyLM stops it too. Use
   `-config` with a `monitors` list to run it anyway.
 - **Monitors that pause while idle** run anyway, since perftool has
   no models.

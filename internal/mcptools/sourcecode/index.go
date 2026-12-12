@@ -38,7 +38,7 @@ func (f *sourceFile) lineAt(off int) int {
 }
 
 // Index searches a source tree. Every call reads the files again: they are
-// embedded in the binary, so reading one costs a copy, and llama-swap keeps
+// embedded in the binary, so reading one costs a copy, and FancyLM keeps
 // no second copy of the source in memory between calls.
 type Index struct {
 	fsys fs.FS

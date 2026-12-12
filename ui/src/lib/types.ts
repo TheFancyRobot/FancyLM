@@ -47,7 +47,7 @@ export interface Model {
   loadingProgress?: number;
   // the loading step the upstream last reported; only set while starting
   loadingMessage?: string;
-  // selector-only fields from the v1/models llamaswap metadata
+  // selector-only fields from the v1/models fancylm metadata
   strategy?: string;
   targets?: string[];
   spillover?: number;

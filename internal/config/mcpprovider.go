@@ -14,8 +14,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/TheFancyRobot/FancyLM/internal/mcptools"
 	"github.com/itchyny/gojq"
-	"github.com/mostlygeek/llama-swap/internal/mcptools"
 	"gopkg.in/yaml.v3"
 )
 
@@ -72,7 +72,7 @@ var errConfigValueTooLarge = errors.New("config query result has too many values
 // errConfigQueryOutOfMemory signals that the heap guard cancelled the query.
 var errConfigQueryOutOfMemory = errors.New("config query used too much memory")
 
-// ConfigProvider serves the running llama-swap configuration so an agent can
+// ConfigProvider serves the running FancyLM configuration so an agent can
 // give advice about the setup in front of it rather than in the abstract.
 //
 // The configuration is captured by value when the provider is built. A hot
@@ -125,8 +125,8 @@ func (p *ConfigProvider) Tools(context.Context) ([]mcptools.Tool, error) {
 	return []mcptools.Tool{
 		{
 			Name:  "get_config",
-			Title: "Query the current llama-swap configuration",
-			Description: "Query the configuration llama-swap is running right now with a jq expression. " +
+			Title: "Query the current FancyLM configuration",
+			Description: "Query the configuration FancyLM is running right now with a jq expression. " +
 				"The result is YAML, with API keys and other credentials redacted. Values are fully " +
 				"resolved: ${env.*} and macro references are already expanded, and values equal to " +
 				"their defaults are omitted. Pass \"query\" to select exactly the part you need, so " +
@@ -222,9 +222,9 @@ func (p *ConfigProvider) Call(ctx context.Context, name string, args map[string]
 
 	var b strings.Builder
 	if query == "." {
-		b.WriteString("Current llama-swap configuration (credentials redacted, values resolved):\n\n")
+		b.WriteString("Current FancyLM configuration (credentials redacted, values resolved):\n\n")
 	} else {
-		fmt.Fprintf(&b, "Current llama-swap configuration, jq query %s (credentials redacted, values resolved):\n\n", query)
+		fmt.Fprintf(&b, "Current FancyLM configuration, jq query %s (credentials redacted, values resolved):\n\n", query)
 	}
 	b.WriteString("```yaml\n")
 	b.WriteString(strings.TrimRight(out.body, "\n"))

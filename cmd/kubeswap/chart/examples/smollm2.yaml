@@ -1,0 +1,9 @@
+# The model and the upstream CPU server are pulled on the first model request.
+config:
+  top:
+    healthCheckTimeout: 300
+  models:
+    - id: smollm2
+      image: ghcr.io/ggml-org/llama.cpp:server
+      args: --host 0.0.0.0 --port 8080 -hf QuantFactory/SmolLM2-135M-Instruct-GGUF:Q4_0
+      ttl: 1800

@@ -1,6 +1,8 @@
-# Unified Docker Container
+# Local multi-engine container
 
-These scripts create a custom llama-swap container that contains:
+Publishing of bundled engine images and build caches is disabled. The default FancyLM container is engine-free.
+
+These optional scripts create a custom FancyLM container that contains:
 
 - llama-server for LLMs, rerank and embedding model support
 - sd-server (stable-diffusion.cpp) for image generation
@@ -9,8 +11,8 @@ These scripts create a custom llama-swap container that contains:
 - vllm-wrapper for vLLM sleep mode support (see [cmd/vllm-wrapper](../../cmd/vllm-wrapper/README.md))
 - kubeswap for managing inference backends in a Kubernetes namespace (see [cmd/kubeswap](../../cmd/kubeswap/README.md))
 
-`vllm-wrapper` is built from the same llama-swap revision as the `llama-swap`
-binary in the image. It expects a vLLM server started with `--enable-sleep-mode`
+`fancylm`, `vllm-wrapper` and `kubeswap` are built from the checked-out source.
+The vLLM wrapper expects a vLLM server started with `--enable-sleep-mode`
 that is reachable from the container; vLLM itself is not included in the image.
 
 `kubeswap` is likewise built from the same revision. It is a backend wrapper:
@@ -20,256 +22,69 @@ runs `kubeswap delete`. A Kubernetes client (in-cluster token or kubeconfig)
 and namespaced RBAC (the Helm chart in `cmd/kubeswap/chart/`
 renders a starter ServiceAccount + Role + RoleBinding) are required.
 
+The llama.cpp stage checks out `ggml-org/llama.cpp` and applies the bundled
+health-endpoint patch that exposes model loading progress. Its contents are
+part of the artifact cache key.
+
 ## Building
 
 ```bash
 ./build-image.sh --cuda      # or --cuda13, or --vulkan
 ```
 
-That compiles everything and assembles the image, same as before.
+Run from `docker/unified/` on the target architecture with the Docker daemon
+and Buildx available. The script compiles the engines and loads images in the
+local daemon. Select a variant for the host:
 
-Three images are built, and `--cuda`/`--cuda13`/`--vulkan` picks which:
+| Flag | Local image | Platform |
+| --- | --- | --- |
+| `--cuda` | `fancylm:unified-cuda` | amd64 |
+| `--cuda13` | `fancylm:unified-cuda13` | amd64, arm64 |
+| `--vulkan` | `fancylm:unified-vulkan` | amd64 |
 
-| flag | image | platforms | GPUs |
-|---|---|---|---|
-| `--cuda` | `llama-swap:unified-cuda` | amd64 | NVIDIA Pascal through Ada, on CUDA 12 |
-| `--cuda13` | `llama-swap:unified-cuda13` | amd64, arm64 | NVIDIA Turing through Blackwell, on CUDA 13 |
-| `--vulkan` | `llama-swap:unified-vulkan` | amd64 | AMD and other Vulkan hardware |
-
-`cuda` and `cuda13` are the same CUDA build: same Dockerfiles, same install
-scripts, `BACKEND=cuda` in both. Only `CUDA_VERSION` and
-`CMAKE_CUDA_ARCHITECTURES` differ, and the builder base tag is keyed on both,
-so each gets its own base and artifacts images and neither invalidates the
-other. The script calls that published flavour the **variant**, to keep it
-distinct from the backend that decides how things are compiled.
-
-One caveat for local builds: the BuildKit cache mounts holding ccache and the
-CMake build directories are keyed on the backend, so the two CUDA variants share
-them. Building one right after the other on the same machine reconfigures and
-recompiles from scratch — correct, because every install script clears
-`CMakeCache.txt` before configuring, but not incremental. CI is unaffected: each
-variant's jobs get their own runners and seed ccache from that variant's
-published cache (see [Compiler cache](#compiler-cache)).
-
-### Platforms
-
-`--platform=linux/amd64|linux/arm64` picks the architecture; it defaults to the
-host's, which is what a local build wants. There is no cross-building — the flag
-selects which runner CI schedules the job on, and everything compiles natively.
-Emulating a multi-hour CUDA compile under QEMU is not practical.
-
-Only `cuda13` is built for arm64, because that is the only place arm64 NVIDIA
-hardware exists: GB10, the Blackwell GPU in DGX Spark, sits beside a Grace CPU,
-and its `sm_121` needs a CUDA 13 `nvcc`. Every other NVIDIA arm64 part is a Grace
-pairing too, so an arm64 CUDA 12 image would have nothing to run on, and no arm64
-GPU would be served by the Vulkan image.
-
-The published tags are assembled in two steps. Each platform's image is built,
-verified and pushed under an arch-qualified tag (`unified-cuda13-arm64`), and a
-manifest job then joins them into the tag users actually pull:
-
-```bash
-./build-image.sh --cuda13 --platform=linux/arm64 --assemble --push
-./build-image.sh --cuda13 --manifest --platforms=linux/amd64,linux/arm64
-```
-
-`docker pull ghcr.io/mostlygeek/llama-swap:unified-cuda13` then resolves to
-whichever architecture the host is. Only `--manifest` mints the date-suffixed
-tags, so a tag users pull never names one platform's image. If any platform fails
-its build, the manifest job does not run: the arch-qualified images that did
-succeed are still published, but the shared tag keeps pointing at the last
-complete build rather than silently losing an architecture.
-
-Release-versioned tags (`unified-<variant>-NNN`) are minted separately by
-the chart's publish workflow (`.github/workflows/publish-chart.yml`) when a
-llama-swap release tag `vNNN` is pushed: it aliases the then-current
-floating `unified-<variant>` manifest as `unified-<variant>-NNN` for each
-variant (digest logged), so the kubeswap chart published for that release
-can default to an image tag that is versioned together with it. This
-pipeline itself is unchanged: it builds on schedule and on manual
-dispatch, and the versioned tags are release-time names for whatever the
-floating tags point at at that moment.
-
-### Layout
-
-The build is one Dockerfile per piece:
-
-| file | produces |
-|---|---|
-| `base-<backend>.Dockerfile` | the builder base (compilers, CUDA/Vulkan SDK) |
-| `<project>.Dockerfile` | one upstream project, as a `scratch` image of `/install` |
-| `runtime.Dockerfile` | the final image, copying those `/install` trees in |
-
-A project's build inputs are therefore exactly two files — its own Dockerfile
-and its install script — plus the tag of the base it compiles from. Nothing has
-to be inferred from a shared file.
-
-### How CI builds it
-
-Compiling every project in one job put five concurrent CUDA builds on a
-four-core runner and stopped fitting in the 6h GitHub Actions job limit. Worse,
-a cancelled job never reaches its cache export, so nothing was cached and the
-next night rebuilt everything again — one overrun kept every later run failing.
-
-`unified-docker.yml` gives each piece its own job and its own 6h budget:
-
-```
-setup ── resolve every upstream ref once, fix the date tag
-  ├─ cuda ─── amd64 ── base ── whisper sd audio llama ik-llama ── assemble ─┬─ manifest
-  ├─ cuda13 ┬ amd64 ── base ── whisper sd audio llama ik-llama ── assemble ─┤
-  │         └ arm64 ── base ── whisper sd audio llama ik-llama ── assemble ─┼─ manifest
-  └─ vulkan ─ amd64 ── base ── whisper sd audio llama ik-llama ── assemble ─┴─ manifest
-```
-
-Platforms are a matrix over the same backend workflow, so a variant's chain is
-per-platform and the manifest job waits for every one of them.
-
-Each variant is a separate call to `unified-docker-backend.yml`, which holds
-the base → projects → assemble chain for one variant. They are separate calls
-rather than one matrix because `needs` applies to a whole job, not to
-individual matrix cells: sharing a job graph would keep every variant waiting
-on the slowest one to finish before any of them could publish, and
-ik_llama.cpp alone takes hours to compile on every backend.
-
-Every image is addressed by its content, so anything unchanged is skipped:
-
-- the base by its own Dockerfile's hash
-- a project by its upstream commit, plus a hash of its Dockerfile, its install
-  script, the base tag and the build args it reads
-
-Which gives, concretely:
-
-| edit | rebuilds |
-|---|---|
-| `runtime.Dockerfile`, `rootless.Dockerfile`, this README | nothing |
-| `install-sd.sh` or `sd.Dockerfile` | sd, all three variants |
-| `ccache-build.sh` | all 5 projects of every variant |
-| `base-cuda.Dockerfile` | the base and all 5 projects of **both** CUDA variants; no Vulkan |
-| `CMAKE_CUDA_ARCHITECTURES` or `CUDA_VERSION` env var | the base and all 5 projects of the one variant being built, and its runtime image |
-| the built-in `CMAKE_CUDA_ARCHITECTURES`/`CUDA_VERSION` default for one variant, in `build-image.sh` | that variant only, and only the platform whose default changed |
-| `--consumer`, the `IK_CUDA_ARCHITECTURES` env var, or the `--consumer` list in `build-image.sh` | ik-llama only, of the one variant and platform it applies to, and that runtime image |
-| `base-vulkan.Dockerfile` | the Vulkan base and all 4 Vulkan projects; no CUDA |
-
-and means a project that overruns its own job no longer discards the ones that
-finished, reruns are idempotent, and a failed assemble can be retried without
-recompiling anything.
-
-### Compiler cache
-
-CI creates a new buildx builder for every job, so the BuildKit cache mount
-holding ccache starts empty each time. Without anything else, every nightly
-build would compile ik_llama.cpp's ~430 CUDA files from scratch: about 3h on a
-typical runner and over 5.5h on a slow one, which is longer than the job limit.
-
-`--stage=<project>` therefore keeps ccache in the registry, one mutable tag per
-project, variant and platform: `:ccache-<project>-<variant>[-<arch>]` in
-`CCACHE_REPO` (default `ghcr.io/mostlygeek/llama-swap-ccache`). Each run:
-
-1. seeds `/ccache` from that tag, pinned by digest, when it exists
-2. compiles, stopping after `COMPILE_TIMEOUT_MINUTES` if it is set (CI uses 285)
-3. publishes the updated cache to the tag (the `ccache` stage of the project's
-   Dockerfile), even when the compile failed or ran out of time
-4. publishes the artifacts image, which fails if the compile did not finish
-
-`ccache-build.sh` wraps the install script to do steps 1–3 inside the build,
-and logs the runner's CPU count and model, the compile time and the ccache hit
-rate. A compile stopped by the time limit fails that night's build, but the
-objects it compiled are kept, so the next run continues from there. A job
-cancelled by GitHub's own timeout publishes nothing. That is why
-`COMPILE_TIMEOUT_MINUTES` is set well below the job's `timeout-minutes`.
-
-Overwriting a tag leaves the previous cache image untagged. Those are in a
-package of their own so the `delete-stale-ccache` job in `unified-docker.yml`
-can delete every untagged version after each run without touching the base and
-artifacts images in `llama-swap-build`.
-
-The cache is not keyed on the upstream commit, since the point is to reuse
-objects across commits. ccache checks the compiler and every input of each
-object itself. An upstream change to a header that every CUDA file includes
-still means a full recompile.
-
-Editing `base-<backend>.Dockerfile` also empties every cache in practice. The
-rebuilt base gives the compilers new file timestamps, and ccache's default
-`compiler_check=mtime` treats that as a different compiler, so the next run
-compiles everything cold. Expect the nightly after a base change to take as
-long as a build without the cache.
-
-### Driving it by hand
-
-```bash
-./build-image.sh --cuda --resolve         # print resolved commit hashes
-./build-image.sh --cuda --stage=base      # build + push the builder base
-./build-image.sh --cuda --stage=llama     # build + push one project's artifacts
-./build-image.sh --cuda --assemble        # assemble one platform from published images
-./build-image.sh --cuda --manifest        # join the platforms into one tag
-```
-
-Substitute `--cuda13` or `--vulkan` for `--cuda` to drive another variant; the
-tags carry the variant name, so `--stage=llama` publishes
-`:art-llama-cuda13-<commit>-<recipe>` and never collides with the CUDA 12 one.
-
-`--cuda` and `--vulkan` are amd64 only, so `--manifest` with no `--platforms=`
-does what you want: it falls back to joining just the one platform present.
-`--cuda13` is the exception — it is built for both amd64 and arm64, so its
-`--manifest` needs `--platforms=linux/amd64,linux/arm64` spelled out, as in the
-[Platforms](#platforms) example above. Leaving it off does not fail; it quietly
-joins whichever single arch you built and drops the other from the tag.
-
-`--stage` and `--assemble` push to and read from `ARTIFACT_REPO` (default
-`ghcr.io/mostlygeek/llama-swap-build`), so they need registry credentials and a
-buildx container driver.
-
-That is a separate GHCR package from the published `llama-swap` images on
-purpose. Artifacts are build inputs rather than releases — a new tag per project
-per upstream commit, most nights — so keeping them in the release package would
-bury `:unified-cuda` under thousands of `:art-*` tags. It also keeps them
-clear of the `delete-untagged` cleanup in `containers.yml`, which is scoped to
-`package: llama-swap`, so the two never interact and the build package can be
-given its own retention policy. They are for CI; use plain `./build-image.sh --cuda` locally
-and under `act`. The local path chains the images through the docker image
-store, so it wants buildx's default `docker` driver (the default) rather than a
-container driver.
-
-Because images are addressed by content, the old `:unified-<backend>-cache`
-BuildKit cache tags are no longer written and can be deleted from the registry.
+Each build also produces a local `-rootless` tag. The builder and project
+artifacts stay in the local Docker image store. BuildKit reuses compiler
+caches between builds. Set `LLAMA_REF`, `WHISPER_REF`, `SD_REF`,
+`AUDIO_REF`, or `IK_LLAMA_REF` to pin engine revisions. Use `--resolve`
+to print the selected revisions.
 
 ## Configuring with environment variables
 
-The image's entrypoint is `run.sh`, which turns `LLAMA_SWAP_*` variables into
-llama-swap flags so a compose file or Kubernetes manifest can configure the
+The image's entrypoint is `run.sh`, which turns `FANCYLM_*` variables into
+FancyLM flags so a compose file or Kubernetes manifest can configure the
 server without rewriting its command line. The mapping is mechanical — the flag
 name, uppercased, with dashes as underscores:
 
 | variable | flag | default in the image |
 |---|---|---|
-| `LLAMA_SWAP_CONFIG` | `-config` | `/etc/llama-swap/config/config.yaml` |
-| `LLAMA_SWAP_CONFIG_DIR` | `-config-dir` | — |
-| `LLAMA_SWAP_LISTEN` | `-listen` | `0.0.0.0:8080` |
-| `LLAMA_SWAP_TLS_CERT_FILE` | `-tls-cert-file` | — |
-| `LLAMA_SWAP_TLS_KEY_FILE` | `-tls-key-file` | — |
-| `LLAMA_SWAP_LISTEN_TAILCAT` | `-listen-tailcat` | — |
-| `LLAMA_SWAP_WATCH_CONFIG` | `-watch-config` | `true` |
+| `FANCYLM_CONFIG` | `-config` | `/etc/fancylm/config/config.yaml` |
+| `FANCYLM_CONFIG_DIR` | `-config-dir` | — |
+| `FANCYLM_LISTEN` | `-listen` | `0.0.0.0:8080` |
+| `FANCYLM_TLS_CERT_FILE` | `-tls-cert-file` | — |
+| `FANCYLM_TLS_KEY_FILE` | `-tls-key-file` | — |
+| `FANCYLM_LISTEN_TAILCAT` | `-listen-tailcat` | — |
+| `FANCYLM_WATCH_CONFIG` | `-watch-config` | `true` |
 
 ```yaml
 services:
-  llama-swap:
-    image: ghcr.io/mostlygeek/llama-swap:unified-cuda13
+  fancylm:
+    image: fancylm:unified-cuda13
     environment:
-      LLAMA_SWAP_CONFIG: /models/llama-swap.yaml
-      LLAMA_SWAP_LISTEN: 0.0.0.0:9292
-      LLAMA_SWAP_WATCH_CONFIG: "false"
+      FANCYLM_CONFIG: /models/fancylm.yaml
+      FANCYLM_LISTEN: 0.0.0.0:9292
+      FANCYLM_WATCH_CONFIG: "false"
 ```
 
-An unset or empty variable contributes nothing, leaving llama-swap's own
+An unset or empty variable contributes nothing, leaving FancyLM's own
 default. Booleans take `true`/`false`, `1`/`0`, `yes`/`no` or `on`/`off` in any
 case; anything else stops the container rather than being read as "off". Setting
-`LLAMA_SWAP_CONFIG_DIR` alone drops the default `-config`, since `-config-dir` is
+`FANCYLM_CONFIG_DIR` alone drops the default `-config`, since `-config-dir` is
 additive and would otherwise merge the example models this image ships into your
 own set.
 
 `-version` and `-validate` are deliberately not mapped. `-version` as a
 variable would only make the container print a version and exit, and
-`LLAMA_SWAP_VERSION` is the name someone is most likely to already be using to
+`FANCYLM_VERSION` is the name someone is most likely to already be using to
 record which release they run. `-validate` checks the config and exits instead
 of serving, so as a standing variable on a long-running container it would
 either do nothing or turn the container into something that exits right after
@@ -281,27 +96,26 @@ Passing arguments to the container still replaces every default, exactly as
 overriding `CMD` did before this entrypoint existed:
 
 ```bash
-# unchanged: runs `llama-swap -config /models/my.yaml`, nothing else added
-docker run ghcr.io/mostlygeek/llama-swap:unified-cuda13 -config /models/my.yaml
+# unchanged: runs `fancylm -config /models/my.yaml`, nothing else added
+docker run fancylm:unified-cuda13 -config /models/my.yaml
 ```
 
-Arguments therefore win outright over `LLAMA_SWAP_*`, rather than being appended
-to flags the entrypoint built. `--entrypoint llama-swap` still bypasses the
+Arguments therefore win outright over `FANCYLM_*`, rather than being appended
+to flags the entrypoint built. `--entrypoint fancylm` still bypasses the
 script entirely.
 
 ## The config the image ships
 
-`/etc/llama-swap/config/config.yaml` inside the image comes from
+`/etc/fancylm/config/config.yaml` inside the image comes from
 `config.example.yaml` in this directory. It is deliberately small — one
 gemma-4-12B entry — so a container started with nothing mounted comes up and
 there is something working to edit. Mount your own over that path, or point
-`LLAMA_SWAP_CONFIG` somewhere else.
+`FANCYLM_CONFIG` somewhere else.
 
 It is **not** `docs/config.example.yaml`. That file documents every available
 option and uses strict `${env.X}` macros, which fail the whole config when the
 variable is unset, so it cannot be run as-is — it is reference material. The
-image build checks that the container's copy loads with `-validate` before
-publishing.
+image build checks that the container's copy loads with `-validate`.
 
 ## audio.cpp
 
@@ -309,8 +123,8 @@ publishing.
 image ships a starter with the backend it was built for already set:
 
 ```bash
-docker run --rm --entrypoint cat llama-swap:unified-cuda \
-  /etc/llama-swap/audiocpp-server.example.json > /path/to/models/audiocpp-server.json
+docker run --rm --entrypoint cat fancylm:unified-cuda \
+  /etc/fancylm/audiocpp-server.example.json > /path/to/models/audiocpp-server.json
 ```
 
 Replace the example entries with your models, then point the `audio` entry in
@@ -408,15 +222,13 @@ dropping `100` does not leave GB200 covered by `120`.
 PCIe part, so sm_121 cannot appear in an x86 host; it is listed on arm64, where
 it is the whole point.
 
-**ik_llama.cpp on `unified-cuda13` amd64 is consumer cards only.** Its CUDA
+**The optional `--consumer` flag narrows the CUDA 13 amd64 ik_llama.cpp build.** Its CUDA
 build is several times larger than the others', and ik changes a ggml header
 that every CUDA file includes most weeks, which misses every object in ccache.
 Compiled for the full list, that cold build overran the CI job's time limit. So
 `build-image.sh --consumer` sets `IK_CUDA_ARCHITECTURES` to
 `75-virtual;86-real;89-real;120-real` for that image, and ik_llama.cpp alone
-compiles for it. CI passes `--consumer` unless the `consumer` input of a
-manual run is unticked; a local build without the flag compiles ik_llama.cpp
-for the full list:
+compiles for it. Omitting the flag compiles ik_llama.cpp for the full list. The following table describes a `--consumer` build:
 
 | GPU | ik-llama-server |
 |---|---|
@@ -431,13 +243,11 @@ Unlike mainline ggml, ik_llama.cpp does not rewrite `120` to `120a`, so neither
 list gives it native Blackwell FP4 code.
 
 Pick `unified-cuda13` for a Turing (compute 7.5) or newer card and
-`unified-cuda` for anything older. `unified-cuda13` is a multi-arch tag, so on a
-DGX Spark or any other aarch64 host `docker pull` resolves to the arm64 image
-without asking. What
-an image is and what it was compiled for is recorded inside it:
+`unified-cuda` for older supported cards. Build on the target host. Use
+`/versions.txt` to check the architecture and revisions compiled into the image.
 
 ```bash
-docker run --rm --entrypoint cat ghcr.io/mostlygeek/llama-swap:unified-cuda13 /versions.txt
+docker run --rm --entrypoint cat fancylm:unified-cuda13 /versions.txt
 ```
 
 To compile an architecture natively that a variant does not list — Jetson's `87`

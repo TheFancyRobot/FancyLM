@@ -6,7 +6,7 @@ import (
 	"github.com/tidwall/gjson"
 )
 
-// autoExtractor is used when the upstream is unknown, and for llama-swap
+// autoExtractor is used when the upstream is unknown, and for FancyLM
 // peers, which pass through whatever their own upstream returns. It reads
 // the API usage block and then applies every server's extra fields it finds,
 // in this order: oMLX and TabbyAPI usage rates; TensorFold; llama-server

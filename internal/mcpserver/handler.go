@@ -1,8 +1,8 @@
 // Package mcpserver serves an mcptools.Registry over HTTP as a stateless MCP
 // server.
 //
-// It is the transport half of llama-swap's MCP support; the tools themselves
-// live in internal/mcptools. llama-swap's /api/mcp and the public docbot
+// It is the transport half of FancyLM's MCP support; the tools themselves
+// live in internal/mcptools. FancyLM's /api/mcp and the public docbot
 // package both use it, so they speak exactly the same protocol.
 package mcpserver
 
@@ -14,7 +14,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/mostlygeek/llama-swap/internal/mcptools"
+	"github.com/TheFancyRobot/FancyLM/internal/mcptools"
 )
 
 // ProtocolVersion is the only MCP revision this endpoint speaks.

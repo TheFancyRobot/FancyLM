@@ -13,7 +13,7 @@
   require_tools: true
 
 - id: holdout-reranker-not-discovered
-  question: Will llama-swap work out on its own that a model is a reranker?
+  question: Will FancyLM work out on its own that a model is a reranker?
   tags: [capabilities, holdout]
   expect_regex: ["reranker"]
   expect_any: ["\\bno\\b", "not", "by hand", "manually"]

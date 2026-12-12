@@ -1,6 +1,6 @@
 # vllm-wrapper
 
-`vllm-wrapper` is a standalone helper program designed to be used as a model's `cmd` and `cmdStop` in llama-swap configurations for vLLM servers that have been started with `--enable-sleep-mode`.
+`vllm-wrapper` is a standalone helper program designed to be used as a model's `cmd` and `cmdStop` in FancyLM configurations for vLLM servers that have been started with `--enable-sleep-mode`.
 
 It provides two subcommands:
 
@@ -9,7 +9,7 @@ It provides two subcommands:
 
 ## Why use this?
 
-When using vLLM with llama-swap, you can leverage vLLM's sleep mode to drastically reduce swap-in times. Instead of stopping and starting the vLLM process (which incurs a cold start), you can put the vLLM daemon to sleep when not in use (via `cmdStop`) and wake it up when needed (via `cmd`). This keeps the vLLM process running, preserving the GPU context and allowing for near-instant wake-ups.
+When using vLLM with FancyLM, you can leverage vLLM's sleep mode to drastically reduce swap-in times. Instead of stopping and starting the vLLM process (which incurs a cold start), you can put the vLLM daemon to sleep when not in use (via `cmdStop`) and wake it up when needed (via `cmd`). This keeps the vLLM process running, preserving the GPU context and allowing for near-instant wake-ups.
 
 ## Prerequisites
 
@@ -19,7 +19,7 @@ When using vLLM with llama-swap, you can leverage vLLM's sleep mode to drastical
 
 ## Installation
 
-vllm-wrapper is for Linux and macOS (it signals the `serve` process with Unix signals) and is also installed in the unified llama-swap container image.
+vllm-wrapper is for Linux and macOS (it signals the `serve` process with Unix signals) and is also installed in the unified FancyLM container image.
 
 Build the binary from source:
 
@@ -33,13 +33,13 @@ Or install via `go install`:
 go install ./cmd/vllm-wrapper
 ```
 
-## Usage in llama-swap
+## Usage in FancyLM
 
 ### As a model's `cmd`
 
 #### Daemon startup
 
-For native vLLM installations or when `llama-swap` splits the command into separate arguments, use the `--` separator. Everything after `--` is treated as the daemon executable and its arguments, launched directly without `sh -c`:
+For native vLLM installations or when `fancylm` splits the command into separate arguments, use the `--` separator. Everything after `--` is treated as the daemon executable and its arguments, launched directly without `sh -c`:
 
 ```yaml
 models:
@@ -61,7 +61,7 @@ models:
 
 Benefits of argv-based startup:
 - Enables native vLLM without Docker.
-- Supports vLLM executables defined through llama-swap macros.
+- Supports vLLM executables defined through FancyLM macros.
 - Allows readable multiline commands in YAML.
 - Preserves individual vLLM options (can be commented out).
 - Avoids shell parsing overhead.
@@ -81,14 +81,14 @@ models:
     # Flags:
     #   --sleep-level: sleep level to use (default: 1)
     #   --stop-pid: PID of the serve proxy to terminate after a successful sleep request
-    #     (always set it to ${PID}: llama-swap waits for `serve` to exit, and after unloadTimeout
+    #     (always set it to ${PID}: FancyLM waits for `serve` to exit, and after unloadTimeout
     #     kills the whole process group, including a directly started vLLM)
 ```
 
-When llama-swap stops the model, it will:
+When FancyLM stops the model, it will:
 1. Send a sleep request to the vLLM daemon (POST to `/sleep` with JSON `{"level": 1}`).
 2. If `--stop-pid` is provided, send SIGTERM to the specified `vllm-wrapper serve` process after the sleep request succeeds.
-3. Exit with status 0, leaving the vLLM daemon running but asleep while allowing llama-swap to complete the unload operation.
+3. Exit with status 0, leaving the vLLM daemon running but asleep while allowing FancyLM to complete the unload operation.
 
 ## Example Configuration
 
@@ -115,7 +115,7 @@ models:
 
 ## Systemd setup for native vLLM startup
 
-`llama-swap` runs as the system service user `llama`, while vLLM is started as a transient user service with `systemd-run --user`.
+`fancylm` runs as the system service user `llama`, while vLLM is started as a transient user service with `systemd-run --user`.
 
 Enable the user systemd manager:
 
@@ -145,7 +145,7 @@ sudo systemctl daemon-reload
 sudo systemctl restart llama.service
 ```
 
-Use `systemd-run` in the `llama-swap` model command:
+Use `systemd-run` in the `fancylm` model command:
 
 ```yaml
 cmd: |
@@ -154,7 +154,7 @@ cmd: |
   --listen :${PORT}
   --wait-timeout 5m
   --journal-unit vllm-qwen.service
-  # optional systemd user unit whose new journal entries are forwarded to the wrapper's stdout, making vLLM logs available through llama-swap's upstream log stream.
+  # optional systemd user unit whose new journal entries are forwarded to the wrapper's stdout, making vLLM logs available through FancyLM's upstream log stream.
   --
   systemd-run
   --user

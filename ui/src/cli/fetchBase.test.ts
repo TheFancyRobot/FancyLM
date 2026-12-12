@@ -8,7 +8,7 @@ describe("resolveUrl", () => {
   });
 
   it("keeps a base path prefix", () => {
-    expect(resolveUrl("/api/mcp", "http://host:8080/swap/")).toBe("http://host:8080/api/mcp");
+    expect(resolveUrl("/api/mcp", "http://host:8080/fancylm/")).toBe("http://host:8080/api/mcp");
   });
 
   it("leaves absolute URLs alone", () => {

@@ -1,6 +1,6 @@
 # Grounded in docs/kb/guides/routing/groups-and-matrix.md and profiles-and-selectors.md
 - id: routing-three-routers
-  question: What routing engines does llama-swap have and how do I choose one?
+  question: What routing engines does FancyLM have and how do I choose one?
   tags: [routing]
   expect_regex: ["group", "matrix", "capacity"]
   expect_any: ["routing", "router"]
@@ -15,7 +15,7 @@
     - Shows or names routing.router.use as the selector
 
 - id: routing-group-flags
-  question: What do the swap and exclusive flags do on a llama-swap group?
+  question: What do the swap and exclusive flags do on a FancyLM group?
   tags: [routing]
   expect_regex: ["swap", "exclusive"]
   expect_tools: [docs__search_docs]
@@ -28,7 +28,7 @@
     - Says exclusive governs whether loading a member unloads other groups
 
 - id: routing-model-many-groups
-  question: Can one model be a member of two different groups in llama-swap?
+  question: Can one model be a member of two different groups in FancyLM?
   tags: [routing]
   expect_any: ["only one", "one group", "cannot", "can't", "no"]
   expect_tools: [docs__search_docs]
@@ -52,7 +52,7 @@
     - Shows a yaml snippet with persistent true
 
 - id: routing-profiles-vs-selectors
-  question: What is the difference between a profile and a selector in llama-swap?
+  question: What is the difference between a profile and a selector in FancyLM?
   tags: [routing, profiles]
   expect_regex: ["profile", "selector"]
   expect_tools: [docs__search_docs]

@@ -1,8 +1,8 @@
-// Command gensource writes llama-swap's source code to an archive for
+// Command gensource writes FancyLM's source code to an archive for
 // docbot's code__* tools. See the docbot package documentation.
 //
-// Run it from a module that requires llama-swap, usually through
-// go:generate. It archives the llama-swap version that module's go.mod
+// Run it from a module that requires FancyLM, usually through
+// go:generate. It archives the FancyLM version that module's go.mod
 // selects, or the directory given with -dir.
 package main
 
@@ -14,13 +14,13 @@ import (
 	"os/exec"
 	"strings"
 
-	"github.com/mostlygeek/llama-swap/docbot"
-	"github.com/mostlygeek/llama-swap/internal/mcptools/sourcecode"
+	"github.com/TheFancyRobot/FancyLM/docbot"
+	"github.com/TheFancyRobot/FancyLM/internal/mcptools/sourcecode"
 )
 
 func main() {
 	out := flag.String("o", "", "archive to write (required)")
-	dir := flag.String("dir", "", "llama-swap source directory (default: the version in go.mod)")
+	dir := flag.String("dir", "", "FancyLM source directory (default: the version in go.mod)")
 	flag.Parse()
 
 	if *out == "" {
@@ -56,7 +56,7 @@ func run(out, dir string) error {
 	return os.WriteFile(out, buf.Bytes(), 0o644)
 }
 
-// moduleDir asks the go command where the llama-swap module selected by the
+// moduleDir asks the go command where the FancyLM module selected by the
 // current module lives: the module cache, or a local directory under a
 // replace directive.
 func moduleDir() (string, error) {

@@ -13,7 +13,7 @@ limit, scores 97.3% and 93.5%.
 
 `lfm3-v3` was trained on more data from a smarter teacher and did not do better.
 See [the experiment](#the-lfm3-v3-experiment). [Follow-up](#follow-up) lists what is
-left before llama-swap can use the model:
+left before FancyLM can use the model:
 
 | Step | Status |
 |---|---|
@@ -139,6 +139,11 @@ success and says nothing about the model.
 
 ## Data format
 
+The `data/` and `data-v3/` directories preserve the upstream training runs.
+Each manifest records the checksum of the original tool descriptions.
+For a new FancyLM run, capture the tools and conversations together from
+the current server.
+
 Data is stored model-independently as OpenAI-style messages, one conversation
 per line of JSONL, and rendered through each model's own chat template at
 training time. That is what makes it reusable: a future model needs no new data
@@ -243,7 +248,7 @@ fan, and `GPU-6f0` reached 75°C at 100% fan.
 llama.cpp accepts the short `GPU-6f0` form. vLLM 0.33 does not, and fails in
 `pynvml`.
 
-A system llama-swap may also have models pinned to these GPUs, and it listens on
+A system FancyLM may also have models pinned to these GPUs, and it listens on
 `:8080`. Check `nvidia-smi` before starting, and if it loads a model during a
 run, the run is competing with it for memory.
 
@@ -279,8 +284,8 @@ this working tree, and evaluate:
 
 ```bash
 make src
-go build -tags embed_src -o build/llama-swap .
-./build/llama-swap -config evals/config.yaml \
+go build -tags embed_src -o build/fancylm .
+./build/fancylm -config evals/config.yaml \
   -config-dir evals/docs-agent/fixture -listen 127.0.0.1:18080
 
 cd ui
@@ -308,7 +313,7 @@ results and match what the model sees in production.
 
 ```bash
 # training/fixture stands in for the eval's fixture. Keep it out of eval servers.
-./build/llama-swap -config <config with the teacher as a peer> \
+./build/fancylm -config <config with the teacher as a peer> \
   -config-dir evals/docs-agent/training/fixture -listen 127.0.0.1:18081
 
 ~/lfm3/train/.venv/bin/python evals/docs-agent/training/questions.py \
@@ -528,7 +533,7 @@ card's settings. Copy that file into any checkpoint you serve. Its repetition
 penalty covers generated tokens only, where llama.cpp uses a window of the last
 64 tokens, so sampling is close to the GGUF but not identical.
 
-Training and benchmarking do not use llama-swap. The eval does, because the
+Training and benchmarking do not use FancyLM. The eval does, because the
 agent's docs tools come from `/api/mcp`. Run one for the tools and add SGLang as a
 peer, then evaluate `sgl/<model>`:
 
@@ -550,9 +555,9 @@ at a time on transformers, at about 21 tok/s against SGLang's 180. It can load a
 LoRA adapter without merging, and applies llama.cpp's 64-token repetition window,
 because transformers' default penalizes copying a key out of a tool result.
 
-To run a second llama-swap beside another, give it its own `startPort`. Two
+To run a second FancyLM beside another, give it its own `startPort`. Two
 instances otherwise assign the same upstream ports: the second model fails to
-bind, llama-swap's health check passes against the *first* instance's server, and
+bind, FancyLM's health check passes against the *first* instance's server, and
 the eval silently measures the wrong model. Confirm with `nvidia-smi` and the
 server's own log that the expected process is doing the work.
 
@@ -637,10 +642,11 @@ PYTHONPATH=gguf-py ~/lfm3/train/.venv/bin/python \
 Then publish privately, verify, and only then go public:
 
 ```bash
-hf repo create llama-swap/LFM3-1.7B-HelpAgent --private
-hf upload llama-swap/LFM3-1.7B-HelpAgent $P . --commit-message "Add LFM3-1.7B-HelpAgent"
+: "${HF_NAMESPACE:?Set your Hugging Face user or organization}"
+hf repo create $HF_NAMESPACE/LFM3-1.7B-HelpAgent --private
+hf upload $HF_NAMESPACE/LFM3-1.7B-HelpAgent $P . --commit-message "Add LFM3-1.7B-HelpAgent"
 # Compare hashes with the local files, and run the card's llama-server command.
-hf repo settings llama-swap/LFM3-1.7B-HelpAgent --no-private
+hf repo settings $HF_NAMESPACE/LFM3-1.7B-HelpAgent --no-private
 ```
 
 These are `hf` 1.4.1 commands. Newer versions use `hf repos`. A fine-grained token
@@ -723,9 +729,9 @@ few to prove it is worse, but nothing shows it is better.
 
 ## Follow-up
 
-Not part of this work, and needed before llama-swap can use the published model:
+Not part of this work, and needed before FancyLM can use the published model:
 
-- Download it automatically from llama-swap.
+- Download it automatically from FancyLM.
 - Test it in the browser. Whether `LFM3-1.7B` runs on WebGPU is unconfirmed, and it
   is a separate project.
 - Add a client-side token limit on reasoning.
@@ -748,7 +754,7 @@ Not part of this work, and needed before llama-swap can use the published model:
 Check a new model's license before training on it. `LFM3-1.7B` is under the LFM Open
 License v1.0, and [Liquid's guide](https://docs.liquid.ai/lfm/help/model-license)
 lists what distributing a fine-tune requires. Downloading one automatically from
-llama-swap is distribution too.
+FancyLM is distribution too.
 
 | Requirement | `LFM3-1.7B-HelpAgent` |
 |---|---|

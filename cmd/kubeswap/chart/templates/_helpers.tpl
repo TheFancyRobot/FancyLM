@@ -1,7 +1,7 @@
 {{/*
 Chart name (truncated to 63 chars per the k8s name limit).
 */}}
-{{- define "llama-swap.name" -}}
+{{- define "fancylm.name" -}}
 {{- default .Chart.Name .Values.nameOverride | trunc 63 | trimSuffix "-" -}}
 {{- end -}}
 
@@ -9,7 +9,7 @@ Chart name (truncated to 63 chars per the k8s name limit).
 Fully qualified app name: <release>-<chart> unless the release name already
 contains the chart name (helm convention).
 */}}
-{{- define "llama-swap.fullname" -}}
+{{- define "fancylm.fullname" -}}
 {{- if .Values.fullnameOverride -}}
 {{- .Values.fullnameOverride | trunc 63 | trimSuffix "-" -}}
 {{- else -}}
@@ -25,16 +25,16 @@ contains the chart name (helm convention).
 {{/*
 Chart label value.
 */}}
-{{- define "llama-swap.chart" -}}
+{{- define "fancylm.chart" -}}
 {{- printf "%s-%s" .Chart.Name .Chart.Version | replace "+" "_" | trunc 63 | trimSuffix "-" -}}
 {{- end -}}
 
 {{/*
 Standard labels for every object the chart renders.
 */}}
-{{- define "llama-swap.labels" -}}
-helm.sh/chart: {{ include "llama-swap.chart" . }}
-{{ include "llama-swap.selectorLabels" . }}
+{{- define "fancylm.labels" -}}
+helm.sh/chart: {{ include "fancylm.chart" . }}
+{{ include "fancylm.selectorLabels" . }}
 {{- if .Chart.AppVersion }}
 app.kubernetes.io/version: {{ .Chart.AppVersion | quote }}
 {{- end }}
@@ -44,17 +44,17 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
 {{/*
 Labels that select the head-end pod. Must be immutable after install.
 */}}
-{{- define "llama-swap.selectorLabels" -}}
-app.kubernetes.io/name: {{ include "llama-swap.name" . }}
+{{- define "fancylm.selectorLabels" -}}
+app.kubernetes.io/name: {{ include "fancylm.name" . }}
 app.kubernetes.io/instance: {{ .Release.Name }}
 {{- end -}}
 
 {{/*
 ServiceAccount the head-end (and its kubeswap calls) runs as.
 */}}
-{{- define "llama-swap.serviceAccountName" -}}
+{{- define "fancylm.serviceAccountName" -}}
 {{- if .Values.serviceAccount.create -}}
-{{- default (include "llama-swap.fullname" .) .Values.serviceAccount.name -}}
+{{- default (include "fancylm.fullname" .) .Values.serviceAccount.name -}}
 {{- else -}}
 {{- default "default" .Values.serviceAccount.name -}}
 {{- end -}}
@@ -63,30 +63,17 @@ ServiceAccount the head-end (and its kubeswap calls) runs as.
 {{/*
 ConfigMap holding config.yaml: the chart's own, or an existing one.
 */}}
-{{- define "llama-swap.configMapName" -}}
+{{- define "fancylm.configMapName" -}}
 {{- if .Values.config.existing -}}
 {{- .Values.config.existing -}}
 {{- else -}}
-{{- include "llama-swap.fullname" . -}}
+{{- include "fancylm.fullname" . -}}
 {{- end -}}
 {{- end -}}
 
 {{/*
-Head-end image reference.
-
-When image.tag is set it is used as-is. When it is unset, the tag is
-derived from the chart's app version: unified-vulkan-<appVersion>. The
-chart's default values.yaml carries the floating unified-vulkan tag for
-dev use; the publish workflow overrides the app version to the release
-number (vNNN -> NNN) and leaves the tag unset, so a published release
-chart defaults to the versioned docker release tag built from that
-release's commit, without the version being codified into the tag
-string.
+Use the image built alongside the chart unless the operator pins a different tag.
 */}}
-{{- define "llama-swap.image" -}}
-{{- $tag := .Values.image.tag -}}
-{{- if not $tag -}}
-{{- $tag = printf "unified-vulkan-%s" .Chart.AppVersion -}}
-{{- end -}}
-{{- printf "%s:%s" .Values.image.repository $tag -}}
+{{- define "fancylm.image" -}}
+{{- printf "%s:%s" .Values.image.repository (.Values.image.tag | default .Chart.AppVersion) -}}
 {{- end -}}

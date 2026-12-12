@@ -6,10 +6,10 @@
   expect_tools: [docs__search_docs]
   max_iterations: 8
   reference: |
-    A free port assigned to that model by llama-swap, allocated starting at
+    A free port assigned to that model by fancylm, allocated starting at
     `startPort` (default 5800).
   rubric:
-    - Says it is a port llama-swap assigns to the model
+    - Says it is a port FancyLM assigns to the model
     - Mentions startPort or that the port is allocated automatically
 
 - id: cmd-when-to-set-proxy
@@ -19,14 +19,14 @@
   expect_tools: [docs__search_docs]
   reference: |
     Yes. `proxy` defaults to `http://localhost:${PORT}`, so with a hardcoded
-    port you must set `proxy` to match, or llama-swap proxies to the wrong
+    port you must set `proxy` to match, or FancyLM proxies to the wrong
     place and every request times out.
   rubric:
     - Says proxy must be set to match the hardcoded port
     - Explains that otherwise requests hang or time out
 
 - id: cmd-comments-in-block
-  question: Can I put comments inside a multi-line cmd in llama-swap?
+  question: Can I put comments inside a multi-line cmd in FancyLM?
   tags: [cmd]
   expect_regex: ["#"]
   expect_any: ["strip", "removed", "yes"]
@@ -50,7 +50,7 @@
     - Says it expands to the model's key/id from the models map
 
 - id: cmd-required-field
-  question: What is the only required setting for a model in llama-swap?
+  question: What is the only required setting for a model in FancyLM?
   tags: [cmd, config]
   expect_regex: ["cmd"]
   expect_tools: [docs__search_docs]
@@ -61,7 +61,7 @@
     - Identifies cmd as the only required setting
 
 - id: cmd-minimal-config
-  question: Show me the smallest working llama-swap config for a single llama-server model.
+  question: Show me the smallest working FancyLM config for a single llama-server model.
   tags: [cmd, getting-started]
   expect_regex: ["models:", "cmd:", "\\$\\{PORT\\}"]
   expect_tools: [docs__search_docs]
@@ -77,7 +77,7 @@
     - Does not include settings that are not required
 
 - id: cmd-loading-progress
-  question: How can my inference server show a loading progress bar in llama-swap's UI?
+  question: How can my inference server show a loading progress bar in FancyLM's UI?
   tags: [health-check]
   expect_regex: ["progress"]
   expect_any: ["non-200", "not 200", "health"]

@@ -1,13 +1,21 @@
 name: Build Unified Docker Image
 
 on:
+  workflow_call:
+    inputs:
+      source_sha:
+        required: true
+        type: string
+      release_number:
+        required: true
+        type: string
   schedule:
     - cron: "37 5 * * *"
 
   workflow_dispatch:
     inputs:
       llama_cpp_ref:
-        description: "llama.cpp commit hash, tag, or branch (mostlygeek/mg-llama.cpp)"
+        description: "llama.cpp commit hash, tag, or branch"
         required: false
         default: "master"
       whisper_ref:
@@ -24,10 +32,6 @@ on:
         default: "main"
       ik_llama_ref:
         description: "ik_llama.cpp commit hash, tag, or branch"
-        required: false
-        default: "main"
-      llama_swap_version:
-        description: "llama-swap version (e.g. v198, latest, main)"
         required: false
         default: "main"
       build_cuda:
@@ -98,7 +102,7 @@ permissions:
 # of that architecture; a manifest job then joins them into the tag users pull.
 jobs:
   setup:
-    runs-on: blacksmith-4vcpu-ubuntu-2604
+    runs-on: ubuntu-latest
     outputs:
       build_cuda: ${{ steps.plan.outputs.build_cuda }}
       build_cuda13: ${{ steps.plan.outputs.build_cuda13 }}
@@ -115,10 +119,11 @@ jobs:
       sd_hash: ${{ steps.refs.outputs.sd_hash }}
       audio_hash: ${{ steps.refs.outputs.audio_hash }}
       ik_llama_hash: ${{ steps.refs.outputs.ik_llama_hash }}
-      ls_hash: ${{ steps.refs.outputs.ls_hash }}
     steps:
       - name: Checkout code
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # 6.0.2
+        with:
+          ref: ${{ inputs.source_sha || github.sha }}
 
       # Resolve every ref once, here. The build and assemble jobs are handed
       # full commit hashes, so a branch that moves mid-run cannot leave two
@@ -131,16 +136,17 @@ jobs:
           SD_REF: ${{ inputs.sd_ref || 'master' }}
           AUDIO_REF: ${{ inputs.audio_ref || 'main' }}
           IK_LLAMA_REF: ${{ inputs.ik_llama_ref || 'main' }}
-          LS_VERSION: ${{ inputs.llama_swap_version || 'main' }}
         run: |
           chmod +x docker/unified/build-image.sh
           docker/unified/build-image.sh --cuda --resolve | tee -a "$GITHUB_OUTPUT"
 
       - name: Plan variants
+        env:
+          RELEASE_NUMBER: ${{ inputs.release_number }}
         id: plan
         run: |
           # schedule uses defaults (build all, push); workflow_dispatch respects inputs
-          if [[ "${{ github.event_name }}" == "schedule" ]]; then
+          if [[ "${{ github.event_name }}" == "schedule" || -n "$RELEASE_NUMBER" ]]; then
             build_cuda=true; build_cuda13=true; build_vulkan=true
             build_arm64=true; push=true; consumer=true
           else
@@ -186,6 +192,8 @@ jobs:
       contents: read
       packages: write
     with:
+      source_sha: ${{ inputs.source_sha || github.sha }}
+      tag_suffix: ${{ inputs.release_number && format('-{0}', inputs.release_number) || '' }}
       variant: cuda
       platform: ${{ matrix.platform }}
       projects: ${{ needs.setup.outputs.cuda_projects }}
@@ -197,7 +205,6 @@ jobs:
       sd_hash: ${{ needs.setup.outputs.sd_hash }}
       audio_hash: ${{ needs.setup.outputs.audio_hash }}
       ik_llama_hash: ${{ needs.setup.outputs.ik_llama_hash }}
-      ls_hash: ${{ needs.setup.outputs.ls_hash }}
 
   cuda-manifest:
     needs: [setup, cuda]
@@ -207,6 +214,8 @@ jobs:
       contents: read
       packages: write
     with:
+      source_sha: ${{ inputs.source_sha || github.sha }}
+      tag_suffix: ${{ inputs.release_number && format('-{0}', inputs.release_number) || '' }}
       variant: cuda
       platforms: ${{ needs.setup.outputs.amd64_only }}
       date_tag: ${{ needs.setup.outputs.date_tag }}
@@ -223,6 +232,8 @@ jobs:
       contents: read
       packages: write
     with:
+      source_sha: ${{ inputs.source_sha || github.sha }}
+      tag_suffix: ${{ inputs.release_number && format('-{0}', inputs.release_number) || '' }}
       variant: cuda13
       platform: ${{ matrix.platform }}
       projects: ${{ needs.setup.outputs.cuda_projects }}
@@ -234,7 +245,6 @@ jobs:
       sd_hash: ${{ needs.setup.outputs.sd_hash }}
       audio_hash: ${{ needs.setup.outputs.audio_hash }}
       ik_llama_hash: ${{ needs.setup.outputs.ik_llama_hash }}
-      ls_hash: ${{ needs.setup.outputs.ls_hash }}
 
   cuda13-manifest:
     needs: [setup, cuda13]
@@ -244,6 +254,8 @@ jobs:
       contents: read
       packages: write
     with:
+      source_sha: ${{ inputs.source_sha || github.sha }}
+      tag_suffix: ${{ inputs.release_number && format('-{0}', inputs.release_number) || '' }}
       variant: cuda13
       platforms: ${{ needs.setup.outputs.cuda13_platforms }}
       date_tag: ${{ needs.setup.outputs.date_tag }}
@@ -260,6 +272,8 @@ jobs:
       contents: read
       packages: write
     with:
+      source_sha: ${{ inputs.source_sha || github.sha }}
+      tag_suffix: ${{ inputs.release_number && format('-{0}', inputs.release_number) || '' }}
       variant: vulkan
       platform: ${{ matrix.platform }}
       projects: ${{ needs.setup.outputs.vulkan_projects }}
@@ -271,7 +285,6 @@ jobs:
       sd_hash: ${{ needs.setup.outputs.sd_hash }}
       audio_hash: ${{ needs.setup.outputs.audio_hash }}
       ik_llama_hash: ${{ needs.setup.outputs.ik_llama_hash }}
-      ls_hash: ${{ needs.setup.outputs.ls_hash }}
 
   vulkan-manifest:
     needs: [setup, vulkan]
@@ -281,24 +294,26 @@ jobs:
       contents: read
       packages: write
     with:
+      source_sha: ${{ inputs.source_sha || github.sha }}
+      tag_suffix: ${{ inputs.release_number && format('-{0}', inputs.release_number) || '' }}
       variant: vulkan
       platforms: ${{ needs.setup.outputs.amd64_only }}
       date_tag: ${{ needs.setup.outputs.date_tag }}
 
-  # Every --stage build overwrites its project's tag in llama-swap-ccache, which
+  # Every --stage build overwrites its project's tag in fancylm-ccache, which
   # leaves the previous cache image behind untagged. That package holds nothing
   # else, so every untagged version in it is safe to delete. Runs even when a
   # build failed, since a failed compile still publishes its cache.
   delete-stale-ccache:
     needs: [cuda, cuda13, vulkan]
     # Skip on forks: the delete API needs package admin on the upstream account.
-    if: ${{ always() && github.repository == 'mostlygeek/llama-swap' }}
-    runs-on: blacksmith-4vcpu-ubuntu-2604
+    if: ${{ always() && github.repository == 'TheFancyRobot/FancyLM' }}
+    runs-on: ubuntu-latest
     permissions:
       packages: write
     steps:
       - uses: dataaxiom/ghcr-cleanup-action@cd0cdb900b5dbf3a6f2cc869f0dbb0b8211f50c4 # v1.0.16
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
-          package: llama-swap-ccache
+          package: fancylm-ccache
           delete-untagged: true

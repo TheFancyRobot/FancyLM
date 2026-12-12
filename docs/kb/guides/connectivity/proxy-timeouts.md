@@ -9,17 +9,17 @@ updated: 2026-10-07
 
 # Proxy and model startup timeouts
 
-`healthCheckTimeout` limits how long llama-swap waits for a newly started model
-to become healthy. `proxy` must point to the model server that llama-swap can
+`healthCheckTimeout` limits how long FancyLM waits for a newly started model
+to become healthy. `proxy` must point to the model server that FancyLM can
 reach, and `checkEndpoint` must return success there.
 
 If a request times out after the process starts, verify the proxy URL and
-endpoint from the llama-swap host first. Raising a timeout only hides a wrong
+endpoint from the FancyLM host first. Raising a timeout only hides a wrong
 port, Docker mapping, or unavailable health endpoint.
 
 ## 502 "proxy error: EOF" right after a stream
 
-llama-swap keeps idle upstream connections open and reuses them for the next
+FancyLM keeps idle upstream connections open and reuses them for the next
 request; `timeouts.idleConn` sets how long an idle one is kept. Some upstreams,
 llama-server among them, advertise keep-alive on a streamed response and then
 close the connection. A request sent right after the stream can land on the

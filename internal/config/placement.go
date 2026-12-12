@@ -2,17 +2,28 @@ package config
 
 import (
 	"fmt"
+	"net/url"
 	"strings"
 )
 
 // GPUPlacement configures single-host admission. Simulator cards are independent
 // of physical devices and can only be used by simulated workers.
 type GPUPlacement struct {
-	ReserveMiB    int   `yaml:"reserveMiB"`
-	WaitSeconds   int   `yaml:"waitSeconds"`
-	SimulatedGPUs []int `yaml:"simulatedGPUs"`
+	ReserveMiB    int    `yaml:"reserveMiB"`
+	WaitSeconds   int    `yaml:"waitSeconds"`
+	IdleWorkerURL string `yaml:"idleWorkerURL"`
+	SimulatedGPUs []int  `yaml:"simulatedGPUs"`
 	// A one-time physical-ID to engine-device mapping for runtimes without PCI discovery.
 	Devices map[string]map[string]string `yaml:"devices"`
+	Docker  map[string]DockerEngine      `yaml:"docker,omitempty"`
+}
+
+// DockerEngine specifies the shared image and device enumeration for probes and workers.
+type DockerEngine struct {
+	Image   string   `yaml:"image"`
+	Volumes []string `yaml:"volumes,omitempty"`
+	Devices []string `yaml:"devices,omitempty"`
+	GPUs    string   `yaml:"gpus,omitempty"`
 }
 
 type ModelPlacement struct {
@@ -34,8 +45,24 @@ func (c *Config) preparePlacement() error {
 			return fmt.Errorf("simulated GPU capacity must be positive")
 		}
 	}
-	if c.GPUPlacement.ReserveMiB < 0 || c.GPUPlacement.WaitSeconds < 1 || c.GPUPlacement.WaitSeconds > 86400 {
-		return fmt.Errorf("gpuPlacement requires nonnegative reserveMiB and waitSeconds between 1 and 86400")
+	if c.GPUPlacement.ReserveMiB < 0 || c.GPUPlacement.WaitSeconds < 0 || c.GPUPlacement.WaitSeconds > 86400 {
+		return fmt.Errorf("gpuPlacement requires nonnegative reserveMiB and waitSeconds between 0 and 86400")
+	}
+	if endpoint := c.GPUPlacement.IdleWorkerURL; endpoint != "" {
+		u, err := url.Parse(endpoint)
+		if err != nil || u.Hostname() == "" || (u.Scheme != "http" && u.Scheme != "https") || sim {
+			return fmt.Errorf("gpuPlacement.idleWorkerURL requires an HTTP endpoint managing the same physical GPUs")
+		}
+	}
+	for engine, d := range c.GPUPlacement.Docker {
+		switch engine {
+		case "llama.cpp", "vllm", "sglang", "simulated":
+		default:
+			return fmt.Errorf("gpuPlacement.docker: unknown engine %q", engine)
+		}
+		if strings.TrimSpace(d.Image) == "" || strings.HasPrefix(d.Image, "-") {
+			return fmt.Errorf("gpuPlacement.docker.%s.image requires a Docker image reference", engine)
+		}
 	}
 	for engine, mapping := range c.GPUPlacement.Devices {
 		switch engine {

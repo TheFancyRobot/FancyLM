@@ -11,8 +11,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/mostlygeek/llama-swap/internal/hint"
-	"github.com/mostlygeek/llama-swap/internal/store"
+	"github.com/TheFancyRobot/FancyLM/internal/hint"
+	"github.com/TheFancyRobot/FancyLM/internal/store"
 	"github.com/tidwall/gjson"
 )
 
@@ -45,8 +45,8 @@ type usageParser interface {
 // extractorFor returns the extractor for u. Unknown upstreams, generic
 // OpenAI-compatible servers (any local server capcompat could not name,
 // which may still add timings or rates), and upstreams that pass through
-// another server's format (llama-swap peers) use auto, which reads every
-// format llama-swap knows.
+// another server's format (FancyLM peers) use auto, which reads every
+// format FancyLM knows.
 func extractorFor(u hint.Upstream) usageExtractor {
 	switch u {
 	case hint.LlamaServer:

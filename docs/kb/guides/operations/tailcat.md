@@ -1,5 +1,5 @@
 ---
-title: Connect llama-swap with Tailcat
+title: Connect FancyLM with Tailcat
 summary: Privately expose inference over Tailcat and route peers through Tailcat connection tokens.
 category: guides
 tags: [tailcat, peers, remote, networking, security]
@@ -7,7 +7,7 @@ config_keys: [tailcat, tailcat.allow, tailcat.models, tailcat.admin, tailcat.deb
 updated: 2026-09-26
 ---
 
-# Connect llama-swap with Tailcat
+# Connect FancyLM with Tailcat
 
 Tailcat provides end-to-end encrypted connections without a Tailscale account
 or control plane. A Tailcat connection token is case-sensitive and acts like a
@@ -51,10 +51,10 @@ tailcat:
   debug: false
 ```
 
-Start llama-swap with both the configuration and the persistent server key:
+Start FancyLM with both the configuration and the persistent server key:
 
 ```bash
-llama-swap -config /path/to/config.yaml \
+fancylm -config /path/to/config.yaml \
   -listen-tailcat /path/to/server.private.json
 ```
 
@@ -67,11 +67,11 @@ callable local and peer IDs.
 name. Listing a selector exposes it the same way as a regular model ID, and
 requests still resolve through the selector's normal routing logic.
 
-`allow` denies by default. llama-swap checks it on every HTTP request, using
+`allow` denies by default. FancyLM checks it on every HTTP request, using
 the node key that Tailcat authenticated for the connection. A client whose key
 is not listed can still complete the Tailcat handshake (it needs the
 connection token for that), but every request it sends gets `403 Forbidden`.
-An empty or missing `allow` denies every client, and llama-swap logs a warning
+An empty or missing `allow` denies every client, and FancyLM logs a warning
 at startup and on reload when that happens.
 
 To let anyone holding the connection token in, including ephemeral clients,
@@ -100,22 +100,22 @@ Configuration reloads (`-watch-config` or `SIGHUP`) apply changes to `allow`,
 `models`, `admin`, and `debug` without restarting the listener, so connected
 clients stay connected and the token does not change. A key removed from
 `allow` loses access on its next request, even over an open connection. Only
-the listener key (`-listen-tailcat`) requires restarting llama-swap.
+the listener key (`-listen-tailcat`) requires restarting FancyLM.
 
 ## Find the server token
 
-When the listener starts, llama-swap writes the connection token to its console
+When the listener starts, FancyLM writes the connection token to its console
 log. Copy the value after the colon; it is case-sensitive:
 
 ```text
 [INFO] Tailcat listening on virtual TCP port 80: tcREPLACE_WITH_CONNECTION_TOKEN
 ```
 
-You can also open the **Tailcat** page in the llama-swap UI and copy the token
+You can also open the **Tailcat** page in the FancyLM UI and copy the token
 shown under **Tailcat connection token**. The page is available only while the
 listener is running.
 
-If llama-swap configures `apiKeys`, Tailcat callers must also send the normal
+If FancyLM configures `apiKeys`, Tailcat callers must also send the normal
 header, for example `Authorization: Bearer <key>` or `x-api-key: <key>`.
 Tailcat node authorization and HTTP API-key authentication are independent.
 
@@ -142,7 +142,7 @@ tailcat --key=/path/to/client.private.json socks <token> \
   curl -H 'Authorization: Bearer <api-key>' http://server.tailcat/v1/models
 ```
 
-Tailcat uses virtual TCP port 80 for llama-swap; do not add another port to the
+Tailcat uses virtual TCP port 80 for FancyLM; do not add another port to the
 connection URL or the `server.tailcat` hostname.
 
 An unloaded remote model may take longer than a minute to send response
@@ -162,7 +162,7 @@ peers:
 
 ## List models with curl
 
-To list the models exposed by a llama-swap server's Tailcat listener, run curl
+To list the models exposed by a FancyLM server's Tailcat listener, run curl
 through Tailcat's SOCKS wrapper. Replace the token with the exact value shown
 on the Tailcat page; it is case-sensitive. This ephemeral example only works
 when the server's `allow` is `"*"`.
@@ -173,7 +173,7 @@ tailcat socks tcREPLACE_WITH_CONNECTION_TOKEN \
 ```
 
 With a saved client key listed in the server's `allow`, and HTTP API keys,
-include the normal llama-swap authentication header:
+include the normal FancyLM authentication header:
 
 ```bash
 tailcat --key=/path/to/client.private.json socks tcREPLACE_WITH_CONNECTION_TOKEN \
@@ -196,7 +196,7 @@ peers:
 ```
 
 Omit `tailcatKey` (or set it to `ephemeral`) to create one client identity for
-that peer for the lifetime of the llama-swap process. That only works when the
+that peer for the lifetime of the FancyLM process. That only works when the
 destination's `allow` is `"*"`; otherwise use a saved client key and add its
 `printpub` output to the destination's `allow` list.
 

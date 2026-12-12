@@ -8,11 +8,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/mostlygeek/llama-swap/internal/config"
-	"github.com/mostlygeek/llama-swap/internal/event"
-	"github.com/mostlygeek/llama-swap/internal/hint"
-	"github.com/mostlygeek/llama-swap/internal/process"
-	"github.com/mostlygeek/llama-swap/internal/swaputil"
+	"github.com/TheFancyRobot/FancyLM/internal/config"
+	"github.com/TheFancyRobot/FancyLM/internal/event"
+	"github.com/TheFancyRobot/FancyLM/internal/hint"
+	"github.com/TheFancyRobot/FancyLM/internal/process"
+	"github.com/TheFancyRobot/FancyLM/internal/swaputil"
 )
 
 // modelRecord is one entry in the OpenAI-compatible /v1/models listing.
@@ -29,7 +29,7 @@ type modelRecord struct {
 	ContextLength       int            `json:"context_length,omitempty"`
 	ContextWindow       int            `json:"context_window,omitempty"`
 	Meta                map[string]any `json:"meta,omitempty"`
-	// Status is the lifecycle state of a process llama-swap manages. Peer
+	// Status is the lifecycle state of a process FancyLM manages. Peer
 	// models have none, so it is omitted for them.
 	Status map[string]any `json:"status,omitempty"`
 }
@@ -141,7 +141,7 @@ func (s *Server) handleListModels(w http.ResponseWriter, r *http.Request) {
 			ID:          id,
 			Object:      "model",
 			Created:     created,
-			OwnedBy:     "llama-swap",
+			OwnedBy:     "fancylm",
 			Name:        strings.TrimSpace(name),
 			Description: strings.TrimSpace(description),
 		}
@@ -152,20 +152,20 @@ func (s *Server) handleListModels(w http.ResponseWriter, r *http.Request) {
 		// context_window mirrors context_length for OpenAI-compatible gateways
 		// (e.g. Bifrost) that read the context size from this field name.
 		rec.ContextWindow = rec.ContextLength
-		// Custom metadata is nested under meta.llamaswap, so its keys never
+		// Custom metadata is nested under meta.fancylm, so its keys never
 		// collide with the top-level fields rendered from capabilities and is
 		// passed through as configured.
-		llamaSwapMetadata := make(map[string]any, len(metadata)+len(internalMetadata))
+		fancyLMMetadata := make(map[string]any, len(metadata)+len(internalMetadata))
 		for key, value := range metadata {
-			llamaSwapMetadata[key] = value
+			fancyLMMetadata[key] = value
 		}
 		for key, value := range internalMetadata {
-			llamaSwapMetadata[key] = value
+			fancyLMMetadata[key] = value
 		}
-		if len(llamaSwapMetadata) > 0 || rec.ContextLength > 0 {
+		if len(fancyLMMetadata) > 0 || rec.ContextLength > 0 {
 			rec.Meta = make(map[string]any)
-			if len(llamaSwapMetadata) > 0 {
-				rec.Meta["llamaswap"] = llamaSwapMetadata
+			if len(fancyLMMetadata) > 0 {
+				rec.Meta["fancylm"] = fancyLMMetadata
 			}
 			if rec.ContextLength > 0 {
 				rec.Meta["n_ctx"] = rec.ContextLength
@@ -448,7 +448,7 @@ func handleHealth(w http.ResponseWriter, r *http.Request) {
 // redirectRelative sends a redirect whose Location header stays relative to
 // the URL the client requested. http.Redirect resolves its destination
 // against the server-visible request path, which drops the path prefix when
-// llama-swap runs behind a prefix-stripping reverse proxy (a browser resolves
+// FancyLM runs behind a prefix-stripping reverse proxy (a browser resolves
 // a relative Location against the URL it actually asked for, so the prefix
 // survives). Target must not start with "/".
 func redirectRelative(w http.ResponseWriter, target string, code int) {
@@ -548,7 +548,7 @@ func (s *Server) handleUpstream(w http.ResponseWriter, r *http.Request) {
 
 // peerCatalogRecord builds the /v1/models entry for a peer model from the
 // peer's own entry, so its name, description, context length, capabilities
-// and metadata carry through. meta.llamaswap is rewritten to describe the
+// and metadata carry through. meta.fancylm is rewritten to describe the
 // model as this instance's peer model. ok is false if the record cannot be
 // read as a model entry.
 func peerCatalogRecord(fqn, peerID, modelID string, record map[string]any, created int64) (modelRecord, bool) {
@@ -567,7 +567,7 @@ func peerCatalogRecord(fqn, peerID, modelID string, record map[string]any, creat
 		rec.Created = created
 	}
 	if rec.OwnedBy == "" {
-		rec.OwnedBy = "llama-swap"
+		rec.OwnedBy = "fancylm"
 	}
 	name := strings.TrimSpace(rec.Name)
 	if name == "" {
@@ -582,21 +582,21 @@ func peerCatalogRecord(fqn, peerID, modelID string, record map[string]any, creat
 
 	// Keep the peer's custom metadata but drop fields that describe the
 	// model in the peer's own namespace.
-	llamaSwap := map[string]any{}
-	if peerMeta, ok := rec.Meta["llamaswap"].(map[string]any); ok {
+	fancyLM := map[string]any{}
+	if peerMeta, ok := rec.Meta["fancylm"].(map[string]any); ok {
 		for key, value := range peerMeta {
 			switch key {
 			case "type", "modelID", "peerID", "strategy":
 				continue
 			}
-			llamaSwap[key] = value
+			fancyLM[key] = value
 		}
 	}
-	llamaSwap["type"] = "peer"
-	llamaSwap["peerID"] = peerID
+	fancyLM["type"] = "peer"
+	fancyLM["peerID"] = peerID
 	if rec.Meta == nil {
 		rec.Meta = make(map[string]any)
 	}
-	rec.Meta["llamaswap"] = llamaSwap
+	rec.Meta["fancylm"] = fancyLM
 	return rec, true
 }

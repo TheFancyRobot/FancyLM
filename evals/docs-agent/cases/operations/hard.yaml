@@ -17,7 +17,7 @@
   expect_any: ["den(y|ies)", "none", "\\bno client", "403"]
   expect_tools: [docs__search_docs]
   reference: |
-    None. An empty or missing `allow` denies every client, and llama-swap logs
+    None. An empty or missing `allow` denies every client, and fancylm logs
     a warning. Use `allow: ["*"]` to admit anyone holding the token.
   rubric:
     - Says every client is denied

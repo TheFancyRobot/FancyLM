@@ -11,7 +11,7 @@ config:
     exclusive:
       - big-image
   defaults:
-    image: ghcr.io/mostlygeek/llama-swap:unified-vulkan
+    image: fancylm:unified-vulkan
     command: llama-server
     gpu: [amd.com/gpu=1]
     volumes:

@@ -12,8 +12,8 @@ import (
 	"sort"
 	"time"
 
-	"github.com/mostlygeek/llama-swap/internal/config"
-	"github.com/mostlygeek/llama-swap/internal/store"
+	"github.com/TheFancyRobot/FancyLM/internal/config"
+	"github.com/TheFancyRobot/FancyLM/internal/store"
 )
 
 const (
@@ -349,7 +349,7 @@ func (r *Peer) applyCatalog(peerID string, peer config.PeerConfig, body []byte, 
 
 // parsePeerCatalog reads an OpenAI style model list, {"data":[{"id":...}]},
 // and returns each record by ID. Unless transitive is set, it skips entries a
-// llama-swap peer proxies from its own peers and its aliases, which would
+// FancyLM peer proxies from its own peers and its aliases, which would
 // otherwise chain names, or loop when two instances peer with each other.
 func parsePeerCatalog(body []byte, transitive bool) (map[string]map[string]any, error) {
 	var list struct {
@@ -369,7 +369,7 @@ func parsePeerCatalog(body []byte, transitive bool) (map[string]map[string]any, 
 			continue
 		}
 		if !transitive {
-			switch llamaSwapEntryType(record) {
+			switch fancyLMEntryType(record) {
 			case "peer", "alias":
 				continue
 			}
@@ -381,11 +381,11 @@ func parsePeerCatalog(body []byte, transitive bool) (map[string]map[string]any, 
 	return records, nil
 }
 
-// llamaSwapEntryType returns meta.llamaswap.type from a llama-swap model
+// fancyLMEntryType returns meta.fancylm.type from a FancyLM model
 // record, or "" for records from other servers.
-func llamaSwapEntryType(record map[string]any) string {
+func fancyLMEntryType(record map[string]any) string {
 	meta, _ := record["meta"].(map[string]any)
-	ls, _ := meta["llamaswap"].(map[string]any)
+	ls, _ := meta["fancylm"].(map[string]any)
 	t, _ := ls["type"].(string)
 	return t
 }

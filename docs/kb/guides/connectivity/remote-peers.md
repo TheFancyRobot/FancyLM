@@ -1,6 +1,6 @@
 ---
 title: Route to remote peers
-summary: Expose models from another llama-swap host or API provider, listed by hand or discovered from the peer's model list.
+summary: Expose models from another FancyLM host or API provider, listed by hand or discovered from the peer's model list.
 category: guides
 tags: [peers, remote, networking, discovery, catalog]
 config_keys: [peers, peers.*.proxy, peers.*.apiKey, peers.*.models, peers.*.catalog, peers.*.catalog.path, peers.*.catalog.refresh, peers.*.catalog.limit, peers.*.catalog.transitive]
@@ -9,7 +9,7 @@ updated: 2026-11-21
 
 # Route to remote peers
 
-Declare a peer with the other llama-swap `proxy` URL and its model list. Its models are addressed as
+Declare a peer with the other FancyLM `proxy` URL and its model list. Its models are addressed as
 `peer-name/model-id`, so a peer named `sippy` serving `gemma-4-12B` appears as
 `sippy/gemma-4-12B`.
 
@@ -27,7 +27,7 @@ the committed file.
 
 ## Discover models automatically
 
-Instead of listing every model, let llama-swap read the peer's model list
+Instead of listing every model, let FancyLM read the peer's model list
 (`GET /v1/models`) and pick models with `add <regex>` and `remove <regex>`
 rules, written as plain strings in `models`:
 
@@ -57,7 +57,7 @@ peers:
   plain IDs and no `catalog` is never fetched.
 - Discovered models appear in `/v1/models` with the peer's name, description,
   context length and capabilities, and update without a restart.
-- Peers that are themselves llama-swap list their own peers' models and
+- Peers that are themselves FancyLM list their own peers' models and
   aliases. Those are skipped unless `catalog.transitive: true`, so two hosts
   that peer with each other do not loop.
 

@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mostlygeek/llama-swap/internal/config"
-	"github.com/mostlygeek/llama-swap/internal/store"
+	"github.com/TheFancyRobot/FancyLM/internal/config"
+	"github.com/TheFancyRobot/FancyLM/internal/store"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -57,8 +57,8 @@ func (c *memCache) len() int {
 const testCatalog = `{"object":"list","data":[
 	{"id":"qwen-8b","name":"Qwen 8B","context_length":32768},
 	{"id":"qwen-embed"},
-	{"id":"other/x","meta":{"llamaswap":{"type":"peer","peerID":"other"}}},
-	{"id":"q8","meta":{"llamaswap":{"type":"alias","modelID":"qwen-8b"}}}
+	{"id":"other/x","meta":{"fancylm":{"type":"peer","peerID":"other"}}},
+	{"id":"q8","meta":{"fancylm":{"type":"alias","modelID":"qwen-8b"}}}
 ]}`
 
 // catalogPeer serves a model list at /v1/models and echoes the model of

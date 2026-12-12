@@ -11,10 +11,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/TheFancyRobot/FancyLM/internal/logmon"
+	"github.com/TheFancyRobot/FancyLM/internal/store"
+	"github.com/TheFancyRobot/FancyLM/internal/store/sqlite"
 	"github.com/klauspost/compress/zstd"
-	"github.com/mostlygeek/llama-swap/internal/logmon"
-	"github.com/mostlygeek/llama-swap/internal/store"
-	"github.com/mostlygeek/llama-swap/internal/store/sqlite"
 )
 
 func TestServer_CaptureCompressRoundtrip(t *testing.T) {

@@ -3,20 +3,20 @@ title: Dynamic GPU placement
 summary: Configure a model once, choose cards from live free memory, and inspect worker assignments and idle timeouts.
 category: guides
 tags: [routing, gpu, placement, vram, llama.cpp, vllm, sglang]
-config_keys: [gpuPlacement, models.*.placement, globalTTL, models.*.ttl]
-updated: 2026-12-04
+config_keys: [gpuPlacement, gpuPlacement.waitSeconds, gpuPlacement.idleWorkerURL, gpuPlacement.docker, models.*.placement, globalTTL, models.*.ttl]
+updated: 2026-12-12
 ---
 
 # Dynamic GPU placement
 
-A managed model gets a local worker port and a foreground process on its first request. Give the router access to the model files, engine installations, Python 3 and GPU telemetry. One host process or container can manage all its visible GPUs.
+A managed model gets a local worker port and a foreground process on its first request. For a native worker, give the router access to the model files, engine installations, Python 3 and GPU telemetry. One host process or container can manage all its visible GPUs.
 
 ```yaml
 startPort: 18100
 globalTTL: 300
 gpuPlacement:
   reserveMiB: 1024
-  waitSeconds: 120
+  waitSeconds: 0
 models:
   chat:
     placement:
@@ -40,6 +40,10 @@ models:
 
 The default router for managed models uses fresh physical device readings. When configuring monitors explicitly, enable idle sampling on at least one physical GPU monitor. It tries one card first, then sets of cards with sufficient headroom. A cold start holds admission until readiness, and the next start requires a newer memory sample. If capacity runs out the router may stop its own least-recently-used idle workers. Other processes contribute to measured use. External allocations can still change between sampling and engine startup.
 
+Set `waitSeconds: 0` to keep requests queued for VRAM while clients are connected. Follow-ups for the same model share its cold start. When serving slots fill, extra requests wait for a slot. Idle workers can be evicted before their TTL expires. If a model can never fit, its requests can wait indefinitely. A positive `waitSeconds` bounds the shared placement attempt and returns HTTP 503 on expiry. The default is 120 seconds.
+
+If another worker manager shares the cards, set `gpuPlacement.idleWorkerURL` to its cooperating endpoint, for example `http://127.0.0.1:8210/idle-workers`. When local reclamation cannot make room, FancyLM sends a GET. The owner returns its idle workers oldest first, for example `[{"model":"worker-instance-token","needs":{"pci:0000:03:00.0":21500}}]`. For each worker needed to fit the request, FancyLM POSTs `{"evict":"worker-instance-token"}`. The owner must recheck the instance and active requests atomically, then return JSON `true` if it stopped the worker or `false` if it declined. Admission waits for a fresh VRAM reading. If the owner is unreachable, requests that need its memory stay queued within the configured wait.
+
 **llama.cpp** needs matching builds of llama-server and llama-fit-params with support for device selection and memory estimates. FancyLM runs the fitter for the configured GGUF, full offload, context, batch settings, and layer split. Set `embedding: true` for an embedding server. `fitExecutable` overrides the tool location. Linux shared GGML builds with PCI device IDs support automatic mapping. If the library is unavailable, configure a one-time device map using the physical IDs on the Models page and engine device names from the same installation.
 
 ```yaml
@@ -55,6 +59,59 @@ gpuPlacement:
 **Models → Local** displays measured free memory and per-worker estimated allocations. Missing or stale readings suspend admission. Select **Configure** beside a local model to override its idle timeout. With an ephemeral activity store, keep the service user’s config directory writable for its separate settings database. The status API is `GET /api/placement`, with live updates at `GET /api/placement/events`. Use `PUT /api/models/idle-timeout/{model}` with `{"seconds":120}` to save a two-minute timeout, `{"seconds":0}` to disable idle unloading, or `{"seconds":null}` to restore the configured value.
 
 For a CPU-only trial use `docs/fancylm-demo.yaml` with `make demo`. Every model in that instance uses the simulated adapter. The profile disables hardware discovery and monitoring.
+
+## Docker-managed engines
+
+On a single Linux Docker host, `gpuPlacement.docker` selects an engine image
+for all managed models using that engine, including directory-discovered
+models. Engines without an entry use the local process launcher. For example:
+
+```yaml
+gpuPlacement:
+  docker:
+    llama.cpp:
+      image: ghcr.io/ggml-org/llama.cpp:server-rocm
+      volumes: ["/srv/models:/models:ro"]
+      devices: [/dev/kfd, /dev/dri]
+models:
+  chat:
+    ttl: 300
+    placement:
+      engine: llama.cpp
+      executable: /app/llama-server
+      path: /models/chat.gguf
+      context: 4096
+```
+
+Pull the engine image on the host first. The [Compose quick start](../../../../README.md#run-on-demand-engines-with-docker-compose)
+mounts the Docker socket and uses `FANCYLM_DOCKER_GID` for its group ID.
+Set `FANCYLM_CONFIG_FILE` to your catalog's absolute host path and
+`FANCYLM_PUBLISH` to the desired host address and port (default `127.0.0.1:8080`).
+Use `store.path: /app/catalog.sqlite` to keep settings and activity in the Compose volume.
+If the router cannot inspect an image, check the socket group and local image tag.
+The socket grants control of the daemon. Keep the router configuration and
+engine images trusted. [Docker daemon security](https://docs.docker.com/engine/security/#docker-daemon-attack-surface)
+
+The router reads GPU telemetry. A short-lived container runs the same fit
+probe as the native service. The worker uses the same pinned local image,
+mounts and candidate devices, plus the planner's device selection, environment
+and tensor split. Both use the router's network namespace so its assigned
+loopback ports work without publishing worker ports. For a custom Docker
+hostname, set `FANCYLM_CONTAINER_NAME` to the router's actual container name.
+
+`volumes` bind sources are paths on the Docker host. `placement.path`,
+`executable`, `fitExecutable` and `python` are paths in the engine image.
+Mount models at the same path in the router too if using dashboard directory
+scanning. Engine images need Python 3 and the engine tools described above.
+Recent llama.cpp images can also supply the fitter as `llama fit-params`.
+
+For NVIDIA, set `gpus: all` on the engine entry and provide a working GPU
+monitor in the router (for example, NVIDIA Container Toolkit with
+`--gpus all -e NVIDIA_DRIVER_CAPABILITIES=utility` for `nvidia-smi`).
+AMD hosts can supply physical VRAM readings from sysfs. Check
+`GET /api/placement` if a request waits for fresh readings. An image
+lookup error means the router cannot reach its daemon or the image is
+missing there.
 
 ## Dashboard model configuration
 

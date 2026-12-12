@@ -67,10 +67,10 @@ It applies to every unload — TTL expiry, a manual unload, or a swap. A model
 whose `unloadTimeout` is `0` uses the global value.
 
 Raise it for anything slow to shut down: containers, vLLM, anything with a
-`cmdStop` that talks to another daemon. Too low and llama-swap force-kills a
+`cmdStop` that talks to another daemon. Too low and FancyLM force-kills a
 process mid-shutdown, which can leave a container running and its VRAM held.
 
-For Docker, set `cmdStop: docker stop ${MODEL_ID}`. llama-swap otherwise stops
+For Docker, set `cmdStop: docker stop ${MODEL_ID}`. FancyLM otherwise stops
 the local Docker client process, which can leave the container running. A
 ten-minute idle timeout for a container therefore needs both settings:
 
@@ -110,7 +110,7 @@ While paused, every request for a local model (`/v1/...`, `/upstream/...`,
 `/comfyui/...`, `/audiocpp/...`) gets a `503` with the message
 `all inference is paused`, and startup preloading is skipped. Requests that
 are running when you pause are stopped with their model. Peer models are not
-affected. A config reload keeps the pause; restarting llama-swap clears it.
+affected. A config reload keeps the pause; restarting FancyLM clears it.
 
 ## Picking a value
 

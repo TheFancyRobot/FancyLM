@@ -1,12 +1,11 @@
-// Package docbot serves llama-swap's documentation, and optionally its source
-// code, as MCP tools over HTTP, for programs other than llama-swap.
+// Package docbot serves FancyLM's documentation, and optionally its source
+// code, as MCP tools over HTTP, for programs other than FancyLM.
 //
-// It is the documentation half of llama-swap's /api/mcp endpoint: the same
+// It is the documentation half of FancyLM's /api/mcp endpoint: the same
 // protocol and the same docs__* and code__* tools, without the tools that need
-// a running llama-swap (config__get_config, sys__now). The llama-swap.ai
-// website uses it to run the Help agent in the browser.
+// a running FancyLM (config__get_config, sys__now).
 //
-//	bot, err := docbot.New(docbot.Options{Name: "llama-swap.ai"})
+//	bot, err := docbot.New(docbot.Options{Name: "my-site"})
 //	if err != nil { ... }
 //	http.Handle("/api/mcp", bot)
 //
@@ -15,14 +14,14 @@
 // code__* tools, generate an archive at build time with the gensource command
 // in this module and pass it as Options.Source:
 //
-//	//go:generate go tool gensource -o llama-swap-src.tar.gz
-//	//go:embed llama-swap-src.tar.gz
+//	//go:generate go tool gensource -o fancylm-src.tar.gz
+//	//go:embed fancylm-src.tar.gz
 //	var srcArchive []byte
 //
 //	src, err := docbot.SourceFromArchive(srcArchive)
 //	bot, err := docbot.New(docbot.Options{Source: src})
 //
-// gensource reads the source of the llama-swap version in the caller's
+// gensource reads the source of the FancyLM version in the caller's
 // go.mod, so the docs and the code always come from the same commit.
 package docbot
 
@@ -37,29 +36,29 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/mostlygeek/llama-swap/docs"
-	"github.com/mostlygeek/llama-swap/internal/docagent"
-	"github.com/mostlygeek/llama-swap/internal/mcpserver"
-	"github.com/mostlygeek/llama-swap/internal/mcptools"
-	"github.com/mostlygeek/llama-swap/internal/mcptools/sourcecode"
+	"github.com/TheFancyRobot/FancyLM/docs"
+	"github.com/TheFancyRobot/FancyLM/internal/docagent"
+	"github.com/TheFancyRobot/FancyLM/internal/mcpserver"
+	"github.com/TheFancyRobot/FancyLM/internal/mcptools"
+	"github.com/TheFancyRobot/FancyLM/internal/mcptools/sourcecode"
 )
 
-// ModulePath is llama-swap's Go module path.
-const ModulePath = "github.com/mostlygeek/llama-swap"
+// ModulePath is FancyLM's Go module path.
+const ModulePath = "github.com/TheFancyRobot/FancyLM"
 
 // Options configures a Handler. The zero value serves the docs__* tools only.
 type Options struct {
 	// Name and Version identify the server to MCP clients.
-	// Name defaults to "llama-swap-docbot".
+	// Name defaults to "fancylm-docbot".
 	Name    string
 	Version string
 
-	// Source is llama-swap's source tree for the code__* tools, usually from
+	// Source is FancyLM's source tree for the code__* tools, usually from
 	// SourceFromArchive. Nil leaves those tools out.
 	Source fs.FS
 
 	// SourceRef is the git ref code__read links to on GitHub. It defaults to
-	// the llama-swap commit this binary was built with.
+	// the FancyLM commit this binary was built with.
 	SourceRef string
 }
 
@@ -74,7 +73,7 @@ type Handler struct {
 // New builds the documentation index and the tool registry.
 func New(opts Options) (*Handler, error) {
 	if opts.Name == "" {
-		opts.Name = "llama-swap-docbot"
+		opts.Name = "fancylm-docbot"
 	}
 
 	reference := docagent.NewWithSchema(docs.Files, docs.ConfigSchema)
@@ -120,7 +119,7 @@ func (h *Handler) Tools() []string {
 	return append([]string(nil), h.tools...)
 }
 
-// SystemPrompt returns the system prompt of llama-swap's Docs Agent, which
+// SystemPrompt returns the system prompt of FancyLM's Docs Agent, which
 // the LFM3-1.7B-HelpAgent model was fine-tuned on, without the lines that
 // describe tools this handler does not serve.
 func (h *Handler) SystemPrompt() string {
@@ -133,12 +132,12 @@ func SourceFromArchive(data []byte) (fs.FS, error) {
 }
 
 const docsInstructions = "Tools are namespaced by provider. The docs__* tools answer questions about " +
-	"llama-swap's configuration: call docs__list_docs for an index, docs__search_docs to find " +
+	"FancyLM's configuration: call docs__list_docs for an index, docs__search_docs to find " +
 	"something by keyword, docs__get_doc to read a document in full, and docs__get_config_schema to " +
 	"check what a configuration key accepts. Document ids starting with 'reference/config/' return " +
 	"sections of config.example.yaml verbatim."
 
-const codeInstructions = "The code__* tools search and read llama-swap's source code, to check the " +
+const codeInstructions = "The code__* tools search and read FancyLM's source code, to check the " +
 	"documentation against the implementation: code__grep for a regex search, code__read to read a " +
 	"file, code__find to find files by glob, and code__ls to list a directory."
 
@@ -211,11 +210,11 @@ func mentionsMissingTool(line string, available map[string]bool) bool {
 }
 
 // pseudoRev matches the commit at the end of a pseudo-version such as
-// v0.0.0-20261106234400-e77fe59e642b. llama-swap's release tags (v270) are
+// v0.0.0-20261106234400-e77fe59e642b. FancyLM's release tags (v270) are
 // not semantic versions, so Go always records one of these.
 var pseudoRev = regexp.MustCompile(`-([0-9a-f]{12})$`)
 
-// buildRef returns the llama-swap commit this binary was built with, for
+// buildRef returns the FancyLM commit this binary was built with, for
 // GitHub links, or sourcecode.DefaultRef when it cannot tell, such as under a
 // replace directive.
 func buildRef() string {

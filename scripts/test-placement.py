@@ -1,12 +1,14 @@
 """CPU-only lifecycle test. Run after make demo-build, from any directory."""
 from concurrent.futures import ThreadPoolExecutor
 import http.client
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 from pathlib import Path
 import shlex
 import socket
 import subprocess
 import tempfile
+import threading
 import time
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
@@ -164,6 +166,90 @@ def exercise(directory):
                 stop(proc)
 
 
+def exercise_shared_gpu(directory):
+    """An owner declines a stale eviction. Connected callers survive until a new memory sample."""
+    port = ports(2)
+    used = directory / "used"
+    used.write_text(str(800 * 1024**2))
+    refused, may_stop, stopped = threading.Event(), threading.Event(), threading.Event()
+
+    class Owner(BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b'[{"model":"instance","needs":{"pci:0000:03:00.0":800}}]')
+
+        def do_POST(self):
+            payload = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            assert payload == {"evict": "instance"}
+            permitted = may_stop.is_set()
+            (stopped if permitted else refused).set()
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(json.dumps(permitted).encode())
+
+        def log_message(self, *args):
+            pass
+
+    def executable(name, script):
+        path = directory / name
+        path.write_text(script)
+        path.chmod(0o700)
+        return str(path)
+
+    monitor = executable("read-memory", f"""#!/bin/sh
+echo 'device,PCI Bus,VRAM Total Used Memory (B),VRAM Total Memory (B)'
+echo "card0,0000:03:00.0,$(cat {shlex.quote(str(used))}),1073741824"
+""")
+    fitter = executable("fit", "#!/bin/sh\necho 'GPU0 500 60 30'\n")
+    worker = executable("serve", f"""#!/usr/bin/env python3
+import os, sys
+binary = {str(ROOT / "build/fake-model")!r}
+os.execl(binary, binary, '-listen', '127.0.0.1:' + sys.argv[sys.argv.index('--port')+1], '-tokens', '4', '-tps', '8')
+""")
+    with ThreadingHTTPServer(("127.0.0.1", 0), Owner) as owner:
+        threading.Thread(target=owner.serve_forever, daemon=True).start()
+        cfg = {"startPort": port + 1, "gpuPlacement": {
+            "idleWorkerURL": f"http://127.0.0.1:{owner.server_port}/idle-workers", "waitSeconds": 0,
+            "reserveMiB": 32, "devices": {"llama.cpp": {"pci:0000:03:00.0": "GPU0"}}},
+            "store": {"path": str(directory / "shared.sqlite")},
+            "performance": {"every": "5s", "monitors": [{"use": "rocm-smi", "settings": {"path": monitor}}]},
+            "models": {"chat": {"concurrencyLimit": 1, "placement": {
+                "engine": "llama.cpp", "path": "/fixture.gguf", "fitExecutable": fitter, "executable": worker}}}}
+        path = directory / "shared.yaml"
+        path.write_text(json.dumps(cfg))
+        base = f"http://127.0.0.1:{port}"
+        with (directory / "shared.log").open("w+") as log:
+            proc = subprocess.Popen([str(ROOT / "build/fancylm"), "-config", str(path), "-listen",
+                                     f"127.0.0.1:{port}"], stdout=log, stderr=subprocess.STDOUT)
+            try:
+                wait_for(lambda: urlopen(base + "/health", timeout=1).close() or True)
+                def chat():
+                    body = json.dumps({"model": "chat", "messages": [{"role": "user", "content": "hi"}]}).encode()
+                    with urlopen(Request(base + "/v1/chat/completions", body,
+                                         {"Content-Type": "application/json"}), timeout=25) as r:
+                        return json.load(r)["choices"]
+                with ThreadPoolExecutor(3) as pool:
+                    requests = [pool.submit(chat) for _ in range(3)]
+                    assert refused.wait(10)
+                    assert not any(r.done() for r in requests)
+                    may_stop.set()
+                    assert stopped.wait(5)
+                    assert not any(r.done() for r in requests)
+                    used.write_text("0")
+                    assert all(r.result() for r in requests)
+                print("PASS: conditional external eviction, fresh GPU readings, three queued completions at concurrency one")
+            except BaseException:
+                log.flush()
+                print((directory / "shared.log").read_text()[-4000:])
+                raise
+            finally:
+                proc.terminate()
+                proc.wait(10)
+                owner.shutdown()
+
+
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory(prefix="fancylm-test-") as tmp:
         exercise(Path(tmp))
+        exercise_shared_gpu(Path(tmp))

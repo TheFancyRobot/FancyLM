@@ -8,9 +8,9 @@ describe("apiPath", () => {
   });
 
   it("returns the prefix the proxy mounted the UI under", () => {
-    expect(uiPrefix("/asubpath/llama-swap/ui/")).toBe("/asubpath/llama-swap");
-    expect(uiPrefix("/asubpath/llama-swap/ui")).toBe("/asubpath/llama-swap");
-    expect(uiPrefix("/llama-swap/ui/")).toBe("/llama-swap");
+    expect(uiPrefix("/asubpath/fancylm/ui/")).toBe("/asubpath/fancylm");
+    expect(uiPrefix("/asubpath/fancylm/ui")).toBe("/asubpath/fancylm");
+    expect(uiPrefix("/fancylm/ui/")).toBe("/fancylm");
   });
 
   it("returns no prefix when the path is not the UI mount", () => {

@@ -5,10 +5,10 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/mostlygeek/llama-swap/internal/config"
-	"github.com/mostlygeek/llama-swap/internal/logmon"
-	"github.com/mostlygeek/llama-swap/internal/matrix"
-	"github.com/mostlygeek/llama-swap/internal/process"
+	"github.com/TheFancyRobot/FancyLM/internal/config"
+	"github.com/TheFancyRobot/FancyLM/internal/logmon"
+	"github.com/TheFancyRobot/FancyLM/internal/matrix"
+	"github.com/TheFancyRobot/FancyLM/internal/process"
 )
 
 type Matrix struct {

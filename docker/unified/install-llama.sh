@@ -3,9 +3,10 @@
 # Usage: BACKEND=cuda|vulkan ./install-llama.sh <commit_hash>
 set -e
 
-# Default is the fork's master branch, not an upstream revision.
+# A commit resolved by the build driver, or the upstream default branch.
 COMMIT_HASH="${1:-master}"
-LLAMA_REPO="${LLAMA_REPO:-https://github.com/mostlygeek/mg-llama.cpp.git}"
+LLAMA_REPO=https://github.com/ggml-org/llama.cpp.git
+progress_patch="$(cd "$(dirname "$0")" && pwd)/llama-load-progress.patch"
 BACKEND="${BACKEND:-cuda}"
 
 mkdir -p /install/bin
@@ -19,7 +20,10 @@ if [ ! -d .git ]; then
     git remote add origin "${LLAMA_REPO}"
 fi
 git fetch --depth=1 origin "${COMMIT_HASH}"
-git checkout FETCH_HEAD
+git checkout --detach FETCH_HEAD
+if ! git apply --reverse --check "$progress_patch" 2>/dev/null; then
+    git apply "$progress_patch"
+fi
 
 # Common cmake flags
 CMAKE_FLAGS=(

@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mostlygeek/llama-swap/internal/hint"
+	"github.com/TheFancyRobot/FancyLM/internal/hint"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -15,7 +15,7 @@ import (
 const hipfireChat = `{"usage":{"prompt_tokens":12,"completion_tokens":7,"total_tokens":19,"prompt_tokens_details":{"cached_tokens":4}},"timings":{"ttft_ms":50,"prefill_ms":40,"prefill_tok_s":200,"decode_tok_s":40,"latency_ms":60000,"tau":2.5,"cycles":3},"hipfire":{"tok_s":20}}`
 
 func TestUsage_Hipfire_Chat(t *testing.T) {
-	for _, upstream := range []hint.Upstream{hint.Hipfire, hint.Unknown, hint.OpenAICompatible, hint.LlamaSwap} {
+	for _, upstream := range []hint.Upstream{hint.Hipfire, hint.Unknown, hint.OpenAICompatible, hint.FancyLM} {
 		t.Run(string(upstream), func(t *testing.T) {
 			for _, streaming := range []bool{false, true} {
 				var u Usage

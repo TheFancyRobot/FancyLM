@@ -9,7 +9,7 @@ updated: 2026-11-10
 
 # Model capabilities and model listings
 
-`capabilities` describes what a model can accept or produce. llama-swap reports
+`capabilities` describes what a model can accept or produce. FancyLM reports
 it through `/v1/models` so clients can pick a compatible model. This is listing
 metadata only: it does not change routing or how requests are proxied. In
 particular `tools: true` makes the listing report
@@ -19,7 +19,7 @@ still needs a compatible chat template and runtime.
 
 ## Automatic discovery
 
-llama-swap asks the upstream server what it supports the first time a model
+FancyLM asks the upstream server what it supports the first time a model
 becomes ready, and caches the answer. Anything you do not set yourself is
 filled in from that answer.
 
@@ -61,7 +61,7 @@ assumed.
 What a model outputs is the one thing `/props` cannot show, so it is read
 from the `output_modalities` in llama-server's own `/v1/models`. Decision
 models answer `/v1/systemone` and generate no text; llama-server marks them
-with `["decisions"]`, and llama-swap reports `out: [decisions]` and no tools
+with `["decisions"]`, and FancyLM reports `out: [decisions]` and no tools
 for them, whatever their chat template says. The listing also flags them
 with `capabilities.decisions: true`, which the UI shows as a Decisions
 badge. Speech models report audio:
@@ -77,7 +77,7 @@ by hand on vLLM models. Other servers whose `/v1/models` lists a context
 length, such as Gufo and yamz (`max_context`), are read the same way: context
 length only.
 
-llama-swap picks the right reader from the `owned_by` field in the server's
+FancyLM picks the right reader from the `owned_by` field in the server's
 own `/v1/models`: `llamacpp`, `vllm` or `halogen`. To check what a server
 will be detected as, ask it directly:
 
@@ -203,7 +203,7 @@ curl -s 'localhost:8080/v1/audio/voices?model=tts'
 ```
 
 The response is a JSON object with a `voices` array and the `model` id. OpenAI
-has no endpoint for listing voices, so this is a llama-swap convention, not an
+has no endpoint for listing voices, so this is a FancyLM convention, not an
 OpenAI format. The Playground's speech tab reads it. The model is not started to
 answer, and voices are not shown in `/v1/models`.
 When `voices` is empty or unset there is no override, and the request goes to
@@ -213,7 +213,7 @@ This applies to local models only, not peers.
 ## Custom metadata in model listings
 
 A model's `metadata` block is copied into `/v1/models` as written, under
-`meta.llamaswap`. It is separate from the fields generated from
+`meta.fancylm`. It is separate from the fields generated from
 capabilities, which sit at the top level of the model entry, so the two never
 overwrite each other:
 
@@ -235,19 +235,19 @@ looks like this:
   "context_length": 60160,
   "context_window": 60160,
   "meta": {
-    "llamaswap": { "context_window": 59940, "reasoning": true },
+    "fancylm": { "context_window": 59940, "reasoning": true },
     "n_ctx": 60160
   }
 }
 ```
 
 Top-level `context_window` is the discovered value and
-`meta.llamaswap.context_window` is yours. Clients that read your own key must
-look under `meta.llamaswap`. Metadata is the same before and after discovery.
+`meta.fancylm.context_window` is yours. Clients that read your own key must
+look under `meta.fancylm`. Metadata is the same before and after discovery.
 
-llama-swap adds a few keys of its own to `meta.llamaswap` (`type`, `aliases`,
+FancyLM adds a few keys of its own to `meta.fancylm` (`type`, `aliases`,
 `upstream`, and `modelID` on alias entries). If your `metadata` uses one of
-those names, llama-swap's value wins.
+those names, FancyLM's value wins.
 
 ## How the Playground uses this
 
@@ -277,12 +277,12 @@ running to be asked. Load the model once and the values appear, including
 after it unloads again.
 
 **Discovered values do not survive a restart unless you configure a store.**
-The cache lives in llama-swap's SQLite database, which is in memory unless
+The cache lives in FancyLM's SQLite database, which is in memory unless
 `store.path` is set:
 
 ```yaml
 store:
-  path: /var/lib/llama-swap/llama-swap.db
+  path: /var/lib/fancylm/fancylm.db
 ```
 
 Without it, every restart starts from an empty cache and each model has to be

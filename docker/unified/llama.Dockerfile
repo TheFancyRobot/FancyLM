@@ -11,7 +11,7 @@ ARG BACKEND=cuda
 ARG LLAMA_COMMIT_HASH=master
 ARG COMPILE_TIMEOUT_MINUTES=
 ARG CCACHE_EXPORT=
-COPY ccache-build.sh install-llama.sh /build/
+COPY llama-load-progress.patch ccache-build.sh install-llama.sh /build/
 RUN --mount=type=bind,from=ccache-seed,target=/ccache-seed \
     --mount=type=cache,id=ccache-${BACKEND},target=/ccache \
     --mount=type=cache,id=llama-${BACKEND},target=/src/llama.cpp/build \

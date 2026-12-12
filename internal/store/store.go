@@ -1,4 +1,4 @@
-// Package store defines the data access contracts for llama-swap's persisted
+// Package store defines the data access contracts for FancyLM's persisted
 // data. It holds the domain types and repository interfaces only; concrete
 // backends live in subpackages such as store/sqlite. Callers depend on the
 // interfaces here so a backend can be swapped or faked without touching them.
@@ -7,7 +7,7 @@ package store
 import (
 	"context"
 
-	"github.com/mostlygeek/llama-swap/internal/modellibrary"
+	"github.com/TheFancyRobot/FancyLM/internal/modellibrary"
 )
 
 // Store is the root of data access. It groups one repository per kind of

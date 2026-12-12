@@ -40,3 +40,16 @@ of this project.
   They are a finite resource so use your local agent to review before
   submitting.
 - High-severity (P1/P2) issues must be addressed and resolved before merging.
+
+## Publishing a release
+
+Push a reviewed `vNNN` tag with a matching `changelog/vNNN.md` entry to publish
+the FancyLM archives. GitHub Actions needs contents write access for releases
+and packages write access for GHCR. The chart workflow runs the CPU and ROCm
+integration tests against separate upstream engine containers, then publishes
+the engine-free router as `vNNN` and packages chart `NNN.0.0` from the same
+checkout. Main builds publish the tested router as `latest`.
+
+To publish the Homebrew cask, create `TheFancyRobot/homebrew-fancylm` and set
+the `TAP_REPO_PAT` Actions secret to a token with contents write access on that
+tap. After publication, install with `brew install --cask thefancyrobot/fancylm/fancylm`.

@@ -1,4 +1,4 @@
-module github.com/mostlygeek/llama-swap
+module github.com/TheFancyRobot/FancyLM
 
 go 1.27.3
 

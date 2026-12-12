@@ -112,11 +112,14 @@ def engine_plan(req):
     if engine == "llama.cpp":
         server = m["executable"] or "llama-server"
         mapping = override or ggml_devices(server)
-        fit = m["fitExecutable"] or str(Path(shutil.which(server) or server).with_name("llama-fit-params"))
+        directory = Path(shutil.which(server) or server).parent
+        fit = [m["fitExecutable"] or str(directory / "llama-fit-params")]
+        if not m["fitExecutable"] and not Path(fit[0]).is_file() and (directory / "llama").is_file():
+            fit = [str(directory / "llama"), "fit-params"]
 
         @lru_cache(maxsize=128)
         def probe(args, devices):
-            result = subprocess.run([fit, *args, "--fit-print", "on"], capture_output=True, text=True)
+            result = subprocess.run([*fit, *args, "--fit-print", "on"], capture_output=True, text=True)
             if result.returncode:
                 raise ValueError(f"{fit} failed: {result.stderr[-800:].strip()}")
             estimates = {key: int(w) + int(kv) + int(work) + 3 for key, w, kv, work in

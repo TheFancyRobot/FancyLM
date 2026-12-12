@@ -12,12 +12,12 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/mostlygeek/llama-swap/internal/capcompat"
-	"github.com/mostlygeek/llama-swap/internal/config"
-	"github.com/mostlygeek/llama-swap/internal/event"
-	"github.com/mostlygeek/llama-swap/internal/process"
-	"github.com/mostlygeek/llama-swap/internal/store"
-	"github.com/mostlygeek/llama-swap/internal/swaputil"
+	"github.com/TheFancyRobot/FancyLM/internal/capcompat"
+	"github.com/TheFancyRobot/FancyLM/internal/config"
+	"github.com/TheFancyRobot/FancyLM/internal/event"
+	"github.com/TheFancyRobot/FancyLM/internal/process"
+	"github.com/TheFancyRobot/FancyLM/internal/store"
+	"github.com/TheFancyRobot/FancyLM/internal/swaputil"
 )
 
 // llamaServerProps is a /props body shaped like llama-server's, for a model
@@ -510,12 +510,12 @@ func TestAPI_RefreshCapabilitiesSilentOnUnsupportedUpstream(t *testing.T) {
 	}
 }
 
-// recordUpstream returns meta.llamaswap.upstream for a /v1/models record, or
+// recordUpstream returns meta.fancylm.upstream for a /v1/models record, or
 // "" when the record has none.
 func recordUpstream(t *testing.T, rec modelRecord) string {
 	t.Helper()
-	ls, ok := rec.Meta["llamaswap"].(map[string]any)
-	require.True(t, ok, "%s has no meta.llamaswap", rec.ID)
+	ls, ok := rec.Meta["fancylm"].(map[string]any)
+	require.True(t, ok, "%s has no meta.fancylm", rec.ID)
 	upstream, _ := ls["upstream"].(string)
 	return upstream
 }

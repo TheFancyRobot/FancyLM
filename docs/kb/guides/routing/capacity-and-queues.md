@@ -4,13 +4,15 @@ summary: Configure concurrencyLimit and globalConcurrencyLimit, and understand q
 category: guides
 tags: [routing, queue, capacity, concurrency, concurrency-limit, max-concurrent-requests, global-concurrency-limit, rate-limit]
 config_keys: [routing, models.*.concurrencyLimit, globalConcurrencyLimit]
-updated: 2026-11-04
+updated: 2026-12-11
 ---
 
 # Routing capacity and request queues
 
 There is no `models.*.maxConcurrentRequests` setting. The real per-model key
 is `models.*.concurrencyLimit`, which limits active parallel requests.
+
+For models with a `placement` block, the limit defaults to `placement.parallel`, the worker's sequence count. Requests above the limit wait in the router and take the next available serving slot in arrival order. A client that disconnects leaves the queue. Other local models return HTTP 429 at their per-model limit.
 
 The router serializes model swaps and queues requests until the selected model
 is ready. Avoid using many simultaneous client retries as a capacity control:
@@ -34,9 +36,7 @@ globalConcurrencyLimit: 8
 The default is `0`, meaning no limit — the semaphore is not even added to the
 request chain, so a default config pays no cost for the feature. Once the
 limit is reached, further requests are rejected immediately with an HTTP 429
-response rather than queued; there is no wait for a slot to free up. Clients
-should treat a 429 as a signal to back off and retry, the same way they handle
-a per-model concurrency limit rejection.
+response. Clients should treat a 429 as a signal to back off and retry.
 
 Use this to protect shared hardware (CPU, disk, network) from being
 overwhelmed by traffic spread across many different models, which a per-model

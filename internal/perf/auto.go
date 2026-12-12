@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"runtime"
 
-	"github.com/mostlygeek/llama-swap/internal/config"
+	"github.com/TheFancyRobot/FancyLM/internal/config"
 )
 
 // Auto builds the monitor list used when performance.monitors is empty. It
@@ -22,7 +22,7 @@ import (
 //   - others:  sysmon, nvidia-smi
 //
 // xpu-smi comes before sysfs because sysfs reads Intel GPUs only partly: it
-// counts VRAM and engine use only for processes of llama-swap's user, and
+// counts VRAM and engine use only for processes of FancyLM's user, and
 // reads sensors only while the GPU is in use. xpu-smi reports the whole
 // device, and is only found when the user installed it. For AMD, sysfs reads
 // the same kernel counters as rocm-smi and lactd without waking an idle GPU,

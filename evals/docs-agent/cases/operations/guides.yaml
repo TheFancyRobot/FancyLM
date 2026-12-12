@@ -1,5 +1,5 @@
 - id: operations-startup-hooks
-  question: Where do I configure commands that run around llama-swap lifecycle events?
+  question: Where do I configure commands that run around FancyLM lifecycle events?
   expect_regex: ["hooks"]
   expect_tools_any: [docs__search_docs, docs__get_doc]
   require_tools: true
@@ -17,13 +17,13 @@
   expect_tools: [docs__search_docs]
   reference: |
     Set `logToStdout: "proxy,http"`. The default is `"proxy"`, and it is read
-    at startup only, so restart llama-swap.
+    at startup only, so restart fancylm.
   rubric:
     - Shows logToStdout with the http stream
     - Says a restart is needed
 
 - id: operations-persist-captures
-  question: How do I keep request captures across llama-swap restarts?
+  question: How do I keep request captures across FancyLM restarts?
   tags: [captures, store]
   expect_regex: ["persistCaptures", "store"]
   expect_tools: [docs__search_docs]
@@ -35,7 +35,7 @@
     - Says captures live in a second file
 
 - id: operations-tailcat-listener
-  question: What command line flag starts llama-swap's Tailcat listener?
+  question: What command line flag starts FancyLM's Tailcat listener?
   tags: [tailcat]
   expect_regex: ["-listen-tailcat"]
   expect_tools: [docs__search_docs]
@@ -47,7 +47,7 @@
     - Mentions tailcat.models must not be empty
 
 - id: operations-tailcat-403
-  question: A Tailcat client connects to my llama-swap but every request gets 403 Forbidden. What do I check?
+  question: A Tailcat client connects to my FancyLM but every request gets 403 Forbidden. What do I check?
   tags: [tailcat, troubleshooting]
   expect_regex: ["allow"]
   expect_any: ["printpub", "nodekey", "public key"]
@@ -60,26 +60,27 @@
     - Says to compare the client's printpub output
 
 - id: operations-non-root-image
-  question: The default llama-swap container runs as root. How do I avoid that?
+  question: Which user runs the default FancyLM container, and who needs access to my mounts?
   tags: [containers, security]
   expect_regex: ["non-root"]
   expect_tools: [docs__search_docs]
   reference: |
-    Use an image tagged `non-root`, such as `llama-swap:cpu-non-root`, and check
-    mounted files and device nodes are readable by the `app` user.
+    The router runs as the non-root app user, UID 10001. Its configuration
+    must be readable and its configured store directory writable. Give model
+    and GPU access to the engine container.
   rubric:
-    - Names the non-root image tag
-    - Warns about mounted file and device permissions
+    - Identifies the default router user
+    - Distinguishes router and engine mount permissions
 
 - id: operations-unified-image-revision
-  question: When building the unified image, how do I pin which llama-swap revision goes in it?
+  question: When building the unified image, how do I pin which FancyLM revision goes in it?
   tags: [docker, build]
-  expect_regex: ["LS_VERSION"]
+  expect_regex: ["checkout|check out|git switch"]
   expect_tools: [docs__search_docs]
   reference: |
-    Set `LS_VERSION=<commit-or-tag>` when running `./build-image.sh`.
+    Check out the desired FancyLM commit or tag and run `./docker/unified/build-image.sh` from that checkout.
   rubric:
-    - Names LS_VERSION
+    - Explains that the build uses the checked-out source
     - Shows it with build-image.sh
 
 - id: operations-kubeswap-rwx

@@ -14,10 +14,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/mostlygeek/llama-swap/internal/config"
-	"github.com/mostlygeek/llama-swap/internal/logmon"
-	"github.com/mostlygeek/llama-swap/internal/perf"
-	"github.com/mostlygeek/llama-swap/internal/perf/monitor"
+	"github.com/TheFancyRobot/FancyLM/internal/config"
+	"github.com/TheFancyRobot/FancyLM/internal/logmon"
+	"github.com/TheFancyRobot/FancyLM/internal/perf"
+	"github.com/TheFancyRobot/FancyLM/internal/perf/monitor"
 )
 
 func main() {
@@ -52,7 +52,7 @@ func main() {
 	conf := config.PerformanceConfig{Every: max(*interval, config.MinPerformanceEvery)}
 	if *use != "" {
 		// Leave Monitors empty otherwise, so the Controller auto detects
-		// them itself and merges and prunes the way llama-swap does: the
+		// them itself and merges and prunes the way FancyLM does: the
 		// first auto detected monitor wins, a listed one is overridden.
 		conf.Monitors = monitors
 	}

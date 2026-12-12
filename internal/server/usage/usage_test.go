@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mostlygeek/llama-swap/internal/hint"
+	"github.com/TheFancyRobot/FancyLM/internal/hint"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -84,7 +84,7 @@ func TestUsage_ExtractorFor(t *testing.T) {
 		{hint.Halogen, halogenExtractor{}},
 		{hint.Hipfire, hipfireExtractor{}},
 		{hint.FastFlowLM, fastFlowLMExtractor{}},
-		{hint.LlamaSwap, autoExtractor{}},
+		{hint.FancyLM, autoExtractor{}},
 		{hint.Unknown, autoExtractor{}},
 	}
 	for _, tt := range tests {

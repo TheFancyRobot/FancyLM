@@ -43,7 +43,7 @@ func readServerFrame(t *testing.T, br *bufio.Reader) (byte, []byte) {
 }
 
 // dialRealtime opens a websocket to front at path and checks the handshake
-// llama-swap answers itself.
+// FancyLM answers itself.
 func dialRealtime(t *testing.T, front *httptest.Server, path, extraHeaders string) (net.Conn, *bufio.Reader) {
 	t.Helper()
 	conn, err := net.DialTimeout("tcp", strings.TrimPrefix(front.URL, "http://"), 2*time.Second)
@@ -206,7 +206,7 @@ func TestServer_Realtime_EventModel(t *testing.T) {
 }
 
 // TestServer_Realtime_DeferredAnswersPingAndClose checks that control frames
-// sent before any upstream exists are answered by llama-swap.
+// sent before any upstream exists are answered by FancyLM.
 func TestServer_Realtime_DeferredAnswersPingAndClose(t *testing.T) {
 	front := httptest.NewServer(newTestServer(newStubRouter([]string{"rt-model"}, ""), newStubRouter(nil, "")))
 	defer front.Close()

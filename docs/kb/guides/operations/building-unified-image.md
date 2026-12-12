@@ -1,17 +1,17 @@
 ---
-title: Building the unified llama-swap image
-summary: How the unified image is assembled from per-project Dockerfiles, how to build it and pin the source revision (LS_VERSION), add an engine, and verify kubeswap is inside.
+title: Building the unified FancyLM image
+summary: How the unified image is assembled from per-project Dockerfiles, how to build it and select the source revision, add an engine, and verify kubeswap is inside.
 category: guides
-tags: [kubeswap, unified-image, docker, build, llama-server, sd-server, whisper, audiocpp, ls-version, custom-engine]
+tags: [kubeswap, unified-image, docker, build, llama-server, sd-server, whisper, audiocpp, custom-engine]
 updated: 2026-09-12
 ---
 
-# Building the unified llama-swap image
+# Building the unified FancyLM image
 
-The unified image is the single image every kubeswap model in the examples
-points at: one backend server per engine plus the llama-swap head-end and
-`kubeswap` itself, all in `/usr/local/bin`. Building your own is the way to
-add an engine or match your hardware flavour.
+The default FancyLM container is engine-free. Use `./docker/build-container.sh`
+to build the router. For an optional local development image containing several
+engines, use the unified build below. To use it as a Kubernetes backend,
+load the resulting image onto the nodes that will run the backend pods.
 
 ## The three flavours
 
@@ -24,25 +24,19 @@ From `docker/unified/`:
 ```
 
 Pick the flavour your GPU needs; a CPU-only fleet runs any of them (Vulkan
-is the leanest). Full build mechanics (caching, CI stages, multi-arch
-manifests) are in `docker/unified/README.md`.
+is the leanest). Local build and configuration details are in `docker/unified/README.md`.
 
-## The Go revision: LS_VERSION
+## Selecting the FancyLM revision
 
-The image carries three Go binaries — llama-swap, vllm-wrapper and
-kubeswap — all built from **one** llama-swap revision. Set `LS_VERSION` to
-the revision you want; it resolves to a commit and is passed as a build arg
-to all three builds:
+Check out the commit or tag you want, then build from that working tree:
 
 ```bash
-LS_VERSION=<commit-or-tag> ./build-image.sh --vulkan
+git switch --detach <commit-or-tag>
+./docker/unified/build-image.sh --vulkan
 ```
 
-Without it, the build uses `latest` for llama-swap and a revision pinned in
-`runtime.Dockerfile` for kubeswap (pinned because no release ships
-`cmd/kubeswap` yet — check the comment in the file). The installer script
-refuses a revision without `cmd/kubeswap`, so a mismatch fails the build
-rather than silently producing an image without the wrapper.
+The build compiles `fancylm`, `vllm-wrapper` and `kubeswap` from the checkout,
+including local edits. The image records the checked-out commit in `/versions.txt`.
 
 ## Layout: one Dockerfile per piece
 
@@ -54,8 +48,7 @@ rather than silently producing an image without the wrapper.
 
 `runtime.Dockerfile` is the assembly point: each project gets a `FROM
 ${PROJECT_IMAGE}` stage, and the runtime section `COPY`s the binaries out.
-The kubeswap stage builds from the `LS_VERSION` source in a `golang`
-container and lands at `/usr/local/bin/kubeswap`.
+The `unified-binaries` target in `docker/fancylm.Containerfile` provides the three Go binaries.
 
 ### Adding an engine
 
@@ -67,15 +60,14 @@ container and lands at `/usr/local/bin/kubeswap`.
 3. In `runtime.Dockerfile`: add the `FROM ${PROJECT_IMAGE} AS
    project-src` stage and `COPY --from=project-src /install/bin/<server>
    /usr/local/bin/` lines.
-4. Register the stage in `build-image.sh` (and the CI workflow if you use
-   it).
+4. Register the stage in `build-image.sh`.
 
 In a model's `cmd`, the new binary is then selected with
 `--command <server>` — no other kubeswap concept changes.
 
 ## Verifying the image
 
-The image entrypoint runs llama-swap (the head-end), so override it to test
+The image entrypoint runs FancyLM (the head-end), so override it to test
 the tools:
 
 ```bash
@@ -85,6 +77,4 @@ docker run --rm --entrypoint sd-server <image> --version
 docker run --rm --entrypoint whisper-server <image> --version
 ```
 
-`kubeswap version` printing your `LS_VERSION` (with the build time you
-passed via ldflags) confirms the wrapper is in `/usr/local/bin` at the
-revision you asked for — the path the chart and the model `cmd`s expect.
+Compare the revision from `kubeswap version` with `git rev-parse HEAD` in the checkout.

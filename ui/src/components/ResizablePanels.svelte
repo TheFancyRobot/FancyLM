@@ -20,7 +20,8 @@
 
   // Load saved size from localStorage
   onMount(() => {
-    const saved = localStorage.getItem(`panel-size-${storageKey}`);
+    const key = `panel-size-${storageKey}`;
+    const saved = localStorage.getItem(`fancylm:${key}`) ?? localStorage.getItem(key);
     if (saved) {
       const parsed = parseFloat(saved);
       if (!isNaN(parsed) && parsed >= minSize && parsed <= 100 - minSize) {
@@ -30,7 +31,7 @@
   });
 
   function saveSize(): void {
-    localStorage.setItem(`panel-size-${storageKey}`, String(leftSize));
+    localStorage.setItem(`fancylm:panel-size-${storageKey}`, String(leftSize));
   }
 
   function handleMouseDown(e: MouseEvent): void {
