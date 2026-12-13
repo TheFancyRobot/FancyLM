@@ -555,6 +555,7 @@ func (s *Server) routes() {
 
 	// API group (API-key protected) consumed by the UI.
 	mux.Handle("GET /api/placement/events", apiChain.ThenFunc(s.handlePlacementEvents))
+	mux.Handle("GET /api/pricing/market", apiChain.ThenFunc(s.usingCatalog(s.handlePriceList)))
 	mux.Handle("GET /api/pricing/litellm", apiChain.ThenFunc(s.usingCatalog(s.handlePriceList)))
 	mux.Handle("GET /api/placement", apiChain.ThenFunc(s.handlePlacement))
 	mux.Handle("GET /api/model-library", apiChain.ThenFunc(s.handleLibrary))

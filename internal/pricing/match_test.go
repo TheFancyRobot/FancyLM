@@ -12,9 +12,9 @@ import (
 
 func TestPricing_Matching(t *testing.T) {
 	idx := NewIndex([]Quote{
-		{"first/Qwen/Qwen3.6-27B", Rates{Input: new(2.0), Output: new(5.0)}},
-		{"second/qwen3.6-27b", Rates{Input: new(4.0), Output: new(9.0)}},
-		{"api/llama-3.1-8b-instruct", Rates{Input: new(0.0), Output: new(0.0)}},
+		{Model: "first/Qwen/Qwen3.6-27B", Rates: Rates{Input: new(2.0), Output: new(5.0)}},
+		{Model: "second/qwen3.6-27b", Rates: Rates{Input: new(4.0), Output: new(9.0)}},
+		{Model: "api/llama-3.1-8b-instruct", Rates: Rates{Input: new(0.5), Output: new(1.0)}},
 	})
 	for _, tc := range []struct{ id, base, source, key string }{
 		{"second/qwen3.6-27b", "", "exact", "second/qwen3.6-27b"},
@@ -31,13 +31,17 @@ func TestPricing_Matching(t *testing.T) {
 		{"local/llama-3.1-8b", "", "suggested", ""},
 	} {
 		t.Run(tc.id, func(t *testing.T) {
-			match := idx.Match(tc.id, tc.base, []string{"first"})
+			var parents []string
+			if tc.base != "" {
+				parents = []string{tc.base}
+			}
+			match := idx.Match(tc.id, parents, SyncConfig{Providers: []string{"first"}})
 			require.Equal(t, tc.source, match.Source)
 			require.Equal(t, tc.key, match.Model)
 			require.Equal(t, tc.key != "", match.Rates != nil)
 		})
 	}
-	ambiguous := idx.Match("unsloth/Qwen3.6-27B-GGUF:UD-Q4_K_XL", "", nil)
+	ambiguous := idx.Match("unsloth/Qwen3.6-27B-GGUF:UD-Q4_K_XL", nil, SyncConfig{Strategy: "explicit"})
 	require.Equal(t, "suggested", ambiguous.Source)
 	require.Len(t, ambiguous.Suggestions, 2)
 	require.Nil(t, ambiguous.Rates)

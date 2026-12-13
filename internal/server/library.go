@@ -190,7 +190,7 @@ func (s *Server) handleModelSettings(w http.ResponseWriter, r *http.Request) {
 		if key := *body.PriceMapping; key != "" {
 			t := s.metrics.prices.table.Load()
 			if t == nil || t.index.Lookup(key).Rates == nil {
-				http.Error(w, "select a valid LiteLLM price key", 400)
+				http.Error(w, "select a valid catalog price key", 400)
 				return
 			}
 		}

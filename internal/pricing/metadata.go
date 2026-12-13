@@ -15,67 +15,74 @@ import (
 
 var repoID = regexp.MustCompile(`^[\w-][\w.-]*/[\w-][\w.-]*$`)
 
-// BaseModel reads a single declared Hugging Face parent. Never construct
-// outbound requests from model paths, IDs or untrusted metadata.
+// BaseModel returns the single Hugging Face parent declared on disk.
 func BaseModel(path string) string {
+	parent, _ := localParent(path)
+	return parent
+}
+
+func localParent(path string) (string, bool) {
 	info, err := os.Stat(path)
 	if err != nil {
-		return ""
+		return "", false
 	}
 	dir := path
 	if !info.IsDir() {
 		if !info.Mode().IsRegular() {
-			return ""
+			return "", false
 		}
 		dir = filepath.Dir(path)
 		if strings.HasSuffix(strings.ToLower(path), ".gguf") {
 			f, err := os.Open(path)
 			if err != nil {
-				return ""
+				return "", false
 			}
 			base, declared := ggufBase(bufio.NewReader(io.LimitReader(f, 1<<20)))
 			f.Close()
 			if declared {
-				return base
+				return base, true
 			}
 		}
 	}
 	card := filepath.Join(dir, "README.md")
 	if st, err := os.Stat(card); err != nil || !st.Mode().IsRegular() {
-		return ""
+		return "", false
 	}
 	f, err := os.Open(card)
 	if err != nil {
-		return ""
+		return "", false
 	}
 	defer f.Close()
 	data, err := io.ReadAll(io.LimitReader(f, 64<<10))
 	if err != nil {
-		return ""
+		return "", false
 	}
 	data = bytes.ReplaceAll(data, []byte("\r\n"), []byte("\n"))
 	if !bytes.HasPrefix(data, []byte("---\n")) {
-		return ""
+		return "", false
 	}
 	header, _, ok := bytes.Cut(data[4:], []byte("\n---"))
 	if !ok {
-		return ""
+		return "", false
 	}
 	var metadata struct {
 		Base     yaml.Node `yaml:"base_model"`
 		Relation string    `yaml:"base_model_relation"`
 	}
-	if yaml.Unmarshal(header, &metadata) != nil || metadata.Relation == "merge" {
-		return ""
+	if yaml.Unmarshal(header, &metadata) != nil {
+		return "", false
+	}
+	if metadata.Relation == "merge" || len(metadata.Base.Content) > 1 {
+		return "", true
 	}
 	node := &metadata.Base
 	if node.Kind == yaml.SequenceNode && len(node.Content) == 1 {
 		node = node.Content[0]
 	}
 	if node.Kind == yaml.ScalarNode && repoID.MatchString(node.Value) {
-		return node.Value
+		return node.Value, true
 	}
-	return ""
+	return "", false
 }
 
 // Only scan bounded little-endian GGUF v2/v3 metadata. Stop before tokenizer

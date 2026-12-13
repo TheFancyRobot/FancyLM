@@ -83,8 +83,8 @@ image in Compose predates this feature.
 ### Track model costs
 
 Open **Models → Local → Configure → Token pricing** to enter USD rates
-or follow a LiteLLM price. Set `priceSync.enabled: true` to match local
-models automatically. **Activity** shows request estimates
+or follow a provider price. Set `priceSync.enabled: true` to match local
+models automatically using median market rates. **Activity** shows request estimates
 and totals by model. Saved rates and totals survive restarts. For individual
 request history, keep `store.path` on persistent storage. The Compose example
 uses `/app/catalog.sqlite` in its named volume.

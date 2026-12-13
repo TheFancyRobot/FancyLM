@@ -67,7 +67,7 @@
         <ChevronDown class="size-4 group-open:rotate-180" aria-hidden="true" />
       </summary>
       <p class="px-4 pb-3 text-xs text-muted-foreground sm:px-5">
-        Token estimates use rates at request time. LiteLLM prices estimate equivalent API spend and exclude local hardware and electricity.
+        Token estimates use rates at request time. Market prices estimate equivalent API spend and exclude local hardware and electricity.
       </p>
       <table class="w-full border-t text-sm tabular-nums">
         <thead class="text-xs text-muted-foreground">

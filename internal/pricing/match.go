@@ -8,6 +8,9 @@ import (
 )
 
 type SyncConfig struct {
+	Strategy      string            `yaml:"strategy,omitempty"`
+	Families      map[string]string `yaml:"families,omitempty"`
+	HuggingFace   bool              `yaml:"huggingFace,omitempty"`
 	Enabled       bool              `yaml:"enabled"`
 	IntervalHours int               `yaml:"intervalHours,omitempty"`
 	Providers     []string          `yaml:"providers,omitempty"`
@@ -15,6 +18,19 @@ type SyncConfig struct {
 }
 
 func (c SyncConfig) Validate() error {
+	switch c.Strategy {
+	case "", "median", "cheapest", "preferred", "explicit":
+	default:
+		return fmt.Errorf("unknown priceSync.strategy %q", c.Strategy)
+	}
+	if c.Strategy == "preferred" && len(c.Providers) == 0 {
+		return fmt.Errorf("priceSync.strategy preferred requires providers")
+	}
+	for family, target := range c.Families {
+		if family == "" || normalized(family) != family || strings.TrimSpace(family) != family || strings.TrimSpace(target) == "" || strings.TrimSpace(target) != target {
+			return fmt.Errorf("priceSync.families requires normalized lowercase names and exact price keys")
+		}
+	}
 	if c.IntervalHours < 0 || c.IntervalHours > 8760 {
 		return fmt.Errorf("priceSync.intervalHours must be between 0 (daily) and 8760")
 	}
@@ -39,19 +55,24 @@ func (c SyncConfig) Interval() time.Duration {
 }
 
 type Snapshot struct {
-	SyncedAt time.Time `json:"syncedAt"`
-	Quotes   []Quote   `json:"quotes"`
+	SyncedAt time.Time         `json:"syncedAt"`
+	Parents  map[string]string `json:"parents,omitempty"`
+	Failed   []string          `json:"failed,omitempty"`
+	Quotes   []Quote           `json:"quotes"`
 }
 
 type Match struct {
-	Source      string     `json:"source"`
-	Model       string     `json:"model,omitempty"`
-	BaseModel   string     `json:"baseModel,omitempty"`
-	Confidence  string     `json:"confidence,omitempty"`
-	Rates       *Rates     `json:"rates,omitempty"`
-	Suggestions []Quote    `json:"suggestions,omitempty"`
-	SyncedAt    *time.Time `json:"syncedAt,omitempty"`
-	Stale       bool       `json:"stale,omitempty"`
+	Method       string     `json:"method,omitempty"`
+	Lineage      []string   `json:"lineage,omitempty"`
+	Contributors []Quote    `json:"contributors,omitempty"`
+	Source       string     `json:"source"`
+	Model        string     `json:"model,omitempty"`
+	BaseModel    string     `json:"baseModel,omitempty"`
+	Confidence   string     `json:"confidence,omitempty"`
+	Rates        *Rates     `json:"rates,omitempty"`
+	Suggestions  []Quote    `json:"suggestions,omitempty"`
+	SyncedAt     *time.Time `json:"syncedAt,omitempty"`
+	Stale        bool       `json:"stale,omitempty"`
 }
 
 // Index and all returned rates are immutable for the lifetime of a snapshot.
@@ -64,8 +85,21 @@ type Index struct {
 func NewIndex(quotes []Quote) *Index {
 	idx := &Index{exact: make(map[string]Quote), byName: make(map[string][]Quote), byFamily: make(map[string][]Quote)}
 	for _, q := range quotes {
+		if q.Source == "" {
+			q.Source = "litellm"
+		}
+		if q.Provider == "" {
+			q.Provider, _, _ = strings.Cut(q.Model, "/")
+		}
 		idx.exact[q.Model] = q
-		key := leaf(q.Model)
+		_, id, ok := strings.Cut(q.Model, "::")
+		if !ok {
+			id = q.Model
+		}
+		key := leaf(id)
+		if q.Alias != "" && leaf(q.Alias) != key {
+			idx.byName[leaf(q.Alias)] = append(idx.byName[leaf(q.Alias)], q)
+		}
 		idx.byName[key] = append(idx.byName[key], q)
 		if group := family(key); group != "" {
 			idx.byFamily[group] = append(idx.byFamily[group], q)
@@ -116,58 +150,67 @@ func normalized(id string) string {
 
 func (idx *Index) Lookup(key string) Match {
 	if q, ok := idx.exact[key]; ok {
-		return Match{Source: "mapped", Model: q.Model, Confidence: "explicit", Rates: &q.Rates}
+		return Match{Source: "mapped", Model: q.Model, Confidence: "explicit", Rates: &q.Rates, Contributors: []Quote{q}}
 	}
 	return Match{Source: "missing", Model: key}
 }
 
-func preferred(quotes []Quote, providers []string) *Quote {
-	if len(quotes) == 1 {
-		return &quotes[0]
+func (idx *Index) Match(id string, parents []string, cfg SyncConfig) Match {
+	name := normalized(id)
+	result := Match{Source: "unpriced", Lineage: parents}
+	if len(parents) > 0 {
+		result.BaseModel = parents[0]
 	}
-	for _, provider := range providers {
-		var candidate *Quote
-		for i, q := range quotes {
-			prefix, _, ok := strings.Cut(q.Model, "/")
-			if ok && strings.EqualFold(prefix, provider) {
-				if candidate != nil {
-					return nil
+	for _, candidate := range append([]string{name}, parents...) {
+		key := normalized(candidate)
+		target := cfg.Families[key]
+		if target == "" {
+			target = cfg.Families[tune.ReplaceAllString(key, "")]
+		}
+		if target != "" {
+			m := idx.Lookup(target)
+			if m.Rates != nil {
+				m.Source = "equivalent"
+			}
+			m.Lineage = parents
+			return m
+		}
+	}
+	options := idx.byName[name]
+	if cfg.strategy() != "explicit" {
+		source := "normalized"
+		if _, ok := idx.exact[id]; ok {
+			source = "exact"
+			name = id
+		}
+		if m := cfg.selectPrice(options, name, source); m.Rates != nil {
+			return m
+		}
+		if len(options) == 0 {
+			for i, base := range parents {
+				options = idx.byName[normalized(base)]
+				if len(options) == 0 {
+					continue
 				}
-				candidate = &quotes[i]
+				if m := cfg.selectPrice(options, normalized(base), "base"); m.Rates != nil {
+					m.BaseModel = base
+					m.Lineage = parents[:i+1]
+					return m
+				}
+				break
 			}
 		}
-		if candidate != nil {
-			return candidate
-		}
 	}
-	return nil
-}
-
-func (idx *Index) Match(id, base string, providers []string) Match {
-	if q, ok := idx.exact[id]; ok {
-		return Match{Source: "exact", Model: id, Rates: &q.Rates, Confidence: "high"}
-	}
-	name := normalized(id)
-	options := idx.byName[name]
-	if q := preferred(options, providers); q != nil {
-		return Match{Source: "normalized", Model: q.Model, Rates: &q.Rates, Confidence: "high"}
-	}
-	result := Match{Source: "unpriced", BaseModel: base}
-	if base != "" && (len(options) == 0 || leaf(base) == name) {
-		if q, ok := idx.exact[base]; ok {
-			return Match{Source: "base", Model: q.Model, BaseModel: base, Rates: &q.Rates, Confidence: "medium"}
-		}
-		options = idx.byName[leaf(base)]
-		if q := preferred(options, providers); q != nil {
-			return Match{Source: "base", Model: q.Model, BaseModel: base, Rates: &q.Rates, Confidence: "medium"}
-		}
-	}
-	// Name similarity alone never authorizes pricing a derivative as its parent.
+	// A name-only resemblance can prompt review, never automatic inheritance.
 	if len(options) == 0 {
 		options = idx.byName[tune.ReplaceAllString(name, "")]
 	}
 	if len(options) == 0 {
-		options = idx.byFamily[family(name)]
+		for _, q := range idx.byFamily[family(name)] {
+			if compatibleVariants(name, leaf(q.Model)) {
+				options = append(options, q)
+			}
+		}
 	}
 	if len(options) > 0 {
 		result.Source = "suggested"
@@ -175,4 +218,14 @@ func (idx *Index) Match(id, base string, providers []string) Match {
 		result.Suggestions = options
 	}
 	return result
+}
+
+func compatibleVariants(a, b string) bool {
+	for _, token := range []string{"flash", "max", "omni", "mini", "pro", "turbo", "ultra", "thinking", "lite", "air"} {
+		part := "-" + token + "-"
+		if strings.Contains("-"+a+"-", part) != strings.Contains("-"+b+"-", part) {
+			return false
+		}
+	}
+	return true
 }

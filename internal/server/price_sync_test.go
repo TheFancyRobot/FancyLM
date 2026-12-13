@@ -41,7 +41,8 @@ models:
 	require.NoError(t, err)
 	quotes := func(input float64) []pricing.Quote {
 		return []pricing.Quote{
-			{Model: "api/chat", Rates: pricing.Rates{Input: new(input), Output: new(2.0)}},
+			{Model: "api/chat", Rates: pricing.Rates{Input: new(input - 0.5), Output: new(2.0)}},
+			{Model: "deepinfra::org/chat", Source: "deepinfra", Provider: "deepinfra", Rates: pricing.Rates{Input: new(input + 0.5), Output: new(2.0)}},
 			{Model: "api/other", Rates: pricing.Rates{Input: new(4.0), Output: new(2.0)}},
 		}
 	}
@@ -74,12 +75,18 @@ models:
 	}
 	const url = "/api/models/settings/local%2Fchat-GGUF:Q5_K_M"
 	require.Equal(t, "normalized", call("GET", url, "", 200).Get("priceMatch.source").String())
-	require.Equal(t, "api/chat", call("GET", "/api/pricing/litellm?model=local%2Fchat-GGUF:Q5_K_M", "", 200).Get("match.model").String())
+	preview := call("GET", "/api/pricing/market?model=local%2Fchat-GGUF:Q5_K_M", "", 200)
+	require.Equal(t, "median", preview.Get("match.method").String())
+	require.Len(t, preview.Get("match.contributors").Array(), 2)
+	require.Len(t, preview.Get("quotes").Array(), 3)
+	require.Len(t, call("GET", "/api/pricing/litellm", "", 200).Array(), 2)
 	require.Equal(t, "api/other", s.metrics.prices.resolve(cfg, "remote/custom", priceSelection{}).Model)
 	require.Equal(t, "missing", s.metrics.prices.resolve(cfg, "remote/gone", priceSelection{}).Source)
 	infer("0.0001")
 	refresh := func(input float64) {
-		_, err := s.refreshPrices(t.Context(), 0, func(context.Context) ([]pricing.Quote, error) { return quotes(input), nil })
+		_, err := s.refreshPrices(t.Context(), 0, func(context.Context, pricing.Snapshot) (pricing.Snapshot, error) {
+			return pricing.Snapshot{SyncedAt: time.Now(), Quotes: quotes(input)}, nil
+		})
 		require.NoError(t, err)
 	}
 	refresh(3)
@@ -102,7 +109,9 @@ models:
 	call("PUT", url, `{"label":"","seconds":null,"pricing":null}`, 204)
 	infer("0.0004")
 	call("PUT", url, `{"label":"","seconds":null,"priceMapping":""}`, 204)
-	_, err = s.refreshPrices(t.Context(), 0, func(context.Context) ([]pricing.Quote, error) { return nil, errors.New("offline") })
+	_, err = s.refreshPrices(t.Context(), 0, func(context.Context, pricing.Snapshot) (pricing.Snapshot, error) {
+		return pricing.Snapshot{}, errors.New("offline")
+	})
 	require.Error(t, err)
 	infer("0.0007")
 	page, err := db.Activity().List(t.Context(), store.ActivityQuery{Order: "asc"})
@@ -115,4 +124,41 @@ models:
 	require.NoError(t, err)
 	require.InDelta(t, 0.0019, stats.TotalCostUSD, 1e-12)
 	require.Equal(t, id, stats.ModelCosts[0].Model)
+}
+
+func TestServer_CachedMarketLineage(t *testing.T) {
+	cfg, err := config.LoadConfigFromReader(strings.NewReader(`
+priceSync:
+  enabled: true
+  strategy: median
+  huggingFace: true
+  families:
+    chat-8b: provider/chat-8b
+models:
+  author/child-GGUF:
+    cmd: fake --port ${PORT}
+`))
+	require.NoError(t, err)
+	const id = "author/child-GGUF"
+	db, err := sqlite.New("", "")
+	require.NoError(t, err)
+	defer db.Close()
+	old := time.Now().UTC().Add(-48 * time.Hour)
+	snap := pricing.Snapshot{
+		SyncedAt: time.Now().UTC(),
+		Parents:  map[string]string{id: "org/tuned", "org/tuned": "org/chat-8b"},
+		Failed:   []string{"litellm"},
+		Quotes:   []pricing.Quote{{Model: "provider/chat-8b", Source: "litellm", SyncedAt: old, Rates: pricing.Rates{Input: new(2.0), Output: new(3.0)}}},
+	}
+	require.NoError(t, db.SavePriceCatalog(t.Context(), snap))
+	var b priceBook
+	require.NoError(t, b.load(cfg, db))
+	match := b.resolve(cfg, id, priceSelection{})
+	require.Equal(t, "equivalent", match.Source)
+	require.Equal(t, []string{"org/tuned", "org/chat-8b"}, match.Lineage)
+	require.True(t, match.Stale)
+	require.Equal(t, old, *match.SyncedAt)
+	cfg.Pricing = map[string]pricing.Rates{id: {Input: new(0.0), Output: new(0.0)}}
+	require.Equal(t, "configured", b.resolve(cfg, id, priceSelection{Mapping: "missing"}).Source)
+	require.Equal(t, "manual", b.resolve(cfg, id, priceSelection{Manual: &snap.Quotes[0].Rates}).Source)
 }

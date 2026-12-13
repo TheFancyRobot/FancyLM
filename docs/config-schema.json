@@ -177,15 +177,23 @@
         },
         "priceSync": {
             "type": "object",
-            "description": "Match local model IDs to public LiteLLM base prices. Explicit mappings also enable periodic refresh.",
+            "description": "Match local model IDs to public token prices. Explicit mappings also enable periodic refresh.",
             "additionalProperties": false,
             "properties": {
                 "enabled": {"type": "boolean", "default": false},
+                "strategy": {"type": "string", "enum": ["median", "cheapest", "preferred", "explicit"], "description": "Defaults to median, or preferred when a provider list is configured."},
+                "huggingFace": {"type": "boolean", "default": false, "description": "Allow public Hugging Face model card lookups for unresolved repository IDs."},
+                "families": {
+                    "type": "object",
+                    "description": "Normalized lowercase family names mapped to exact price keys for approved equivalents.",
+                    "propertyNames": {"pattern": "^[^A-Z/ ]+$"},
+                    "additionalProperties": {"type": "string", "minLength": 1}
+                },
                 "intervalHours": {"type": "integer", "minimum": 0, "maximum": 8760, "default": 24, "description": "Hours between refreshes. Zero uses the daily default."},
                 "providers": {"type": "array", "items": {"type": "string", "pattern": "^[^/ ]+$"}, "description": "Preferred provider prefixes in order, used to resolve ambiguous matches."},
                 "mappings": {
                     "type": "object",
-                    "description": "Resolved model IDs mapped to exact LiteLLM keys.",
+                    "description": "Resolved model IDs mapped to exact price keys.",
                     "propertyNames": {"minLength": 1},
                     "additionalProperties": {"type": "string", "minLength": 1}
                 }

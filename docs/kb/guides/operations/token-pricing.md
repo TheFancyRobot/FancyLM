@@ -1,6 +1,6 @@
 ---
 title: Track token costs per model
-summary: Match local models to LiteLLM prices, override token rates and read estimated USD costs in responses and Activity.
+summary: Match local models to median market prices, override token rates and read estimated USD costs in responses and Activity.
 category: guides
 tags: [pricing, cost, usage, cache, litellm, streaming]
 config_keys: [pricing, priceSync, store.path]
@@ -22,8 +22,7 @@ models:
 ```
 
 For local models, open **Models → Local → Configure → Token pricing**.
-Choose **Find LiteLLM prices** to preview matches and search the
-[public list](https://github.com/BerriAI/litellm/blob/main/model_prices_and_context_window.json).
+Choose **Find market prices** to preview rates, sources and sync dates.
 Choose **Follow** to track a provider or **Copy rates** for a fixed snapshot.
 Save to apply. Clear **Custom rates** to resume a link or YAML pricing.
 **Remove link** restores the configured mapping or matching policy.
@@ -37,7 +36,10 @@ catalog and sets a specific price for one model.
 priceSync:
   enabled: true
   intervalHours: 24
-  providers: [deepinfra, novita]
+  strategy: median
+  huggingFace: false
+  families:
+    ling-3.2-air: openrouter::inclusionai/ling-3.2-air
   mappings:
     local/chat: deepinfra/Qwen/Qwen3.6-27B
 models:
@@ -52,26 +54,50 @@ FancyLM uses the first applicable rule.
 1. Dashboard custom rates, then YAML `pricing`. Existing imports stay fixed.
 2. Dashboard link, then `priceSync.mappings` by resolved ID. A missing
    provider key stays unpriced. Use mappings or manual rates for peers.
-3. Exact LiteLLM key, then the model name without publisher, GGUF packaging
-   and quantization suffixes. Model sizes and versions stay distinct.
-4. A single declared Hugging Face parent from local GGUF metadata or
-   model card `base_model`. The router needs read access at `placement.path`
-   for this step. A mount visible only to the engine won't work.
+3. Approved `families` entries. Use a lowercase normalized name and the
+   exact price key from the dashboard. This applies to quantizations,
+   recognized tune suffixes and declared descendants. It overrides automatic
+   pricing for that family. Only select equivalents you want to use.
+4. Exact or normalized model identity. FancyLM removes the publisher,
+   GGUF packaging and quantization suffixes while keeping sizes and versions.
+5. A single declared parent from local GGUF metadata or model cards. The
+   router needs read access at `placement.path`. Merges and ambiguous
+   parents stop traversal. Similar names only produce unpriced suggestions.
 
-Omit `providers` to leave competing providers for review. Otherwise the
-first preferred provider with a unique candidate breaks ties. Similar
-fine-tune names alone only produce suggestions. Unconfirmed suggestions
-carry no cost. Check the matched key, confidence and last sync in settings.
+### Market estimates
 
-Matching or an explicit link enables background refresh. FancyLM downloads
-the list when due at startup, then daily by default. `intervalHours` accepts
-1–8760 hours or zero for daily. `GET /api/pricing/litellm` reuses prices for
-an hour. Model IDs, paths and searches stay local. An outage keeps the last
-saved list and retries hourly. Without a saved list, linked models wait for
-the first successful sync. The database stores links and the latest list.
+FancyLM reads LiteLLM, OpenRouter, Hugging Face Inference Providers,
+DeepInfra and Novita. Set `FANCYLM_ARTIFICIAL_ANALYSIS_API_KEY` in the
+router environment to include the Artificial Analysis free API.
+`GET /api/pricing/market` returns the combined list. The original
+`GET /api/pricing/litellm` keeps LiteLLM keys for existing clients.
 
-LiteLLM rates estimate equivalent API spend and exclude local power and
-hardware costs.
+- **median** is the default. Each provider gets one vote. Direct quotes take
+  priority, followed by Hugging Face and LiteLLM. OpenRouter and Artificial
+  Analysis aggregates fill gaps. Each token category uses its own median
+  of reported prices. Even counts average the middle pair.
+- **cheapest** selects one provider for equal input and output token volumes.
+- **preferred** uses `providers: [deepinfra, novita]` in order when multiple
+  providers qualify. Setting a list without a strategy preserves this behavior.
+- **explicit** requires manual rates, links or family overrides.
+
+Automatic selection excludes free, spot and identified promotional prices.
+Expand the estimate in model settings to see contributing prices. A single
+quote means only one eligible source was available. Market rates estimate
+equivalent API spend and exclude local power and hardware.
+
+### Privacy and refresh
+
+Bulk pricing downloads send no local model names. Optional
+`priceSync.huggingFace: true` sends unresolved repository names and parent
+IDs to Hugging Face for lineage lookup. It works with Hugging Face cache
+paths even when Docker workers alone can read the files. FancyLM follows
+up to eight generations and stores confirmed relationships in SQLite.
+
+Automatic matching and explicit links enable periodic refresh. The default
+is daily. Set `intervalHours` to 1–8760 or zero for daily. Dashboard searches
+reuse prices for one hour. An unavailable feed keeps its last saved quotes
+and timestamps. Without saved quotes, a missing link stays unpriced.
 
 Rates apply to new requests. Blank cache rates inherit input. Zero means free.
 With the example above, 70 ordinary input tokens, 20 cache reads, 10 cache
