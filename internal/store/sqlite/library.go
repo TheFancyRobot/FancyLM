@@ -7,11 +7,31 @@ import (
 	"errors"
 
 	"github.com/TheFancyRobot/FancyLM/internal/modellibrary"
+	"github.com/TheFancyRobot/FancyLM/internal/pricing"
 	"github.com/TheFancyRobot/FancyLM/internal/store"
 )
 
 func (s *Store) ModelLabels(ctx context.Context) (map[string]string, error) {
 	return s.modelStrings(ctx, "SELECT model_id,label FROM model_labels")
+}
+
+func (s *Store) ModelPricing(ctx context.Context) (map[string]pricing.Rates, error) {
+	rows, err := s.modelStrings(ctx, "SELECT model_id,rates FROM model_pricing")
+	if err != nil {
+		return nil, err
+	}
+	result := make(map[string]pricing.Rates, len(rows))
+	for id, raw := range rows {
+		var rates pricing.Rates
+		if err := json.Unmarshal([]byte(raw), &rates); err != nil {
+			return nil, err
+		}
+		if err := rates.Validate(); err != nil {
+			return nil, err
+		}
+		result[id] = rates
+	}
+	return result, nil
 }
 
 func (s *Store) ModelEngines(ctx context.Context) (map[string]string, error) {
@@ -51,6 +71,23 @@ func (s *Store) SaveModelSettings(ctx context.Context, id string, settings store
 	}
 	if err := saveIdleTimeout(ctx, tx, id, settings.Seconds); err != nil {
 		return err
+	}
+	if settings.UpdatePricing {
+		if settings.Pricing == nil {
+			_, err = tx.ExecContext(ctx, "DELETE FROM model_pricing WHERE model_id=?", id)
+		} else {
+			if err := settings.Pricing.Validate(); err != nil {
+				return err
+			}
+			raw, errMarshal := json.Marshal(settings.Pricing)
+			if errMarshal != nil {
+				return errMarshal
+			}
+			_, err = tx.ExecContext(ctx, "INSERT INTO model_pricing(model_id,rates) VALUES(?,?) ON CONFLICT(model_id) DO UPDATE SET rates=excluded.rates", id, string(raw))
+		}
+		if err != nil {
+			return err
+		}
 	}
 	if settings.Engine != nil {
 		if *settings.Engine == "" {

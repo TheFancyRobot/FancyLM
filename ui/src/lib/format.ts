@@ -1,5 +1,13 @@
 // Shared display formatters used across the UI.
 
+const usd = new Intl.NumberFormat("en-US", {
+  style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 12,
+});
+
+export function formatCost(value?: number): string {
+  return value == null ? "—" : usd.format(value);
+}
+
 export interface FormatDurationOptions {
   /** Number of decimal places when rendering seconds. Default 2. */
   precision?: number;

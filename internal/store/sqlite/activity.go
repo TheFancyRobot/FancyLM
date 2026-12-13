@@ -15,6 +15,9 @@ import (
 // table.
 type activityRepository struct {
 	db *sql.DB
+	// File-backed activity already contains the full cost history. Only
+	// memory-backed activity needs totals in the separate settings file.
+	spendDB *sql.DB
 }
 
 var _ store.ActivityRepository = (*activityRepository)(nil)
@@ -42,6 +45,7 @@ var activitySortColumns = map[string]string{
 	"draft_per_round":     "CASE WHEN draft_rounds > 0 THEN CAST(draft_tokens AS REAL) / draft_rounds ELSE 0 END",
 	"prompt_speed":        "prompt_per_second",
 	"gen_speed":           "tokens_per_second",
+	"cost":                "cost_pico",
 	"duration":            "duration_ms",
 }
 
@@ -54,13 +58,24 @@ func (r *activityRepository) Insert(ctx context.Context, entry store.ActivityLog
 		return store.ActivityLogEntry{}, err
 	}
 
-	res, err := r.db.ExecContext(ctx, `
+	// Keep the in-memory row invisible until its durable total is updated.
+	var writer settingsWriter = r.db
+	var tx *sql.Tx
+	if r.spendDB != nil && entry.Cost != nil {
+		tx, err = r.db.BeginTx(ctx, nil)
+		if err != nil {
+			return store.ActivityLogEntry{}, err
+		}
+		defer tx.Rollback()
+		writer = tx
+	}
+	res, err := writer.ExecContext(ctx, `
 		INSERT INTO activity (
 			ts_created, src, model_id, req_path, resp_content_type, resp_status_code,
 			cache_tokens, draft_tokens, draft_acc_tokens, draft_rounds, input_tokens, output_tokens,
 			prompt_per_second, tokens_per_second, duration_ms, error_msg, metadata_json,
-			task, route, peer_id, reasoning_tokens, capture_id
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			task, route, peer_id, reasoning_tokens, capture_id, cost_pico, cache_write_tokens
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		entry.Timestamp.Unix(),
 		entry.Src,
 		entry.Model,
@@ -83,6 +98,8 @@ func (r *activityRepository) Insert(ctx context.Context, entry store.ActivityLog
 		entry.PeerID,
 		entry.Tokens.ReasoningTokens,
 		entry.CaptureID,
+		entry.Cost,
+		entry.Tokens.CacheWriteTokens,
 	)
 	if err != nil {
 		return store.ActivityLogEntry{}, fmt.Errorf("insert activity: %w", err)
@@ -92,6 +109,20 @@ func (r *activityRepository) Insert(ctx context.Context, entry store.ActivityLog
 		return store.ActivityLogEntry{}, fmt.Errorf("insert activity id: %w", err)
 	}
 	entry.ID = int(id)
+	if tx != nil {
+		_, err = r.spendDB.ExecContext(ctx, `
+			INSERT INTO model_spend(model_id, priced_requests, cost_pico)
+			VALUES (?, 1, ?)
+			ON CONFLICT(model_id) DO UPDATE SET
+				priced_requests = priced_requests + 1,
+				cost_pico = cost_pico + excluded.cost_pico`, entry.Model, *entry.Cost)
+		if err != nil {
+			return store.ActivityLogEntry{}, fmt.Errorf("record model spend: %w", err)
+		}
+		if err := tx.Commit(); err != nil {
+			return store.ActivityLogEntry{}, fmt.Errorf("commit in-memory activity: %w", err)
+		}
+	}
 	return entry, nil
 }
 
@@ -110,7 +141,7 @@ func (r *activityRepository) List(ctx context.Context, query store.ActivityQuery
 			id, ts_created, src, model_id, req_path, resp_content_type, resp_status_code,
 			cache_tokens, draft_tokens, draft_acc_tokens, draft_rounds, input_tokens, output_tokens,
 			prompt_per_second, tokens_per_second, duration_ms, error_msg, metadata_json,
-			task, route, peer_id, reasoning_tokens, capture_id
+			task, route, peer_id, reasoning_tokens, capture_id, cost_pico, cache_write_tokens
 		FROM activity`+where+activityOrderBy(query)+`
 		LIMIT ? OFFSET ?`,
 		append(args, query.Limit, offset)...,
@@ -160,6 +191,28 @@ func (r *activityRepository) Stats(ctx context.Context, query store.ActivityStat
 		return store.ActivityStats{}, fmt.Errorf("activity stats: %w", err)
 	}
 
+	rows, err := r.modelCosts(ctx, where, args)
+	if err != nil {
+		return store.ActivityStats{}, err
+	}
+	defer rows.Close()
+	var totalPico float64
+	for rows.Next() {
+		var m store.ModelCost
+		var pico float64
+		if err := rows.Scan(&m.Model, &m.Requests, &pico); err != nil {
+			return store.ActivityStats{}, err
+		}
+		m.CostUSD = pico / 1e12
+		stats.ModelCosts = append(stats.ModelCosts, m)
+		totalPico += pico
+		stats.PricedRequests += m.Requests
+	}
+	if err := rows.Err(); err != nil {
+		return store.ActivityStats{}, err
+	}
+
+	stats.TotalCostUSD = totalPico / 1e12
 	promptValues, genValues, err := r.speedValues(ctx, where, args)
 	if err != nil {
 		return store.ActivityStats{}, err
@@ -167,6 +220,24 @@ func (r *activityRepository) Stats(ctx context.Context, query store.ActivityStat
 	stats.PromptHistogram = store.NewHistogram(promptValues)
 	stats.GenerationHistogram = store.NewHistogram(genValues)
 	return stats, nil
+}
+
+func (r *activityRepository) modelCosts(ctx context.Context, where string, args []any) (*sql.Rows, error) {
+	if r.spendDB != nil {
+		return r.spendDB.QueryContext(ctx, `
+			SELECT model_id, priced_requests, cost_pico
+			FROM model_spend`+where+` ORDER BY cost_pico DESC, model_id`, args...)
+	}
+	// Only priced rows count towards spend. Retain zero-cost models.
+	if where == "" {
+		where = " WHERE "
+	} else {
+		where += " AND "
+	}
+	return r.db.QueryContext(ctx, `
+		SELECT model_id, COUNT(*), TOTAL(cost_pico) AS spend
+		FROM activity`+where+`cost_pico IS NOT NULL
+		GROUP BY model_id ORDER BY spend DESC, model_id`, args...)
 }
 
 // speedValues reads both histogram source columns in a single scan. Zero
@@ -329,6 +400,8 @@ func scanActivity(scanner activityScanner) (store.ActivityLogEntry, error) {
 		&entry.PeerID,
 		&entry.Tokens.ReasoningTokens,
 		&entry.CaptureID,
+		&entry.Cost,
+		&entry.Tokens.CacheWriteTokens,
 	); err != nil {
 		return store.ActivityLogEntry{}, fmt.Errorf("scan activity: %w", err)
 	}

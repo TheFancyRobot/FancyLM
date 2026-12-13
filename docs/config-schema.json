@@ -8,6 +8,12 @@
         "models"
     ],
     "definitions": {
+        "tokenRate": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1000000,
+            "multipleOf": 0.000001
+        },
         "macros": {
             "type": "object",
             "additionalProperties": {
@@ -168,6 +174,22 @@
             "minimum": 15,
             "default": 120,
             "description": "Number of seconds to wait for a model to be ready to serve requests. When the health check reports loading progress, the countdown restarts each time the progress value changes."
+        },
+        "pricing": {
+            "type": "object",
+            "description": "Flat USD rates per million tokens by resolved model ID. Missing cache rates inherit input.",
+            "propertyNames": {"minLength": 1},
+            "additionalProperties": {
+                "type": "object",
+                "required": ["input", "output"],
+                "additionalProperties": false,
+                "properties": {
+                    "input": {"$ref": "#/definitions/tokenRate"},
+                    "output": {"$ref": "#/definitions/tokenRate"},
+                    "cacheRead": {"$ref": "#/definitions/tokenRate"},
+                    "cacheWrite": {"$ref": "#/definitions/tokenRate"}
+                }
+            }
         },
         "engines": {
             "type": "object",

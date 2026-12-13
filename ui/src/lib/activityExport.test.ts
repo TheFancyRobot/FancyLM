@@ -491,3 +491,13 @@ describe("buildActivityMarkdown", () => {
     );
   });
 });
+
+describe("request cost", () => {
+  it("distinguishes free requests from unknown costs and keeps tiny estimates", () => {
+    expect(activityCellText(entry(), "cost")).toBe("—");
+    expect(activityCellText(entry({ cost: 0 }), "cost")).toBe("$0.00");
+    expect(activityCellText(entry({ cost: 0.000000000001 }), "cost")).toBe("$0.000000000001");
+    const totals = summarizeActivity([entry(), entry({ cost: 0.001 }), entry({ cost: 0.000022 })]);
+    expect(summaryMarkdown(totals)).toContain("Estimated cost (USD) | $0.001022");
+  });
+});

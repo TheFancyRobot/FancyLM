@@ -5,6 +5,7 @@
   import * as Dialog from "$lib/components/ui/dialog/index.js";
   import { formatUptime } from "../lib/format";
   import { Settings2 } from "@lucide/svelte";
+  import ModelPricing, { type Rates } from "./ModelPricing.svelte";
   import ThinkingTagSelect, { type ThinkingTagSettings } from "./ThinkingTagSelect.svelte";
 
   let { id, runtime, onSaved }: { id: string; runtime: ModelRuntime; onSaved: () => void } = $props();
@@ -15,9 +16,11 @@
   let seconds = $state<number | undefined>();
   let saving = $state(false);
   let error = $state("");
-  let thinkingTags = $state<ThinkingTagSettings>();
+  type Settings = ThinkingTagSettings & { pricing?: Rates; defaultPricing?: Rates };
+  let settingsData = $state<Settings>();
+  let pricing = $state<Rates>();
   let suppressThinkingTags = $state<boolean | null>(null);
-  let thinkingError = $state("");
+  let loadError = $state("");
   let settingsRequest: AbortController | undefined;
   const settingsURL = $derived(apiUrl("/api/models/settings/" + encodeURIComponent(id)));
 
@@ -26,25 +29,27 @@
     label = runtime.labelOverride ?? "";
     seconds = runtime.source === "override" ? runtime.seconds : undefined;
     error = "";
-    thinkingError = "";
-    thinkingTags = undefined;
+    loadError = "";
+    settingsData = undefined;
+    pricing = undefined;
     suppressThinkingTags = null;
     editing = true;
     settingsRequest?.abort();
     settingsRequest = new AbortController();
-    void loadThinkingTags(settingsRequest.signal);
+    void loadSettings(settingsRequest.signal);
   }
 
-  async function loadThinkingTags(signal: AbortSignal) {
+  async function loadSettings(signal: AbortSignal) {
     try {
       const res = await fetch(settingsURL, { signal });
-      if (!res.ok) throw new Error("Unable to load thinking tag settings.");
-      const settings: ThinkingTagSettings = await res.json();
+      if (!res.ok) throw new Error("Unable to load pricing and thinking tag settings.");
+      const settings: Settings = await res.json();
       if (signal.aborted) return;
-      thinkingTags = settings;
+      settingsData = settings;
+      pricing = settings.pricing ? { ...settings.pricing } : undefined;
       suppressThinkingTags = settings.override;
     } catch {
-      if (!signal.aborted) thinkingError = "Unable to load thinking tag settings.";
+      if (!signal.aborted) loadError = "Unable to load pricing and thinking tag settings.";
     }
   }
 
@@ -67,9 +72,10 @@
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           label,
+          pricing: JSON.stringify(pricing) === JSON.stringify(settingsData?.pricing) ? undefined : pricing ?? null,
           engine: engine === originalEngine ? undefined : engine || null,
           seconds: seconds ?? null,
-          suppressThinkingTags: thinkingTags?.available ? suppressThinkingTags : undefined,
+          suppressThinkingTags: settingsData?.available ? suppressThinkingTags : undefined,
         }),
       });
       if (!res.ok) throw new Error((await res.text()).trim() || "Unable to save model settings");
@@ -127,18 +133,21 @@
           class="min-w-0 rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground" />
         <span class="text-xs font-normal text-muted-foreground">Current timeout: {runtime.seconds === 0 ? "Disabled" : formatUptime(runtime.seconds * 1000)} ({runtime.source}). Enter 0 to disable idle unloading.</span>
       </label>
-      {#if thinkingTags?.available}
+      {#if settingsData}
+        <ModelPricing bind:value={pricing} defaults={settingsData.defaultPricing} disabled={saving} />
+      {/if}
+      {#if settingsData?.available}
         <div class="grid gap-1.5">
-          <ThinkingTagSelect bind:value={suppressThinkingTags} settings={thinkingTags} disabled={saving} />
+          <ThinkingTagSelect bind:value={suppressThinkingTags} settings={settingsData} disabled={saving} />
           <p class="text-xs text-muted-foreground">Applies to requests that explicitly turn thinking off.</p>
         </div>
-      {:else if thinkingTags}
+      {:else if settingsData}
         <p class="text-xs text-muted-foreground">Thinking tag suppression requires verified token IDs for this model in YAML.</p>
-      {:else if thinkingError}
-        <p role="status" class="text-xs text-muted-foreground">{thinkingError}</p>
+      {:else if loadError}
+        <p role="status" class="text-xs text-muted-foreground">{loadError}</p>
       {/if}
       <div class="space-y-1 text-xs leading-relaxed text-muted-foreground">
-        <p>Leave a field blank to use its configured value.</p>
+        <p>Blank labels and idle timeouts use their configured values.</p>
         {#if runtime.path}<p class="wrap-anywhere">Server path: {runtime.path}</p>{/if}
       </div>
       {#if error}<p role="alert" class="text-destructive">{error}</p>{/if}

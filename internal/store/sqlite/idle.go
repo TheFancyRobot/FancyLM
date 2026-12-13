@@ -39,12 +39,16 @@ func saveIdleTimeout(ctx context.Context, db settingsWriter, id string, seconds 
 	return err
 }
 
-// UseIdleFile gives an otherwise ephemeral instance durable model settings.
+// UseIdleFile gives an otherwise ephemeral instance durable model settings
+// and per-model spend without retaining individual requests.
 // Call once at startup, before handing the store to the server.
 func (s *Store) UseIdleFile(path string) error {
 	db, _, err := openDB(context.Background(), path, migrationFS, "migrations")
 	if err == nil {
 		s.idleDB = db
+		if s.inMemory {
+			s.activity.spendDB = db
+		}
 	}
 	return err
 }

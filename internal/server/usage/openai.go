@@ -35,6 +35,9 @@ func readOpenAIUsage(ev gjson.Result, u *apiUsage) {
 				setReported(&u.cached, b.Get("input_token_details.cached_tokens"))
 			}
 		}
+		if !setReported(&u.cacheWrite, b.Get("prompt_tokens_details.cache_write_tokens")) {
+			setReported(&u.cacheWrite, b.Get("input_tokens_details.cache_write_tokens"))
+		}
 		if !setReported(&u.reasoning, b.Get("completion_tokens_details.reasoning_tokens")) {
 			setReported(&u.reasoning, b.Get("output_tokens_details.reasoning_tokens"))
 		}

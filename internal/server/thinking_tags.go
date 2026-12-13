@@ -46,22 +46,6 @@ func getThinkingTagSettings(ctx context.Context, cfg config.Config, st store.Sto
 	return settings, nil
 }
 
-func (s *Server) handleThinkingTagSettings(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("model")
-	if _, ok := s.cfg.Models[id]; id != "" && !ok {
-		http.Error(w, "unknown local model", http.StatusNotFound)
-		return
-	}
-	settings, err := getThinkingTagSettings(r.Context(), s.cfg, s.store, id)
-	if err != nil {
-		http.Error(w, "unable to read thinking tag settings", http.StatusInternalServerError)
-		return
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Cache-Control", "no-store")
-	json.NewEncoder(w).Encode(settings)
-}
-
 func (s *Server) handleSaveGlobalThinkingTagSettings(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Enabled json.RawMessage `json:"enabled"`

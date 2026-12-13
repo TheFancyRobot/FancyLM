@@ -2,6 +2,7 @@
   import { Activity, ChevronDown, Database, ListChecks, Sparkles } from "@lucide/svelte";
   import type { ActivityStatsData } from "../lib/types";
   import { persistentStore } from "../stores/persistent";
+  import { formatCost } from "../lib/format";
   import TokenHistogram from "./TokenHistogram.svelte";
 
   let { stats }: { stats: ActivityStatsData | null } = $props();
@@ -57,6 +58,34 @@
       </div>
     {/each}
   </dl>
+  {#if stats?.model_costs?.length}
+    <details class="workspace-panel group">
+      <summary class="flex cursor-pointer list-none flex-wrap items-center gap-2 px-4 py-3 text-sm sm:px-5">
+        <span class="font-semibold">Estimated cost by model</span>
+        <span class="text-xs text-muted-foreground">{number.format(stats.priced_requests ?? 0)} priced requests</span>
+        <span class="ml-auto font-semibold tabular-nums">{formatCost(stats.total_cost)}</span>
+        <ChevronDown class="size-4 group-open:rotate-180" aria-hidden="true" />
+      </summary>
+      <table class="w-full border-t text-sm tabular-nums">
+        <thead class="text-xs text-muted-foreground">
+          <tr>
+            <th class="px-4 py-2 text-left sm:px-5">Model</th>
+            <th class="px-2 py-2 text-right">Requests</th>
+            <th class="px-4 py-2 text-right sm:px-5">Cost (USD)</th>
+          </tr>
+        </thead>
+        <tbody>
+          {#each stats.model_costs as item (item.model)}
+            <tr class="border-t">
+              <td class="px-4 py-2 wrap-anywhere sm:px-5">{item.model}</td>
+              <td class="px-2 py-2 text-right">{number.format(item.requests)}</td>
+              <td class="px-4 py-2 text-right sm:px-5">{formatCost(item.cost)}</td>
+            </tr>
+          {/each}
+        </tbody>
+      </table>
+    </details>
+  {/if}
 </section>
 
 <section class="workspace-panel overflow-hidden" aria-labelledby="throughput-heading">

@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/TheFancyRobot/FancyLM/internal/event"
 	"github.com/TheFancyRobot/FancyLM/internal/modellibrary"
+	"github.com/TheFancyRobot/FancyLM/internal/pricing"
 	"github.com/TheFancyRobot/FancyLM/internal/store"
 	"github.com/TheFancyRobot/FancyLM/internal/swaputil"
 )
@@ -118,6 +120,36 @@ func (s *Server) modelName(id, fallback string) string {
 	return fallback
 }
 
+func (s *Server) handleReadSettings(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("model")
+	if _, ok := s.cfg.Models[id]; id != "" && !ok {
+		http.Error(w, "unknown local model", http.StatusNotFound)
+		return
+	}
+	thinking, err := getThinkingTagSettings(r.Context(), s.cfg, s.store, id)
+	if err != nil {
+		http.Error(w, "unable to read thinking tag settings", http.StatusInternalServerError)
+		return
+	}
+	settings := struct {
+		thinkingTagSettings
+		Pricing        *pricing.Rates `json:"pricing,omitempty"`
+		DefaultPricing *pricing.Rates `json:"defaultPricing,omitempty"`
+	}{thinkingTagSettings: thinking}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	if id != "" {
+		if rates, ok := s.cfg.Pricing[id]; ok {
+			settings.DefaultPricing = &rates
+		}
+		if v, ok := s.metrics.pricingOverrides.Load(id); ok {
+			rates := v.(pricing.Rates)
+			settings.Pricing = &rates
+		}
+	}
+	json.NewEncoder(w).Encode(settings)
+}
+
 func (s *Server) handleModelSettings(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("model")
 	m, ok := s.cfg.Models[id]
@@ -126,6 +158,7 @@ func (s *Server) handleModelSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
+		Pricing              json.RawMessage `json:"pricing"`
 		Engine               json.RawMessage `json:"engine"`
 		Label                *string         `json:"label"`
 		Seconds              json.RawMessage `json:"seconds"`
@@ -145,6 +178,17 @@ func (s *Server) handleModelSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	settings := store.ModelSettings{Label: label, Seconds: seconds}
+	if body.Pricing != nil {
+		settings.UpdatePricing = true
+		var rates *pricing.Rates
+		decoder := json.NewDecoder(bytes.NewReader(body.Pricing))
+		decoder.DisallowUnknownFields()
+		if decoder.Decode(&rates) != nil || (rates != nil && rates.Validate() != nil) {
+			http.Error(w, "provide valid input, output and optional cache rates in USD per million tokens, or null", http.StatusBadRequest)
+			return
+		}
+		settings.Pricing = rates
+	}
 	if body.Engine != nil {
 		var name string
 		if json.Unmarshal(body.Engine, &name) != nil || (name != "" && !slices.Contains(s.cfg.EngineOptions(id), name)) {
@@ -174,6 +218,13 @@ func (s *Server) handleModelSettings(w http.ResponseWriter, r *http.Request) {
 		delete(s.labels, id)
 	} else {
 		s.labels[id] = label
+	}
+	if settings.UpdatePricing {
+		if settings.Pricing == nil {
+			s.metrics.pricingOverrides.Delete(id)
+		} else {
+			s.metrics.pricingOverrides.Store(id, *settings.Pricing)
+		}
 	}
 	if settings.Engine != nil {
 		s.local.SetEngineOverride(id, *settings.Engine)

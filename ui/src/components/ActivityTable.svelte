@@ -48,7 +48,7 @@
   import ExportDialog from "./activity-table/ExportDialog.svelte";
   import { buildActivityMarkdown, formatDrafted, formatPerRound } from "../lib/activityExport";
   import { elementToPngBlob } from "../lib/tableImage";
-  import { formatDuration, formatSpeed, formatRelativeTime } from "../lib/format";
+  import { formatCost, formatDuration, formatSpeed, formatRelativeTime } from "../lib/format";
   import { formatBytes, liveElapsedMs, requestHeader, sessionID } from "../lib/inflight";
 
   interface Props {
@@ -117,6 +117,7 @@
     cols.push(
       { id: "resp_status_code", label: "Status", defaultVisible: true },
       { id: "task", label: "Task", defaultVisible: true },
+      { id: "cost", label: "Cost", defaultVisible: true },
       { id: "duration", label: "Duration", defaultVisible: true },
       { id: "prompt_speed", label: "Prefill", defaultVisible: true },
       { id: "gen_speed", label: "Decode", defaultVisible: true },
@@ -507,6 +508,12 @@
         accessorFn: (row) => row.tokens.tokens_per_second,
         header: "Decode",
         cell: ({ row }) => formatSpeed(row.original.tokens.tokens_per_second),
+      },
+      {
+        id: "cost",
+        accessorKey: "cost",
+        header: "Cost (USD)",
+        cell: ({ row }) => formatCost(row.original.cost),
       },
       {
         id: "duration",

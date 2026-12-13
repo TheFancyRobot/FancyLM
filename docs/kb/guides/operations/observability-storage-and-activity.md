@@ -60,7 +60,9 @@ What goes wrong:
 ## Keeping activity and captures across restarts
 
 By default activity rows and request/response captures are kept in memory and
-lost on restart. `store.path` keeps activity rows in a SQLite file.
+lost on restart. [Model pricing and cost totals](token-pricing.md) persist
+in the settings database even when activity stays in memory. `store.path`
+keeps individual activity rows and request costs in a SQLite file.
 `store.persistCaptures: true` also keeps captures, in a second SQLite file
 next to it named with `_captures` added to the base name:
 
