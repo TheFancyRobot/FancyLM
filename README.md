@@ -95,9 +95,11 @@ For development, `./docker/build-container.sh` builds the checkout as
 `ghcr.io/thefancyrobot/fancylm:latest`. Run `./docker/test-integration.sh cpu`
 or choose `rocm`, `cuda`, `vulkan`, `intel` or `vllm`. The
 [container tests](docs/development/testing.md#container-integration-tests)
-use separate engine containers on CPU runners. On a ROCm host,
-`ROCM_GPU=1 ./docker/test-integration.sh rocm` also checks physical GPU
-selection, inference and teardown. The published router stays engine-free.
+use separate engine containers on Blacksmith CPU runners. To check physical
+GPU selection, inference and teardown on a Linux AMD host, run
+`VULKAN_GPU=1 ./docker/test-integration.sh vulkan` for Mesa RADV or
+`ROCM_GPU=1 ./docker/test-integration.sh rocm` for ROCm. The published
+router stays engine-free.
 
 ## Try it without a GPU
 

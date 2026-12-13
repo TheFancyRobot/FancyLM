@@ -22,7 +22,13 @@ case "$target" in
         runtime=(-e LD_LIBRARY_PATH=/usr/local/cuda/compat:/usr/local/cuda/lib64) ;;
     vulkan)
         engine="$repo:server-vulkan@sha256:26e167b6805863311ee5b5c37f53dc6c9a6d65d52d992f6c73efaa644a4d0025"
-        runtime=(-e VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.json -e GGML_VK_VISIBLE_DEVICES=0)
+        case ${VULKAN_GPU:-0} in
+            0) runtime=(-e VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.json -e GGML_VK_VISIBLE_DEVICES=0) ;;
+            1)
+                runtime=(--device /dev/dri -e VK_DRIVER_FILES=/usr/share/vulkan/icd.d/radeon_icd.json)
+                mode=vulkan-gpu ;;
+            *) echo "VULKAN_GPU must be 0 or 1" >&2; exit 2 ;;
+        esac
         offload=Vulkan0 ;;
     intel)
         engine="$repo:server-openvino@sha256:6ea77283f450823e6739ab4b5d74408932a93011ce62e3ba88649ac73d02ce10"
@@ -124,7 +130,11 @@ docker exec "$router" curl -fsS --max-time 240 http://localhost:8080/v1/completi
            (.usage.completion_tokens | type == "number" and . > 0)'
 if [[ -n $offload ]]; then
     docker logs "$backend" >"$tmp/backend.log" 2>&1
-    grep -Fm1 "using device $offload " "$tmp/backend.log"
+    if [[ $mode == vulkan-gpu ]]; then
+        grep -Em1 "using device $offload .*RADV .*\([[:xdigit:]]{4}:[[:xdigit:]]{2}:[[:xdigit:]]{2}\.[0-7]\)" "$tmp/backend.log"
+    else
+        grep -Fm1 "using device $offload " "$tmp/backend.log"
+    fi
     grep -Em1 "offloaded [1-9][0-9]*/[0-9]+ layers to GPU|layer [0-9]+ is assigned to device $offload" "$tmp/backend.log"
 fi
 

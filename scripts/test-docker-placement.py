@@ -2,6 +2,7 @@
 from concurrent.futures import ThreadPoolExecutor
 import json
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -21,7 +22,21 @@ def wait_until(check):
     raise AssertionError(f"timed out waiting for {check.__name__}")
 
 
-def exercise(image, engine_image, model_file, hardware):
+def verify_vulkan_worker(worker, device, pci_id):
+    # Vulkan indices need not follow the host's PCI enumeration order.
+    log = subprocess.check_output(["docker", "logs", worker], stderr=subprocess.STDOUT,
+                                  text=True, timeout=10)
+    assert re.fullmatch(r"Vulkan[0-9]+", device), device
+    address = pci_id.removeprefix("pci:")
+    assert any(f"using device {device} " in line and "RADV " in line and f"({address})" in line
+               for line in log.splitlines()), log
+    assert re.search(r"offloaded [1-9][0-9]*/[0-9]+ layers to GPU", log), log
+
+
+def exercise(image, engine_image, model_file, mode):
+    if mode not in ("simulated", "rocm-gpu", "vulkan-gpu"):
+        raise ValueError(f"unknown placement test mode: {mode}")
+    hardware = mode != "simulated"
     with tempfile.TemporaryDirectory() as temp:
         fixture = Path(temp)
         # The CPU fixture runs real inference with simulated card capacities.
@@ -43,7 +58,7 @@ fi
         spec = {"image": engine_image, "volumes": [f"{model_file}:/models/stories.gguf:ro"]}
         settings = {"waitSeconds": 60, "docker": {}}
         if hardware:
-            spec["devices"] = ["/dev/kfd", "/dev/dri"]
+            spec["devices"] = ["/dev/dri"] if mode == "vulkan-gpu" else ["/dev/kfd", "/dev/dri"]
             profile = {"engine": "llama.cpp", "path": "/models/stories.gguf",
                        "executable": "/app/llama-server", "context": 256}
         else:
@@ -52,6 +67,9 @@ fi
             profile = {"engine": "simulated", "executable": "/fixture/serve", "simulatedMiB": 6000}
         settings["docker"][profile["engine"]] = spec
         models = {"stories": {"placement": profile, "env": ["WORKER_TEST=value with spaces"]}}
+        if mode == "vulkan-gpu":
+            models["stories"]["env"] += ["VK_DRIVER_FILES=/usr/share/vulkan/icd.d/radeon_icd.json",
+                                         "LLAMA_ARG_LOG_VERBOSITY=4"]
         if not hardware:
             models["wide"] = {**models["stories"], "placement": {**profile, "simulatedMiB": 13000}}
             models["stubborn"] = {**models["stories"], "env": models["stories"]["env"] + ["IGNORE_TERM=1"]}
@@ -95,7 +113,10 @@ fi
             if hardware:
                 assert not state["simulated"] and next(iter(assignment)).startswith("pci:"), state
                 args = json.loads(docker("inspect", "--format", "{{json .Args}}", initial))
-                print("Physical placement:", assignment, "engine device:", args[args.index("--device") + 1])
+                device = args[args.index("--device") + 1]
+                print("Physical placement:", assignment, "engine device:", device)
+                if mode == "vulkan-gpu":
+                    verify_vulkan_worker(initial, device, next(iter(assignment)))
                 current = "stories"
             else:
                 complete("wide")
@@ -133,4 +154,4 @@ fi
 
 
 if __name__ == "__main__":
-    exercise(sys.argv[1], sys.argv[2], Path(sys.argv[3]).resolve(), sys.argv[4] == "rocm-gpu")
+    exercise(sys.argv[1], sys.argv[2], Path(sys.argv[3]).resolve(), sys.argv[4])
