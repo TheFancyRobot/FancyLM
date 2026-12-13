@@ -11,20 +11,28 @@ import (
 )
 
 func (s *Store) ModelLabels(ctx context.Context) (map[string]string, error) {
-	rows, err := s.idleDB.QueryContext(ctx, "SELECT model_id,label FROM model_labels")
+	return s.modelStrings(ctx, "SELECT model_id,label FROM model_labels")
+}
+
+func (s *Store) ModelEngines(ctx context.Context) (map[string]string, error) {
+	return s.modelStrings(ctx, "SELECT model_id,engine FROM model_engines")
+}
+
+func (s *Store) modelStrings(ctx context.Context, query string) (map[string]string, error) {
+	rows, err := s.idleDB.QueryContext(ctx, query)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	labels := map[string]string{}
+	values := map[string]string{}
 	for rows.Next() {
-		var id, label string
-		if err := rows.Scan(&id, &label); err != nil {
+		var id, value string
+		if err := rows.Scan(&id, &value); err != nil {
 			return nil, err
 		}
-		labels[id] = label
+		values[id] = value
 	}
-	return labels, rows.Err()
+	return values, rows.Err()
 }
 
 func (s *Store) SaveModelSettings(ctx context.Context, id string, settings store.ModelSettings) error {
@@ -43,6 +51,16 @@ func (s *Store) SaveModelSettings(ctx context.Context, id string, settings store
 	}
 	if err := saveIdleTimeout(ctx, tx, id, settings.Seconds); err != nil {
 		return err
+	}
+	if settings.Engine != nil {
+		if *settings.Engine == "" {
+			_, err = tx.ExecContext(ctx, "DELETE FROM model_engines WHERE model_id=?", id)
+		} else {
+			_, err = tx.ExecContext(ctx, "INSERT INTO model_engines(model_id,engine) VALUES(?,?) ON CONFLICT(model_id) DO UPDATE SET engine=excluded.engine", id, *settings.Engine)
+		}
+		if err != nil {
+			return err
+		}
 	}
 	if settings.UpdateThinkingTags {
 		if err := saveThinkingTagOverride(ctx, tx, id, settings.SuppressThinkingTags); err != nil {

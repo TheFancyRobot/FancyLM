@@ -3,6 +3,7 @@ package placement
 import (
 	"context"
 	"encoding/binary"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -16,6 +17,65 @@ import (
 	"github.com/TheFancyRobot/FancyLM/internal/perf"
 	"github.com/stretchr/testify/require"
 )
+
+func TestPlacement_NamedEngine(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("fake Docker CLI requires a POSIX shell")
+	}
+	dir := t.TempDir()
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("FRAMES", filepath.Join(dir, "frames"))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "docker"), []byte(`#!/bin/sh
+case "$1" in
+  container) echo router ;;
+  image) [ "$6" = vulkan ] && echo pinned ;;
+  run)
+    case "$*" in *"--device /dev/dri"*"-- pinned "*) ;; *) exit 2 ;; esac
+    IFS= read -r frame && printf '%s\n' "$frame" >> "$FRAMES"
+    echo '{"argv":["serve"],"env":{"PLAN":"1"}}' ;;
+  rm) ;;
+  *) exit 1 ;;
+esac
+`), 0755))
+	model := config.ModelConfig{
+		Proxy: "http://localhost:8081", Env: []string{"MODE=model"},
+		Placement: &config.ModelPlacement{Engine: "vk", Path: "/chat.gguf"},
+	}
+	p := Planner{Engines: map[string]config.NamedEngine{
+		"vk": {Type: "llama.cpp", Env: []string{"MODE=engine"},
+			DockerEngine: config.DockerEngine{Image: "vulkan", Devices: []string{"/dev/dri"}}},
+	}}
+	cfg := config.GPUPlacement{Devices: map[string]map[string]string{"vk": {"card": "Vulkan0"}}}
+	launch, err := p.Propose(t.Context(), cfg, "chat", model, nil, nil)
+	require.NoError(t, err)
+	require.NotNil(t, launch)
+	require.Equal(t, "vk", launch.Engine)
+	require.Equal(t, "vk", model.Placement.Engine)
+	cmd, cleanup, err := launch.WorkerCommand(t.Context(), model.Env)
+	require.NoError(t, err)
+	defer cleanup()
+	require.NoError(t, cmd.Run())
+
+	f, err := os.Open(os.Getenv("FRAMES"))
+	require.NoError(t, err)
+	defer f.Close()
+	var probe, worker struct {
+		Env   []string
+		Input string
+	}
+	dec := json.NewDecoder(f)
+	require.NoError(t, dec.Decode(&probe))
+	require.NoError(t, dec.Decode(&worker))
+	require.Equal(t, []string{"MODE=engine", "MODE=model"}, probe.Env)
+	require.Equal(t, []string{"MODE=engine", "MODE=model", "PLAN=1"}, worker.Env)
+	var plan struct {
+		Model   config.ModelPlacement
+		Mapping map[string]string
+	}
+	require.NoError(t, json.Unmarshal([]byte(probe.Input), &plan))
+	require.Equal(t, "llama.cpp", plan.Model.Engine)
+	require.Equal(t, cfg.Devices["vk"], plan.Mapping)
+}
 
 func TestPlacement_Inventory(t *testing.T) {
 	now := time.Now()

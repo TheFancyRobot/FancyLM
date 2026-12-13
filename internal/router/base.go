@@ -34,10 +34,11 @@ type unloadReq struct {
 // scheduler.Swapper describing how eviction sets are decided. baseRouter
 // implements scheduler.Effects so the scheduler can call back for side-effects.
 type baseRouter struct {
-	performance   atomic.Pointer[perf.Controller]
-	startGPU      chan struct{}
-	idleCh        chan idleEviction
-	gpuFreshAfter time.Time // accessed only while holding startGPU
+	performance     atomic.Pointer[perf.Controller]
+	engineOverrides sync.Map // model ID -> named engine for the next cold start
+	startGPU        chan struct{}
+	idleCh          chan idleEviction
+	gpuFreshAfter   time.Time // accessed only while holding startGPU
 
 	name      string
 	config    config.Config

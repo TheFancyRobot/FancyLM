@@ -9,6 +9,8 @@
 
   let { id, runtime, onSaved }: { id: string; runtime: ModelRuntime; onSaved: () => void } = $props();
   let editing = $state(false);
+  let engine = $state("");
+  let originalEngine = $state("");
   let label = $state("");
   let seconds = $state<number | undefined>();
   let saving = $state(false);
@@ -20,6 +22,7 @@
   const settingsURL = $derived(apiUrl("/api/models/settings/" + encodeURIComponent(id)));
 
   function edit() {
+    engine = originalEngine = runtime.engineOverride ?? "";
     label = runtime.labelOverride ?? "";
     seconds = runtime.source === "override" ? runtime.seconds : undefined;
     error = "";
@@ -64,6 +67,7 @@
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           label,
+          engine: engine === originalEngine ? undefined : engine || null,
           seconds: seconds ?? null,
           suppressThinkingTags: thinkingTags?.available ? suppressThinkingTags : undefined,
         }),
@@ -104,6 +108,20 @@
       <label class="grid gap-1.5 font-medium">Model label
         <input bind:value={label} maxlength="200" placeholder={runtime.defaultLabel || id} class="min-w-0 rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground" />
       </label>
+      {#if runtime.engineOptions?.length}
+        <label class="grid min-w-0 gap-1.5 font-medium">
+          Inference engine
+          <select bind:value={engine} disabled={saving} class="min-w-0 rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground">
+            <option value="">Use configured engine ({runtime.defaultEngine})</option>
+            {#each runtime.engineOptions as name (name)}
+              <option value={name}>{name}</option>
+            {/each}
+          </select>
+          <span class="text-xs font-normal text-muted-foreground">
+            Changes apply on the next load. Unload a running model to switch sooner.
+          </span>
+        </label>
+      {/if}
       <label class="grid gap-1.5 font-medium">Idle timeout (seconds)
         <input type="number" bind:value={seconds} min="0" max="2147483647" step="1" placeholder={runtime.source === "override" ? "Configured timeout" : String(runtime.seconds)}
           class="min-w-0 rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground" />

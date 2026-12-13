@@ -3,6 +3,8 @@ package config
 import (
 	"fmt"
 	"net/url"
+	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -26,6 +28,64 @@ type DockerEngine struct {
 	GPUs    string   `yaml:"gpus,omitempty"`
 }
 
+// NamedEngine gives a Docker runtime its own identity while keeping the
+// placement adapter independent of the image and accelerator backend.
+type NamedEngine struct {
+	Type         string `yaml:"type"`
+	DockerEngine `yaml:",inline"`
+	Env          []string `yaml:"env,omitempty"`
+}
+
+var engineName = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]*$`)
+var engineEnv = regexp.MustCompile(`^[a-zA-Z_][a-zA-Z0-9_]*=`)
+
+func (c *Config) engineType(name string) string {
+	if engine, ok := c.Engines[name]; ok {
+		return engine.Type
+	}
+	return name
+}
+
+// EngineOptions returns only configured names compatible with the model's
+// artifact. vLLM and SGLang share the same checkpoint and launch settings.
+func (c *Config) EngineOptions(id string) []string {
+	p := c.Models[id].Placement
+	if p == nil {
+		return nil
+	}
+	family := c.engineType(p.Engine)
+	var names []string
+	for name, engine := range c.Engines {
+		if engine.Type == family || ((family == "vllm" || family == "sglang") && (engine.Type == "vllm" || engine.Type == "sglang")) {
+			names = append(names, name)
+		}
+	}
+	slices.Sort(names)
+	return names
+}
+
+func (c *Config) validateEngines() error {
+	for name, e := range c.Engines {
+		if !engineName.MatchString(name) || name == "llama.cpp" || name == "vllm" || name == "sglang" || name == "simulated" {
+			return fmt.Errorf("invalid or reserved engine name %q", name)
+		}
+		switch e.Type {
+		case "llama.cpp", "vllm", "sglang":
+		default:
+			return fmt.Errorf("engines.%s: unknown engine type %q", name, e.Type)
+		}
+		if e.Image == "" || strings.TrimSpace(e.Image) != e.Image || strings.HasPrefix(e.Image, "-") {
+			return fmt.Errorf("engines.%s.image requires a Docker image reference", name)
+		}
+		for _, entry := range e.Env {
+			if !engineEnv.MatchString(entry) || strings.ContainsRune(entry, 0) {
+				return fmt.Errorf("engines.%s.env requires NAME=value entries", name)
+			}
+		}
+	}
+	return nil
+}
+
 type ModelPlacement struct {
 	Engine        string `yaml:"engine" json:"engine"`
 	Path          string `yaml:"path" json:"path"`
@@ -39,6 +99,9 @@ type ModelPlacement struct {
 }
 
 func (c *Config) preparePlacement() error {
+	if err := c.validateEngines(); err != nil {
+		return err
+	}
 	sim := len(c.GPUPlacement.SimulatedGPUs) > 0
 	for _, size := range c.GPUPlacement.SimulatedGPUs {
 		if size <= 0 {
@@ -65,7 +128,7 @@ func (c *Config) preparePlacement() error {
 		}
 	}
 	for engine, mapping := range c.GPUPlacement.Devices {
-		switch engine {
+		switch c.engineType(engine) {
 		case "llama.cpp", "sglang", "vllm":
 		default:
 			return fmt.Errorf("gpuPlacement.devices: unknown engine %q", engine)
@@ -103,7 +166,8 @@ func (c *Config) preparePlacement() error {
 		if sim != (p.Engine == "simulated") {
 			return fmt.Errorf("%s: simulated and physical workers must use separate instances", id)
 		}
-		switch p.Engine {
+		family := c.engineType(p.Engine)
+		switch family {
 		case "simulated":
 			if p.SimulatedMiB <= 0 {
 				return fmt.Errorf("%s: simulatedMiB must be positive", id)
@@ -115,7 +179,7 @@ func (c *Config) preparePlacement() error {
 		default:
 			return fmt.Errorf("%s: unknown placement engine %q", id, p.Engine)
 		}
-		if (p.Engine == "vllm" || p.Engine == "sglang") && (p.Embedding || p.Executable != "" || p.FitExecutable != "") {
+		if (family == "vllm" || family == "sglang") && (p.Embedding || p.Executable != "" || p.FitExecutable != "") {
 			return fmt.Errorf("%s: this engine uses placement.python and supports generation only", id)
 		}
 		if m.Cmd != "" || m.CmdStop != "" || m.CheckEndpoint == "none" {

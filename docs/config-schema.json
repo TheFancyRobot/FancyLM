@@ -169,6 +169,27 @@
             "default": 120,
             "description": "Number of seconds to wait for a model to be ready to serve requests. When the health check reports loading progress, the countdown restarts each time the progress value changes."
         },
+        "engines": {
+            "type": "object",
+            "description": "Named Docker runtimes for managed models. Choose a name in placement.engine or in the dashboard.",
+            "propertyNames": {
+                "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.-]*$",
+                "not": {"enum": ["llama.cpp", "vllm", "sglang", "simulated"]}
+            },
+            "additionalProperties": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["type", "image"],
+                "properties": {
+                    "type": {"enum": ["llama.cpp", "vllm", "sglang"]},
+                    "image": {"type": "string", "minLength": 1},
+                    "volumes": {"type": "array", "items": {"type": "string"}},
+                    "devices": {"type": "array", "items": {"type": "string"}},
+                    "gpus": {"type": "string"},
+                    "env": {"type": "array", "items": {"type": "string", "pattern": "^[a-zA-Z_][a-zA-Z0-9_]*="}}
+                }
+            }
+        },
         "gpuPlacement": {
             "type": "object",
             "description": "Live per-device VRAM admission for local workers.",
@@ -957,12 +978,8 @@
                         "properties": {
                             "engine": {
                                 "type": "string",
-                                "enum": [
-                                    "llama.cpp",
-                                    "sglang",
-                                    "vllm",
-                                    "simulated"
-                                ],
+                                "description": "A name from engines or a built-in adapter (llama.cpp, vllm, sglang or simulated).",
+                                "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.-]*$",
                                 "default": "llama.cpp"
                             },
                             "path": {

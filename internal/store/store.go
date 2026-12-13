@@ -14,6 +14,7 @@ import (
 // persisted data and owns the lifecycle of the databases behind them.
 // Captures live in their own database, separate from activity and cache.
 type Store interface {
+	ModelEngines(context.Context) (map[string]string, error)
 	ModelLabels(context.Context) (map[string]string, error)
 	SaveModelSettings(context.Context, string, ModelSettings) error
 	ThinkingTagOverrides(ctx context.Context, modelID string) (global, model *bool, err error)
@@ -40,6 +41,7 @@ type Store interface {
 }
 
 type ModelSettings struct {
+	Engine               *string // nil preserves the selection, empty restores the YAML default
 	Label                string
 	Seconds              *int
 	UpdateThinkingTags   bool

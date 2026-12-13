@@ -2,8 +2,13 @@ package server
 
 import (
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -186,4 +191,157 @@ models:
 	checkBias("chat", `{"9":1,"248068":false}`)
 	request(http.MethodPut, globalPath, `{"enabled":null}`, 204)
 	checkBias("chat", `{"9":1}`)
+}
+
+func TestServer_ModelEngineSettings(t *testing.T) {
+	cfg, err := config.LoadConfigFromReader(strings.NewReader(`
+engines:
+  hip: {type: llama.cpp, image: private-image}
+  vk: {type: llama.cpp, image: other-image}
+  fast: {type: vllm, image: fast-image}
+models:
+  owner/chat:
+    placement: {engine: hip, path: /chat.gguf}
+  second:
+    placement: {path: /second.gguf}
+`))
+	require.NoError(t, err)
+	st, err := sqlite.New("", "")
+	require.NoError(t, err)
+	defer st.Close()
+	start := func() *Server {
+		s, err := New(cfg, logmon.NewGroup(io.Discard, true, true, true), nil, st, BuildInfo{}, nil, nil, nil, nil)
+		require.NoError(t, err)
+		return s
+	}
+	s := start()
+	defer func() { require.NoError(t, s.Shutdown(time.Second)) }()
+	save := func(body string, status int) {
+		w := httptest.NewRecorder()
+		s.ServeHTTP(w, httptest.NewRequest(http.MethodPut, "/api/models/settings/owner%2Fchat", strings.NewReader(body)))
+		require.Equal(t, status, w.Code, w.Body.String())
+	}
+	check := func(engine, override string) {
+		w := httptest.NewRecorder()
+		s.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/placement", nil))
+		require.Equal(t, 200, w.Code)
+		require.NotContains(t, w.Body.String(), "private-image")
+		m := gjson.Get(w.Body.String(), "models.owner/chat")
+		require.Equal(t, "hip", m.Get("defaultEngine").String())
+		require.Equal(t, engine, m.Get("engine").String())
+		require.Equal(t, override, m.Get("engineOverride").String())
+		require.Equal(t, "llama.cpp", s.local.ModelRuntime("second").Engine)
+	}
+	check("hip", "")
+	save(`{"label":"","seconds":null,"engine":"vk"}`, 204)
+	save(`{"label":"edited","seconds":30}`, 204)
+	for _, bad := range []string{`"unknown"`, `"fast"`, `"arbitrary/image:tag"`, `42`} {
+		save(`{"label":"invalid","seconds":20,"engine":`+bad+`}`, 400)
+	}
+	check("vk", "vk")
+	require.NoError(t, s.Shutdown(time.Second))
+	s = start()
+	check("vk", "vk")
+	require.Equal(t, "edited", s.modelName("owner/chat", ""))
+	require.Equal(t, 30, s.local.ModelRuntime("owner/chat").Seconds)
+	save(`{"label":"","seconds":null,"engine":null}`, 204)
+	check("hip", "")
+	saved, err := st.ModelEngines(t.Context())
+	require.NoError(t, err)
+	require.Empty(t, saved)
+	save(`{"label":"","seconds":null,"engine":"vk"}`, 204)
+	require.NoError(t, s.Shutdown(time.Second))
+	delete(cfg.Engines, "vk")
+	s = start()
+	check("hip", "")
+}
+
+func TestServer_DeferredEngineSwitch(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Docker fixture requires an executable script")
+	}
+	if _, err := exec.LookPath("python3"); err != nil {
+		t.Skip("Docker fixture requires python3")
+	}
+	// The probe passes its image to the worker, which reports both identities
+	// and its PID on each request. No Docker daemon or physical GPU is needed.
+	dir := t.TempDir()
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "docker"), []byte(`#!/usr/bin/env python3
+import json, os, sys
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+args = sys.argv
+if args[1] in ("container", "image"):
+    print(args[-1])
+elif args[1] == "run":
+    image = args[args.index("--") + 1]
+    frame = json.loads(sys.stdin.readline())
+    if "io.fancylm.role=probe" in args:
+        port = json.loads(frame["input"])["port"]
+        print(json.dumps({"argv": ["serve", image, str(port)], "needs": {"sim:0": 1}}))
+    else:
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(json.dumps({"probe": args[-2], "worker": image, "pid": os.getpid()}).encode())
+            do_POST = do_GET
+        HTTPServer(("127.0.0.1", int(args[-1])), Handler).serve_forever()
+`), 0755))
+	cfg, err := config.LoadConfigFromReader(strings.NewReader(`
+healthCheckTimeout: 5
+gpuPlacement: {waitSeconds: 5}
+engines:
+  hip: {type: llama.cpp, image: rocm-image}
+  vk: {type: llama.cpp, image: vulkan-image}
+models:
+  chat:
+    placement: {engine: hip, path: /chat.gguf}
+`))
+	require.NoError(t, err)
+	// Substitute deterministic inventory after validating the physical catalog.
+	cfg.GPUPlacement.SimulatedGPUs = []int{8192}
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	m := cfg.Models["chat"]
+	m.Proxy = "http://" + listener.Addr().String()
+	cfg.Models["chat"] = m
+	require.NoError(t, listener.Close())
+	st, err := sqlite.New("", "")
+	require.NoError(t, err)
+	defer st.Close()
+	s, err := New(cfg, logmon.NewGroup(io.Discard, true, true, true), nil, st, BuildInfo{}, nil, nil, nil, nil)
+	require.NoError(t, err)
+	defer s.Shutdown(time.Second)
+	request := func(method, path, body string, status int) string {
+		t.Helper()
+		w := httptest.NewRecorder()
+		r := httptest.NewRequest(method, path, strings.NewReader(body))
+		r.Header.Set("Content-Type", "application/json")
+		s.ServeHTTP(w, r)
+		require.Equal(t, status, w.Code, w.Body.String())
+		return w.Body.String()
+	}
+	infer := func(engine, image string) int64 {
+		t.Helper()
+		result := gjson.Parse(request("POST", "/v1/completions", `{"model":"chat","prompt":"Hi"}`, 200))
+		require.Equal(t, image, result.Get("probe").String())
+		require.Equal(t, image, result.Get("worker").String())
+		require.Equal(t, engine, s.local.ModelRuntime("chat").Engine)
+		require.Positive(t, result.Get("pid").Int())
+		return result.Get("pid").Int()
+	}
+	hip := infer("hip", "rocm-image")
+	request("PUT", "/api/models/settings/chat", `{"label":"","seconds":null,"engine":"vk"}`, 204)
+	require.Equal(t, "vk", s.local.ModelRuntime("chat").EngineOverride)
+	require.Equal(t, hip, infer("hip", "rocm-image"))
+	request("POST", "/api/models/unload/chat", "", 200)
+	vk := infer("vk", "vulkan-image")
+	request("PUT", "/api/models/settings/chat", `{"label":"","seconds":null,"engine":null}`, 204)
+	require.Empty(t, s.local.ModelRuntime("chat").EngineOverride)
+	require.Equal(t, vk, infer("vk", "vulkan-image"))
+	request("POST", "/api/models/unload/chat", "", 200)
+	infer("hip", "rocm-image")
 }
