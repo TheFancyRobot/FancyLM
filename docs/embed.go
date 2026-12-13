@@ -6,7 +6,7 @@ import "embed"
 //go:generate go run ./gen
 
 // Files contains the knowledge base, configuration example, and introductory
-// documentation. Large assets under docs/assets are deliberately excluded.
+// documentation.
 //
 //go:embed kb config.example.yaml README.md
 var Files embed.FS

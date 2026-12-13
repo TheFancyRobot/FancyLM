@@ -115,23 +115,26 @@ models:
 
 ## Systemd setup for native vLLM startup
 
-`fancylm` runs as the system service user `llama`, while vLLM is started as a transient user service with `systemd-run --user`.
+By default, the Linux installer runs `fancylm.service` as the `fancylm` user.
+If your installation uses a different unit or account, substitute those names
+throughout the commands below. The wrapper starts vLLM as a transient user
+service with `systemd-run --user`.
 
 Enable the user systemd manager:
 
 ```bash
-sudo loginctl enable-linger llama
+sudo loginctl enable-linger fancylm
 
-uid=$(id -u llama)
+uid=$(id -u fancylm)
 sudo systemctl start "user@${uid}.service"
 ```
 
-Expose the user D-Bus session to `llama.service`:
+Expose the user D-Bus session to `fancylm.service`:
 
 ```bash
-sudo mkdir -p /etc/systemd/system/llama.service.d
+sudo mkdir -p /etc/systemd/system/fancylm.service.d
 
-sudo tee /etc/systemd/system/llama.service.d/user-bus.conf >/dev/null <<EOF
+sudo tee /etc/systemd/system/fancylm.service.d/user-bus.conf >/dev/null <<EOF
 [Unit]
 Wants=user@${uid}.service
 After=user@${uid}.service
@@ -142,7 +145,7 @@ Environment=DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/${uid}/bus
 EOF
 
 sudo systemctl daemon-reload
-sudo systemctl restart llama.service
+sudo systemctl restart fancylm.service
 ```
 
 Use `systemd-run` in the `fancylm` model command:
@@ -178,9 +181,9 @@ Environment variables required by vLLM must be passed explicitly with `--setenv`
 Check the service status:
 
 ```bash
-uid=$(id -u llama)
+uid=$(id -u fancylm)
 
-sudo -u llama env \
+sudo -u fancylm env \
   XDG_RUNTIME_DIR="/run/user/${uid}" \
   DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/${uid}/bus" \
   systemctl --user status vllm-qwen.service
@@ -189,9 +192,9 @@ sudo -u llama env \
 Follow the vLLM logs:
 
 ```bash
-uid=$(id -u llama)
+uid=$(id -u fancylm)
 
-sudo -u llama env \
+sudo -u fancylm env \
   XDG_RUNTIME_DIR="/run/user/${uid}" \
   DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/${uid}/bus" \
   journalctl --user \
@@ -199,6 +202,21 @@ sudo -u llama env \
     -f \
     -o cat
 ```
+
+### Uninstall or reinstall
+
+The optional `user-bus.conf` above stores a numeric user ID. Before uninstalling
+FancyLM, remove the file you created with this guide. If an earlier installation
+left it behind, remove it before reinstalling. Preserve any local customizations
+you want to reuse.
+
+```bash
+sudo rm -f /etc/systemd/system/fancylm.service.d/user-bus.conf
+sudo systemctl daemon-reload
+```
+
+After reinstalling, repeat the user manager and D-Bus steps with the new
+account ID. A stale ID can cause `Failed to connect to bus`.
 
 ## How it works
 

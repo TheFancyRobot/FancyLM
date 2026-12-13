@@ -19,6 +19,9 @@ on:
       - "docs/config-schema.json"
       - "docs/docs-agent-prompt.md"
       - "Makefile"
+      - "changelog/*.md"
+      - "scripts/release-version.sh"
+      - "scripts/test-release-version.sh"
       - ".github/workflows/go-ci.yml"
 
   pull_request:
@@ -35,6 +38,9 @@ on:
       - "docs/config-schema.json"
       - "docs/docs-agent-prompt.md"
       - "Makefile"
+      - "changelog/*.md"
+      - "scripts/release-version.sh"
+      - "scripts/test-release-version.sh"
       - ".github/workflows/go-ci.yml"
 
   # Allows manual triggering of the workflow

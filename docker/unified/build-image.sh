@@ -475,7 +475,7 @@ build_runtime() (
     binaries=$(mktemp -d)
     trap 'rm -rf "$binaries"' EXIT
     revision=$(git -C "$SCRIPT_DIR" rev-parse HEAD)
-    version=$(git -C "$SCRIPT_DIR" describe --tags --match 'v[0-9]*' --always --dirty)
+    version=$("$SCRIPT_DIR/../../scripts/release-version.sh" describe)
     docker buildx build --target unified-binaries --output "type=local,dest=$binaries" \
         -f "$SCRIPT_DIR/../fancylm.Containerfile" \
         --build-arg "FANCYLM_REVISION=$revision" \

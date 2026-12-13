@@ -8,7 +8,8 @@
 !cmd/**
 !docbot/**
 !docs/**
-!changelog/**
+!changelog/*.md
+!changelog/*.go
 !internal/**
 !ui/**
 !docker/config.example.yaml

@@ -26,6 +26,17 @@ The llama.cpp stage checks out `ggml-org/llama.cpp` and applies the bundled
 health-endpoint patch that exposes model loading progress. Its contents are
 part of the artifact cache key.
 
+## Local SD variant
+
+For a router with just the Vulkan SD server, build the `with-sd` target
+from the repository root on Linux amd64. It builds FancyLM from the same
+checkout as the default image and adds `/app/sd-server`. It is local only.
+
+```sh
+./docker/build-container.sh --sd
+docker run --rm --entrypoint /app/sd-server fancylm:sd --help
+```
+
 ## Building
 
 ```bash

@@ -1,3 +1,5 @@
+ARG RUNTIME_BASE=debian:bookworm-slim
+
 FROM --platform=$BUILDPLATFORM node:24-bookworm-slim AS ui
 WORKDIR /src/ui
 COPY ui/package*.json ui/.npmrc ./
@@ -35,7 +37,7 @@ COPY LICENSE.md README.md /share/doc/fancylm/
 
 FROM docker:29-cli AS docker-client
 
-FROM debian:bookworm-slim AS engine-free
+FROM ${RUNTIME_BASE} AS router
 ARG FANCYLM_REVISION=devel
 ARG FANCYLM_VERSION=devel
 ARG FANCYLM_BUILD_DATE
@@ -64,3 +66,10 @@ RUN fancylm -config /etc/fancylm/config/config.yaml -validate
 HEALTHCHECK CMD curl -fsS http://localhost:8080/health || exit 1
 ENTRYPOINT ["/usr/local/bin/run.sh"]
 CMD []
+
+# The Vulkan image supplies the launcher, its shared libraries and drivers.
+# Keep them together so the engine runs against the distribution it was built for.
+FROM router AS with-sd
+RUN ln -s /sd-server /app/sd-server && /app/sd-server --help >/dev/null
+
+FROM router AS engine-free

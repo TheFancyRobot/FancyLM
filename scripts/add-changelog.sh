@@ -11,7 +11,7 @@ Usage: scripts/add-changelog.sh [harness] [version]
 
 Creates changelog/v<version>.md with the release entry. The harness is
 codex, claude, opencode or pi and defaults to pi. When version is
-omitted it is the highest v<number> tag plus one.
+omitted it is the highest FancyLM v<number> tag plus one.
 
 Environment:
   CHANGELOG_MODEL  Model passed to the harness. Defaults to the harness
@@ -27,13 +27,6 @@ validate_version() {
     printf 'Version must be in the form v<number>, for example v256.\n' >&2
     exit 1
   fi
-}
-
-next_version() {
-  local highest
-
-  highest="$(git tag --sort=-v:refname | grep -E '^v[0-9]+$' | head -n 1 || true)"
-  printf 'v%d\n' "$(( ${highest#v} + 1 ))"
 }
 
 check_changelog() {
@@ -115,7 +108,7 @@ main() {
   repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
   cd "$repo_root"
   if [[ -z "$version" ]]; then
-    version="$(next_version)"
+    version="$(./scripts/release-version.sh next)"
   fi
   validate_version "$version"
   check_changelog "$version"

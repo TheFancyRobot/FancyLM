@@ -1,4 +1,4 @@
-import { writable, derived } from "svelte/store";
+import { writable, derived, get } from "svelte/store";
 import { persistentStore } from "./persistent";
 import type { ScreenWidth } from "../lib/types";
 
@@ -60,8 +60,12 @@ export const themeMode = persistentStore<ThemeMode>("theme-mode", getInitialThem
 export const themeName = persistentStore<ThemeName>("theme-name", "default");
 export const defaultAppTitle = "FancyLM";
 export const appTitle = persistentStore<string>("app-title", defaultAppTitle);
-// Earlier dashboards persisted the default title on first visit.
-appTitle.update((title) => title === "FancyLLM" ? defaultAppTitle : title);
+// Earlier dashboards persisted the default title. Later edits may reuse it.
+const titleMigrated = persistentStore("app-title-migrated", false);
+if (!get(titleMigrated)) {
+  appTitle.update((title) => (title === "llama-swap" || title === "FancyLLM" ? defaultAppTitle : title));
+  titleMigrated.set(true);
+}
 
 const prefersDarkQuery = "(prefers-color-scheme: dark)";
 

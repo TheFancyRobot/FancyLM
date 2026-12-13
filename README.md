@@ -12,6 +12,20 @@ Build the embedded dashboard and native executable with `make native`. On Linux,
 install it as a systemd service with `sh scripts/install.sh "./build/fancylm-linux-$(go env GOARCH)"`.
 The service listens on `127.0.0.1:8080` and reads `/etc/fancylm/config.yaml`.
 
+### Install with Homebrew
+
+Build the latest `main` from [the FancyLM tap](https://github.com/TheFancyRobot/homebrew-fancylm).
+
+```sh
+brew tap thefancyrobot/fancylm
+brew install --HEAD --formula thefancyrobot/fancylm/fancylm
+fancylm -version
+```
+
+After the first [binary release](https://github.com/TheFancyRobot/FancyLM/releases),
+use `brew install --cask thefancyrobot/fancylm/fancylm` for the prebuilt binary.
+If the source formula is installed, uninstall it before switching to the cask.
+
 ### Run the container
 
 The default image contains the FancyLM router, its dashboard, kubeswap, and the Docker client. It starts with an empty model catalog and runs as UID 10001. Build it from this checkout and open <http://127.0.0.1:8080/ui/>.
