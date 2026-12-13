@@ -1,10 +1,11 @@
-Rules:
+# FancyLM release notes
 
 - releases are tagged commits off the `main` branch
-- version numbers are sequential like v1, v2, ... v255
+- version numbers are sequential like v1, v2, ...
 - each release entry is its own file named `changelog/v<version>.md`,
-  for example `changelog/v255.md`, starting with the H2 heading below
-- determine the changes from the HEAD of `main` to the last release tag
+  for example `changelog/v1.md`, starting with the H2 heading below
+- for v1, cover the fork changes since the upstream v279 baseline
+- after v1, compare `main` with the last FancyLM release tag
 - read each commit's full message and its pull request description; use them
   to explain what changed, why, and what caused any fixed problem
 - for each landed commit, credit the contributor with a link to their GitHub
@@ -14,10 +15,10 @@ Rules:
   - a single summary line of each commit in the release
   - a placeholder for `> maintainer notes`
 
-Template Example:
+## Example
 
 ```
-## v255 (Jan 2, 2026)
+## v1 (Jan 2, 2026)
 
 A very short one line summary of the key changes in this release.
 

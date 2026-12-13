@@ -7,7 +7,7 @@ assignees: ''
 
 ---
 > [!IMPORTANT]
-> If you have questions about FancyLM please post in the Q&A in Discussions. Use bug reports when you've found a defect and wish to discuss a fix.
+> For setup questions, start with the [FancyLM guides](https://github.com/TheFancyRobot/FancyLM/tree/main/docs/kb). Use this form to report a defect.
 
 **Describe the bug**
 A clear and concise description of what the bug is.

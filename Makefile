@@ -2,8 +2,8 @@
 APP_NAME = fancylm
 BUILD_DIR = build
 
-# Get closest tag or if that fails (no git repo or no tags) then devel
-GIT_VERSION := $(shell git describe --abbrev=6 --tags 2>/dev/null || echo devel)
+# Use only FancyLM tags for local builds. Source archives have no Git metadata.
+GIT_VERSION := $(shell ./scripts/release-version.sh describe 2>/dev/null || echo devel)
 # Get the current Git hash
 ifneq ($(wildcard .git),)
     GIT_HASH := $(shell git rev-parse --short HEAD)
@@ -55,7 +55,8 @@ test:
 
 # for CI - full test (takes longer)
 test-all:
-	go test -race -count=1 ./internal/... ./docs/... ./docbot/...
+	./scripts/test-release-version.sh
+	go test -race -count=1 ./internal/... ./docs/... ./docbot/... ./changelog
 
 # Test suites for the cmd utilities (kubeswap, vllm-wrapper). Kept
 # separate from test-all: those packages are unix-only (vllm-wrapper
@@ -182,9 +183,11 @@ release:
 		exit 1; \
 	fi
 
-# Get the highest tag in v{number} format, increment it, and create a new tag
-	@highest_tag=$$(git tag --sort=-v:refname | grep -E '^v[0-9]+$$' | head -n 1 || echo "v0"); \
-	new_tag="v$$(( $${highest_tag#v} + 1 ))"; \
+	@new_tag=$$(./scripts/release-version.sh next) || exit 1; \
+	if git show-ref --verify --quiet "refs/tags/$$new_tag"; then \
+		echo "Error: $$new_tag already exists outside FancyLM release history. Use a clean clone of TheFancyRobot/FancyLM." >&2; \
+		exit 1; \
+	fi; \
 	echo "Checking for a changelog entry for: $$new_tag"; \
 	if [ ! -f "changelog/$$new_tag.md" ]; then \
 		echo "Error: changelog/$$new_tag.md does not exist. Add it (scripts/add-changelog.sh) and commit it." >&2; \
@@ -199,7 +202,7 @@ wol-proxy: $(BUILD_DIR)
 
 # Build the kubeswap Kubernetes backend wrapper (host-side binary; also
 # built into the unified image, see docker/fancylm.Containerfile)
-KUBESWAP_VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
+KUBESWAP_VERSION ?= $(GIT_VERSION)
 
 kubeswap: $(BUILD_DIR)
 	@echo "Building kubeswap"

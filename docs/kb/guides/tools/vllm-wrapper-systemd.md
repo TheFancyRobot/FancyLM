@@ -4,7 +4,7 @@ summary: Start vLLM as a transient systemd user service from vllm-wrapper so it 
 category: guides
 tags: [vllm-wrapper, vllm, systemd, systemd-run, journal, linux, tools]
 config_keys: [models.*.cmd, models.*.cmdStop]
-updated: 2026-10-23
+updated: 2026-12-13
 ---
 
 # Run vLLM under systemd with vllm-wrapper
@@ -14,19 +14,21 @@ process group FancyLM controls. Starting it with `systemd-run --user` puts it
 under systemd instead, so it stays alive when FancyLM restarts or force-stops
 the model. See `guides/tools/vllm-wrapper` for the basics.
 
-This assumes FancyLM runs as a system service user named `llama`.
+By default, the Linux installer runs `fancylm.service` as the `fancylm` user.
+If your installation uses a different unit or account, substitute those names
+throughout the commands below.
 
 ## Let the service user run systemd units
 
-Enable the user manager and expose its D-Bus session to `llama.service`:
+Enable the user manager and expose its D-Bus session to `fancylm.service`:
 
 ```bash
-sudo loginctl enable-linger llama
-uid=$(id -u llama)
+sudo loginctl enable-linger fancylm
+uid=$(id -u fancylm)
 sudo systemctl start "user@${uid}.service"
 
-sudo mkdir -p /etc/systemd/system/llama.service.d
-sudo tee /etc/systemd/system/llama.service.d/user-bus.conf >/dev/null <<EOF
+sudo mkdir -p /etc/systemd/system/fancylm.service.d
+sudo tee /etc/systemd/system/fancylm.service.d/user-bus.conf >/dev/null <<EOF
 [Unit]
 Wants=user@${uid}.service
 After=user@${uid}.service
@@ -37,7 +39,7 @@ Environment=DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/${uid}/bus
 EOF
 
 sudo systemctl daemon-reload
-sudo systemctl restart llama.service
+sudo systemctl restart fancylm.service
 ```
 
 ## Config
@@ -71,12 +73,27 @@ models:
 `--journal-unit` copies new journal lines of that unit into the wrapper's output,
 so vLLM's logs show up in FancyLM's log stream.
 
+## Uninstall or reinstall
+
+The optional `user-bus.conf` above stores a numeric user ID. Before uninstalling
+FancyLM, remove the file you created with this guide. If an earlier installation
+left it behind, remove it before reinstalling. Preserve any local customizations
+you want to reuse.
+
+```bash
+sudo rm -f /etc/systemd/system/fancylm.service.d/user-bus.conf
+sudo systemctl daemon-reload
+```
+
+After reinstalling, repeat the user manager and D-Bus steps with the new
+account ID. A stale ID can cause `Failed to connect to bus`.
+
 ## What goes wrong
 
 - **Environment variables are missing in vLLM.** The unit does not inherit the
   environment. Pass each variable with `--setenv=NAME`.
-- **`Failed to connect to bus`.** The `llama.service` drop-in above is missing or
-  `llama.service` was not restarted after adding it.
+- **`Failed to connect to bus`.** The `fancylm.service` drop-in above is missing or
+  `fancylm.service` was not restarted after adding it.
 - **Unit name already exists.** Use a different `--unit` per model.
 - **No vLLM logs in FancyLM.** `--journal-unit` must be the unit name including
   `.service`, and the unit must send output to the journal
@@ -85,8 +102,8 @@ so vLLM's logs show up in FancyLM's log stream.
 ## Inspect the service
 
 ```bash
-uid=$(id -u llama)
-sudo -u llama env XDG_RUNTIME_DIR="/run/user/${uid}" \
+uid=$(id -u fancylm)
+sudo -u fancylm env XDG_RUNTIME_DIR="/run/user/${uid}" \
   DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/${uid}/bus" \
   systemctl --user status vllm-qwen.service
 ```

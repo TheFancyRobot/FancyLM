@@ -1,12 +1,5 @@
-// Package changelog embeds FancyLM's release notes, one markdown
-// file per release, and makes them available to importing programs by
-// version number.
-//
-// It returns the raw markdown; rendering is left to the consumer.
-//
-//	versions := changelog.Versions()  // ["v200", ..., "v271"]
-//	latest, err := changelog.Latest() // "v271"
-//	note, err := changelog.Get("v271") // raw markdown
+// Package changelog exposes FancyLM release notes as Markdown.
+// Archived upstream releases live in a separate directory.
 package changelog
 
 import (
@@ -19,15 +12,15 @@ import (
 	"strings"
 )
 
-// Files contains the release notes, one markdown file per release,
-// named v<number>.md.
+// Files embeds top-level Markdown only. The README keeps the pattern valid
+// before the first FancyLM release.
 //
-//go:embed v*.md
+//go:embed *.md
 var Files embed.FS
 
 // Get returns the raw markdown of the release notes for version, which
-// may be given with or without the leading "v", for example "v271" or
-// "271".
+// may be given with or without the leading "v", for example "v1" or
+// "1".
 func Get(version string) (string, error) {
 	n, err := number(version)
 	if err != nil {
@@ -40,10 +33,13 @@ func Get(version string) (string, error) {
 	return string(b), nil
 }
 
-// Versions lists the available versions, for example ["v200", ...,
-// "v271"], in ascending order of version number.
+// Versions lists FancyLM releases in ascending numeric order.
 func Versions() []string {
-	names, err := fs.Glob(Files, "v*.md")
+	return versions(Files)
+}
+
+func versions(files fs.FS) []string {
+	names, err := fs.Glob(files, "v*.md")
 	if err != nil {
 		return nil
 	}

@@ -1,25 +1,20 @@
-# changelog
+# FancyLM changelog
 
-`changelog` embeds FancyLM's release notes, one markdown file per
-release, so other programs can display them. It returns the raw
-markdown; rendering is up to the consumer.
-
-Entries through v279 record the release history of the upstream llama-swap project.
-
-## Use
+The Go package reads FancyLM release notes from `v<number>.md` in this
+directory. The [upstream archive](upstream/) preserves llama-swap history
+and is excluded from the package.
 
 ```go
 import "github.com/TheFancyRobot/FancyLM/changelog"
 
-versions := changelog.Versions() // ["v200", ..., "v271"]
-
-latest, err := changelog.Latest() // "v271"
-
-note, err := changelog.Get("v271") // raw markdown
+versions := changelog.Versions()
+latest, err := changelog.Latest()
+note, err := changelog.Get("v1")
 ```
 
-Add the dependency by commit, since FancyLM's `v270` style tags are
-not semantic versions:
+Before the first release, `Versions` is empty and `Latest` returns an error.
+Use a commit when adding the dependency because the numeric release tags
+do not follow Go's semantic version format.
 
 ```shell
 go get github.com/TheFancyRobot/FancyLM@<commit>

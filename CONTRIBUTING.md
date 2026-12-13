@@ -50,6 +50,15 @@ integration tests against separate upstream engine containers, then publishes
 the engine-free router as `vNNN` and packages chart `NNN.0.0` from the same
 checkout. Main builds publish the tested router as `latest`.
 
-To publish the Homebrew cask, create `TheFancyRobot/homebrew-fancylm` and set
-the `TAP_REPO_PAT` Actions secret to a token with contents write access on that
-tap. After publication, install with `brew install --cask thefancyrobot/fancylm/fancylm`.
+`make release` ignores upstream tags when calculating the next version.
+If a local upstream tag already uses that version, tagging stops. Run
+`make release` in a clean clone of `TheFancyRobot/FancyLM` to keep the
+upstream tag intact.
+
+The release workflow attaches GoReleaser's `fancylm.rb` to the GitHub
+release. [The Homebrew tap](https://github.com/TheFancyRobot/homebrew-fancylm)
+imports it every six hours or when a maintainer runs **Sync FancyLM cask**.
+The tap uses its own workflow token. No cross-repository secret is needed.
+
+For a new GHCR package, set its visibility to public in the package settings.
+Check that a client without registry credentials can pull the router image.
