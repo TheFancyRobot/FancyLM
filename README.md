@@ -6,7 +6,12 @@ FancyLM is an MIT-licensed fork of llama-swap v279. It retains the request proxy
 
 [![Linux CI](https://github.com/TheFancyRobot/FancyLM/actions/workflows/go-ci.yml/badge.svg)](https://github.com/TheFancyRobot/FancyLM/actions/workflows/go-ci.yml)
 
-## Install from this checkout
+## Install FancyLM
+
+Download a [release archive](https://github.com/TheFancyRobot/FancyLM/releases/latest)
+or choose an installation method below. Supply your own model weights and inference engine.
+
+### Build from this checkout
 
 Build the embedded dashboard and native executable with `make native`. On Linux,
 install it as a systemd service with `sh scripts/install.sh "./build/fancylm-linux-$(go env GOARCH)"`.
@@ -14,32 +19,31 @@ The service listens on `127.0.0.1:8080` and reads `/etc/fancylm/config.yaml`.
 
 ### Install with Homebrew
 
-Build the latest `main` from [the FancyLM tap](https://github.com/TheFancyRobot/homebrew-fancylm).
+Install the prebuilt release from [the FancyLM tap](https://github.com/TheFancyRobot/homebrew-fancylm).
+If you already installed the source formula, uninstall it before switching to the cask.
 
 ```sh
 brew tap thefancyrobot/fancylm
-brew install --HEAD --formula thefancyrobot/fancylm/fancylm
+brew install --cask thefancyrobot/fancylm/fancylm
 fancylm -version
 ```
 
-After the first [binary release](https://github.com/TheFancyRobot/FancyLM/releases),
-use `brew install --cask thefancyrobot/fancylm/fancylm` for the prebuilt binary.
-If the source formula is installed, uninstall it before switching to the cask.
+To build the latest `main` from source, use `brew install --HEAD --formula thefancyrobot/fancylm/fancylm` instead.
 
 ### Run the container
 
-The default image contains the FancyLM router, its dashboard, kubeswap, and the Docker client. It starts with an empty model catalog and runs as UID 10001. Build it from this checkout and open <http://127.0.0.1:8080/ui/>.
+The image contains the FancyLM router, its dashboard, kubeswap, and the Docker client. It starts with an empty model catalog and runs as UID 10001. Run the versioned release and open <http://127.0.0.1:8080/ui/>.
 
 ```sh
-./docker/build-container.sh
-docker run --rm -p 127.0.0.1:8080:8080 ghcr.io/thefancyrobot/fancylm:latest
+docker run --rm -p 127.0.0.1:8080:8080 ghcr.io/thefancyrobot/fancylm:v1
 ```
 
 ### Run on-demand engines with Docker Compose
 
-On a Linux ROCm host, build the router with `./docker/build-container.sh` and
-set the path to a GGUF file on the host. Stop the empty example container first
-if it is using port 8080. The [Compose file](docker/compose.yaml) starts one
+On a Linux ROCm host, run `./docker/build-container.sh` from this checkout
+to tag a local build as `ghcr.io/thefancyrobot/fancylm:latest` for Compose.
+Set the path to a GGUF file on the host. Stop the empty example container
+first if it is using port 8080. The [Compose file](docker/compose.yaml) starts one
 engine-free router. It uses the same GPU planner and idle timeouts as the native
 service. Access to the Docker socket gives the router control of the host daemon,
 so use trusted configurations and engine images.
@@ -75,7 +79,7 @@ peers:
 
 ```sh
 docker run --rm --network model-services -p 127.0.0.1:8080:8080 \
-  -v "$PWD/config.yaml:/etc/fancylm/config/config.yaml:ro" ghcr.io/thefancyrobot/fancylm:latest
+  -v "$PWD/config.yaml:/etc/fancylm/config/config.yaml:ro" ghcr.io/thefancyrobot/fancylm:v1
 ```
 
 Use the network name you assigned to the backend. Clients select `engine/stories`. On Kubernetes the chart can also launch a separately configured backend pod on demand. [Helm installation and model configuration](cmd/kubeswap/chart/README.md)
