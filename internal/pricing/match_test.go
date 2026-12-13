@@ -74,7 +74,10 @@ func TestPricing_BaseMetadata(t *testing.T) {
 		b.WriteString("GGUF")
 		write(uint32(3))
 		write(uint64(0))
-		write(uint64(3))
+		write(uint64(4))
+		str("tokenizer.ggml.model")
+		write(uint32(8))
+		str("llama")
 		str("general.tags")
 		write(uint32(9))
 		write(uint32(8))
@@ -86,10 +89,26 @@ func TestPricing_BaseMetadata(t *testing.T) {
 		str("general.base_model.0.repo_url")
 		write(uint32(8))
 		str(tc.url)
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "README.md"), []byte("---\nbase_model: fallback/Single\n---\n"), 0600))
 		path := filepath.Join(dir, "model.gguf")
 		require.NoError(t, os.WriteFile(path, b.Bytes(), 0600))
 		require.Equal(t, tc.want, BaseModel(path))
 		truncated, _ := ggufBase(bytes.NewReader(b.Bytes()[:b.Len()-1]))
 		require.Empty(t, truncated)
 	}
+}
+
+func TestPricing_LocalParentsAreArtifactSpecific(t *testing.T) {
+	paths := map[string]string{"org/child:Q8_0": ""}
+	for id, parent := range map[string]string{"org/child:Q4_K_M": "org/first", "org/child:Q5_K_M": "org/second"} {
+		dir := t.TempDir()
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "README.md"), []byte("---\nbase_model: "+parent+"\n---\n"), 0600))
+		paths[id] = dir
+	}
+	local := NewLineage(nil, paths)
+	require.Equal(t, []string{"org/first"}, local.Chain("org/child:Q4_K_M"))
+	require.Equal(t, []string{"org/second"}, local.Chain("org/child:Q5_K_M"))
+	require.Empty(t, local.Chain("org/child:Q8_0"))
+	shared := NewLineage(map[string]string{"org/child": "org/confirmed"}, paths)
+	require.Equal(t, []string{"org/confirmed"}, shared.Chain("org/child:Q8_0"))
 }

@@ -34,9 +34,6 @@ func NewLineage(cached map[string]string, paths map[string]string) *Lineage {
 					base = ""
 				}
 				l.Parents[key] = base
-				if repo != "" {
-					l.Parents[repo] = base
-				}
 			}
 			if _, ok := l.Parents[key]; ok {
 				root = key

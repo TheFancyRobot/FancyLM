@@ -30,7 +30,16 @@ func TestPricing_Market(t *testing.T) {
 	require.Equal(t, []Quote{first, second}, m.Contributors)
 	require.Equal(t, &Rates{Input: new(3.0), Output: new(6.0), CacheRead: new(0.5), CacheWrite: new(2.0)}, m.Rates)
 	require.Equal(t, second.Model, idx.Match(id, nil, SyncConfig{Strategy: "cheapest"}).Model)
+	expensive, cheap := quote("vendor", "litellm", 6, 6), quote("vendor", "litellm", 1, 1)
+	expensive.Model, cheap.Model = "vendor/region-a/chat-8b", "vendor/region-b/chat-8b"
+	for _, ordered := range [][]Quote{{expensive, cheap}, {cheap, expensive}} {
+		require.Equal(t, cheap.Model, NewIndex(ordered).Match(id, nil, SyncConfig{Strategy: "cheapest"}).Model)
+	}
 	require.Equal(t, first.Model, idx.Match(id, nil, SyncConfig{Providers: []string{"deepinfra"}}).Model)
+	together := quote("together", "huggingface", 3, 7)
+	aliases := NewIndex([]Quote{first, quote("together_ai", "litellm", 5, 8), together})
+	require.Equal(t, together.Model, aliases.Match(id, nil, SyncConfig{Providers: []string{"together_ai", "deepinfra"}}).Model)
+	require.Equal(t, first.Model, aliases.Match(id, nil, SyncConfig{Providers: []string{"deep-infra", "together"}}).Model)
 	require.Nil(t, idx.Match(id, nil, SyncConfig{Strategy: "explicit"}).Rates)
 	require.NotNil(t, idx.Lookup(discounted.Model).Rates)
 	require.Equal(t, 0.000001, *median([]float64{0, 0.000001}))
@@ -85,6 +94,15 @@ func TestPricing_FeedUnits(t *testing.T) {
 	require.Error(t, err)
 }
 
+func TestPricing_NonArrayFeed(t *testing.T) {
+	const quote = `{"id":"test","metadata":{"pricing":{"input_tokens":1,"output_tokens":2}}}`
+	_, err := decodeFeed("deepinfra", strings.NewReader(`{"data":`+quote+`}`))
+	require.Error(t, err)
+	rows, err := decodeFeed("deepinfra", strings.NewReader(`{"data":[`+quote+`]}`))
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+}
+
 func TestPricing_FeedOutage(t *testing.T) {
 	old := Snapshot{SyncedAt: time.Now().Add(-48 * time.Hour), Quotes: []Quote{{Model: "legacy", Rates: Rates{Input: new(1.0), Output: new(3.0)}}}}
 	snap, err := fetchFeeds(t.Context(), old, "", func(_ context.Context, url, key string) (io.ReadCloser, error) {
@@ -129,8 +147,16 @@ func TestPricing_RecursiveLineage(t *testing.T) {
 	require.Equal(t, "base", idx.Match(id, saved.Chain(id), SyncConfig{}).Source)
 	saved.Parents["other/tuned"] = "publisher/child-GGUF"
 	require.Len(t, saved.Chain(id), 1)
-	for _, input := range []string{`{"base_model":["a/b","x/y"]}`, `{"base_model":"a/b","base_model_relation":"merge"}`, `{"base_model":"https://bad.example/x"}`} {
-		parent, _ := cardParent(gjson.Parse(input))
+	for _, tc := range []struct {
+		input string
+		known bool
+	}{
+		{`{"base_model":["a/b","x/y"]}`, true},
+		{`{"base_model":"a/b","base_model_relation":"merge"}`, true},
+		{`{"base_model":"https://bad.example/x"}`, false},
+	} {
+		parent, known := cardParent(gjson.Parse(tc.input))
 		require.Empty(t, parent)
+		require.Equal(t, tc.known, known, tc.input)
 	}
 }

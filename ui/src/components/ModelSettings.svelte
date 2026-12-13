@@ -33,6 +33,7 @@
     loadError = "";
     settingsData = undefined;
     pricing = undefined;
+    priceMapping = "";
     suppressThinkingTags = null;
     editing = true;
     settingsRequest?.abort();
@@ -74,8 +75,8 @@
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           label,
-          priceMapping: priceMapping === (settingsData?.priceMapping ?? "") ? undefined : priceMapping,
-          pricing: JSON.stringify(pricing) === JSON.stringify(settingsData?.pricing) ? undefined : pricing ?? null,
+          priceMapping: settingsData && priceMapping !== (settingsData.priceMapping ?? "") ? priceMapping : undefined,
+          pricing: settingsData && JSON.stringify(pricing) !== JSON.stringify(settingsData.pricing) ? pricing ?? null : undefined,
           engine: engine === originalEngine ? undefined : engine || null,
           seconds: seconds ?? null,
           suppressThinkingTags: settingsData?.available ? suppressThinkingTags : undefined,

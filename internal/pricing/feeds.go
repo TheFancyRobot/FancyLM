@@ -134,7 +134,11 @@ func decodeFeed(source string, r io.Reader) ([]Quote, error) {
 	}
 	var quotes []Quote
 	seen := map[string]bool{}
-	for _, m := range gjson.GetBytes(data, "data").Array() {
+	items := gjson.GetBytes(data, "data")
+	if !items.IsArray() {
+		return nil, fmt.Errorf("expected an array in %s catalog data", source)
+	}
+	for _, m := range items.Array() {
 		id := m.Get("id").String()
 		if source == "artificialanalysis" {
 			id = m.Get("slug").String()

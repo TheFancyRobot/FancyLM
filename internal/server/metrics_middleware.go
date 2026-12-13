@@ -55,6 +55,15 @@ func CreateMetricsMiddleware(mm *metricsMonitor, cfg config.Config) chain.Middle
 				return
 			}
 
+			// Keep the client's spelling in Model for request rewriting, but use
+			// one routing and accounting identity for both names of a peer model.
+			if _, local := cfg.Models[data.ModelID]; !local {
+				if peer, model, ok := cfg.ResolvePeerModel(data.ModelID); ok {
+					data.ModelID = config.PeerModelFQN(peer, model)
+					r = r.WithContext(swaputil.SetContext(r.Context(), data))
+				}
+			}
+
 			// Buffer the request body/headers for capture before dispatch
 			// consumes them.
 			cf := captureFieldsFor(checkPath)

@@ -3,6 +3,7 @@ package server
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -172,7 +173,7 @@ func TestServer_PeerPricing(t *testing.T) {
 			return
 		}
 		w.Header().Set("Content-Type", "text/event-stream")
-		io.WriteString(w, "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":3,\"completion_tokens\":1}}\n\ndata: [DONE]\n\n")
+		io.WriteString(w, "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":3,\"completion_tokens\":1,\"cost\":0.5,\"fancylm_cost\":0.000012}}\n\ndata: [DONE]\n\n")
 	}))
 	defer upstream.Close()
 	cfg, err := config.LoadConfigFromReader(strings.NewReader(`
@@ -190,15 +191,30 @@ peers:
 	s, err := New(cfg, logmon.NewGroup(io.Discard, true, true, true), nil, st, BuildInfo{}, nil, nil, nil, nil)
 	require.NoError(t, err)
 	defer s.Shutdown(time.Second)
-	w := httptest.NewRecorder()
-	req := httptest.NewRequest("POST", "/v1/chat/completions", strings.NewReader(`{"model":"remote/chat","stream":true,"messages":[]}`))
-	req.Header.Set("Content-Type", "application/json")
-	s.ServeHTTP(w, req)
-	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
-	require.Contains(t, w.Body.String(), `"cost":0.000014`)
+	for _, name := range []string{"remote/chat", "chat"} {
+		w := httptest.NewRecorder()
+		req := httptest.NewRequest("POST", "/v1/chat/completions", strings.NewReader(`{"model":"`+name+`","stream":true,"messages":[]}`))
+		req.Header.Set("Content-Type", "application/json")
+		s.ServeHTTP(w, req)
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		require.Contains(t, w.Body.String(), `"cost":0.5`)
+		require.Contains(t, w.Body.String(), `"fancylm_cost":0.000014`)
+	}
+	page, err := st.Activity().List(t.Context(), store.ActivityQuery{})
+	require.NoError(t, err)
+	raw, err := json.Marshal(page)
+	require.NoError(t, err)
+	var decoded store.ActivityPage
+	require.NoError(t, json.Unmarshal(raw, &decoded))
+	require.Len(t, decoded.Data, 2)
+	for _, row := range decoded.Data {
+		require.Equal(t, "remote/chat", row.Model)
+		require.NotNil(t, row.Cost)
+		require.Equal(t, "0.000014", row.Cost.String())
+	}
 	stats := httptest.NewRecorder()
 	s.ServeHTTP(stats, httptest.NewRequest("GET", "/api/metrics/stats?model=remote%2Fchat", nil))
-	require.Equal(t, 0.000014, gjson.GetBytes(stats.Body.Bytes(), "total_cost").Float(), stats.Body.String())
+	require.Equal(t, 0.000028, gjson.GetBytes(stats.Body.Bytes(), "total_cost").Float(), stats.Body.String())
 }
 
 func TestServer_PricingSnapshot(t *testing.T) {

@@ -127,7 +127,7 @@ func (w *priceWriter) eventLine(line []byte) []byte {
 		return line
 	}
 	updated := w.enrich(data)
-	if len(updated) == len(data) {
+	if bytes.Equal(updated, data) {
 		return line
 	}
 	offset := bytes.Index(line[5:], data) + 5

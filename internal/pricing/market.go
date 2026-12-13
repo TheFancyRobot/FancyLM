@@ -9,6 +9,29 @@ import (
 
 var excluded = regexp.MustCompile(`(?i)(^|[/.:_-])(free|promo|promotional|discounted|trial|spot)([/.:_-]|$)`)
 
+var providerSeparators = strings.NewReplacer("-", "", "_", "")
+
+func providerKey(provider string) string {
+	key := providerSeparators.Replace(strings.ToLower(provider))
+	switch key {
+	case "fireworksai":
+		return "fireworks"
+	case "togetherai":
+		return "together"
+	default:
+		return key
+	}
+}
+
+func lessPrice(a, b Quote) bool {
+	left := *a.Rates.Input + *a.Rates.Output
+	right := *b.Rates.Input + *b.Rates.Output
+	if left == right {
+		return a.Model < b.Model
+	}
+	return left < right
+}
+
 // A provider listed by multiple catalogs gets one vote. Prefer its direct
 // quote. Router and benchmark aggregates are fallbacks, not extra providers.
 func market(options []Quote, method string) []Quote {
@@ -18,16 +41,13 @@ func market(options []Quote, method string) []Quote {
 		if q.Discounted || excluded.MatchString(q.Model) || *q.Rates.Input == 0 && *q.Rates.Output == 0 {
 			continue
 		}
-		name := strings.ToLower(q.Provider)
-		key := strings.NewReplacer("-", "", "_", "").Replace(name)
-		if key == "fireworksai" {
-			key = "fireworks"
-		}
-		if key == "togetherai" {
-			key = "together"
-		}
+		key := providerKey(q.Provider)
 		old, ok := byProvider[key]
-		if !ok || priority[q.Source] > priority[old.Source] || priority[q.Source] == priority[old.Source] && q.Model < old.Model {
+		prefer := q.Model < old.Model
+		if ok && method == "cheapest" {
+			prefer = lessPrice(q, old)
+		}
+		if !ok || priority[q.Source] > priority[old.Source] || priority[q.Source] == priority[old.Source] && prefer {
 			byProvider[key] = q
 		}
 	}
@@ -108,7 +128,7 @@ func (c SyncConfig) selectPrice(options []Quote, name, source string) Match {
 		if len(rows) > 1 {
 			for _, provider := range c.Providers {
 				for _, q := range rows {
-					if strings.EqualFold(provider, q.Provider) {
+					if providerKey(provider) == providerKey(q.Provider) {
 						m.Model = q.Model
 						m.Rates = &q.Rates
 						m.Contributors = []Quote{q}
@@ -121,8 +141,7 @@ func (c SyncConfig) selectPrice(options []Quote, name, source string) Match {
 	case "cheapest":
 		// Equal input and output volumes. Select one real quote, not a
 		// combination of different providers' cheapest individual fields.
-		cost := func(q Quote) float64 { return *q.Rates.Input + *q.Rates.Output }
-		sort.SliceStable(rows, func(i, j int) bool { return cost(rows[i]) < cost(rows[j]) })
+		sort.Slice(rows, func(i, j int) bool { return lessPrice(rows[i], rows[j]) })
 	default:
 		return Match{}
 	}

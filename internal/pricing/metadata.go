@@ -85,8 +85,8 @@ func localParent(path string) (string, bool) {
 	return "", false
 }
 
-// Only scan bounded little-endian GGUF v2/v3 metadata. Stop before tokenizer
-// tables and tensor data. A merge cannot be priced as its first parent.
+// Only scan bounded little-endian GGUF v2/v3 metadata. Keys may appear
+// in any order. A merge cannot be priced as its first parent.
 func ggufBase(r io.Reader) (string, bool) {
 	read := func(v any) bool { return binary.Read(r, binary.LittleEndian, v) == nil }
 	var header struct {
@@ -113,7 +113,7 @@ func ggufBase(r io.Reader) (string, bool) {
 	for range min(header.Fields, 4096) {
 		key := str()
 		var kind uint32
-		if key == "" || strings.HasPrefix(key, "tokenizer.") || !read(&kind) {
+		if key == "" || !read(&kind) {
 			break
 		}
 		switch {

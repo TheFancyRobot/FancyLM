@@ -35,6 +35,7 @@ func decodeCatalog(reader io.Reader) ([]Quote, error) {
 		return nil, err
 	}
 	var quotes []Quote
+entriesLoop:
 	for name, entry := range entries {
 		var p struct {
 			Provider string   `json:"litellm_provider"`
@@ -59,6 +60,9 @@ func decodeCatalog(reader io.Reader) ([]Quote, error) {
 		rates := Rates{Input: p.Input, Output: p.Output, CacheRead: p.Read, CacheWrite: p.Write}
 		for _, v := range []*float64{p.Input, p.Output, p.Read, p.Write} {
 			if v != nil {
+				if *v < 0 {
+					continue entriesLoop
+				}
 				*v = math.Round(*v*1e12) / 1e6
 			}
 		}

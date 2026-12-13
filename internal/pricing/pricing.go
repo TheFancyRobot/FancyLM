@@ -3,9 +3,12 @@
 package pricing
 
 import (
+	"encoding/json"
 	"fmt"
 	"math"
+	"math/big"
 	"strconv"
+	"strings"
 )
 
 // Rates are USD per million tokens. Omitted cache rates inherit Input.
@@ -32,7 +35,39 @@ func (r Rates) Validate() error {
 // decimal dollar amount on the wire. One microdollar per million is one unit.
 type Amount int64
 
-func (a Amount) String() string               { return strconv.FormatFloat(float64(a)/1e12, 'f', -1, 64) }
+const picoPerDollar = 1_000_000_000_000
+
+func (a Amount) String() string {
+	s := big.NewRat(int64(a), picoPerDollar).FloatString(12)
+	return strings.TrimSuffix(strings.TrimRight(s, "0"), ".")
+}
+
+// UnmarshalJSON reverses the wire conversion without losing any of the
+// twelve decimal places to a floating-point intermediate.
+func (a *Amount) UnmarshalJSON(data []byte) error {
+	if len(data) > 128 || !json.Valid(data) {
+		return fmt.Errorf("invalid USD amount")
+	}
+	raw := string(data)
+	// Bound exponent expansion before constructing an arbitrary-precision value.
+	if i := strings.IndexAny(raw, "eE"); i >= 0 {
+		exp, err := strconv.Atoi(raw[i+1:])
+		if err != nil || exp < -150 || exp > 150 {
+			return fmt.Errorf("USD amount exponent out of range")
+		}
+	}
+	value, ok := new(big.Rat).SetString(raw)
+	if !ok || value.Sign() < 0 {
+		return fmt.Errorf("expected a nonnegative USD number")
+	}
+	value.Mul(value, big.NewRat(picoPerDollar, 1))
+	if !value.IsInt() || !value.Num().IsInt64() {
+		return fmt.Errorf("USD amount outside pico-dollar precision or range")
+	}
+	*a = Amount(value.Num().Int64())
+	return nil
+}
+
 func (a Amount) MarshalJSON() ([]byte, error) { return []byte(a.String()), nil }
 
 func (r Rates) Cost(input, output, read, write int) *Amount {
