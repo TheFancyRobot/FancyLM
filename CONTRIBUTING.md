@@ -45,8 +45,9 @@ of this project.
 
 Push a reviewed `vNNN` tag with a matching `changelog/vNNN.md` entry to publish
 the FancyLM archives. GitHub Actions needs contents write access for releases
-and packages write access for GHCR. The chart workflow runs the CPU and ROCm
-integration tests against separate upstream engine containers, then publishes
+and packages write access for GHCR. The chart workflow runs the
+[container integration tests](docs/development/testing.md#container-integration-tests)
+against separate upstream engine containers, then publishes
 the engine-free router as `vNNN` and packages chart `NNN.0.0` from the same
 checkout. Main builds publish the tested router as `latest`.
 

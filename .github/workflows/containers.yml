@@ -23,7 +23,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        engine: [cpu, rocm]
+        engine: [cpu, rocm, cuda, vulkan, intel, vllm]
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # 6.0.2
         with:
@@ -33,7 +33,7 @@ jobs:
         run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
       - name: Build the router locally
         run: ./docker/build-container.sh
-      - name: Route an inference request to llama.cpp
+      - name: Test inference through the engine-free router
         run: ./docker/test-integration.sh ${{ matrix.engine }}
 
   publish:
