@@ -5,7 +5,7 @@
   import * as Dialog from "$lib/components/ui/dialog/index.js";
   import { formatUptime } from "../lib/format";
   import { Settings2 } from "@lucide/svelte";
-  import ModelPricing, { type Rates } from "./ModelPricing.svelte";
+  import ModelPricing, { type Rates, type PriceMatch } from "./ModelPricing.svelte";
   import ThinkingTagSelect, { type ThinkingTagSettings } from "./ThinkingTagSelect.svelte";
 
   let { id, runtime, onSaved }: { id: string; runtime: ModelRuntime; onSaved: () => void } = $props();
@@ -16,9 +16,10 @@
   let seconds = $state<number | undefined>();
   let saving = $state(false);
   let error = $state("");
-  type Settings = ThinkingTagSettings & { pricing?: Rates; defaultPricing?: Rates };
+  type Settings = ThinkingTagSettings & { pricing?: Rates; defaultPricing?: Rates; priceMapping?: string; defaultMapping?: string; priceMatch?: PriceMatch };
   let settingsData = $state<Settings>();
   let pricing = $state<Rates>();
+  let priceMapping = $state("");
   let suppressThinkingTags = $state<boolean | null>(null);
   let loadError = $state("");
   let settingsRequest: AbortController | undefined;
@@ -46,6 +47,7 @@
       const settings: Settings = await res.json();
       if (signal.aborted) return;
       settingsData = settings;
+      priceMapping = settings.priceMapping ?? "";
       pricing = settings.pricing ? { ...settings.pricing } : undefined;
       suppressThinkingTags = settings.override;
     } catch {
@@ -72,6 +74,7 @@
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           label,
+          priceMapping: priceMapping === (settingsData?.priceMapping ?? "") ? undefined : priceMapping,
           pricing: JSON.stringify(pricing) === JSON.stringify(settingsData?.pricing) ? undefined : pricing ?? null,
           engine: engine === originalEngine ? undefined : engine || null,
           seconds: seconds ?? null,
@@ -134,7 +137,11 @@
         <span class="text-xs font-normal text-muted-foreground">Current timeout: {runtime.seconds === 0 ? "Disabled" : formatUptime(runtime.seconds * 1000)} ({runtime.source}). Enter 0 to disable idle unloading.</span>
       </label>
       {#if settingsData}
-        <ModelPricing bind:value={pricing} defaults={settingsData.defaultPricing} disabled={saving} />
+        <ModelPricing
+          {id} bind:value={pricing} bind:mapping={priceMapping}
+          match={settingsData.priceMatch} defaults={settingsData.defaultPricing}
+          defaultMapping={settingsData.defaultMapping} disabled={saving}
+        />
       {/if}
       {#if settingsData?.available}
         <div class="grid gap-1.5">

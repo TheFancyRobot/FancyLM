@@ -175,6 +175,22 @@
             "default": 120,
             "description": "Number of seconds to wait for a model to be ready to serve requests. When the health check reports loading progress, the countdown restarts each time the progress value changes."
         },
+        "priceSync": {
+            "type": "object",
+            "description": "Match local model IDs to public LiteLLM base prices. Explicit mappings also enable periodic refresh.",
+            "additionalProperties": false,
+            "properties": {
+                "enabled": {"type": "boolean", "default": false},
+                "intervalHours": {"type": "integer", "minimum": 0, "maximum": 8760, "default": 24, "description": "Hours between refreshes. Zero uses the daily default."},
+                "providers": {"type": "array", "items": {"type": "string", "pattern": "^[^/ ]+$"}, "description": "Preferred provider prefixes in order, used to resolve ambiguous matches."},
+                "mappings": {
+                    "type": "object",
+                    "description": "Resolved model IDs mapped to exact LiteLLM keys.",
+                    "propertyNames": {"minLength": 1},
+                    "additionalProperties": {"type": "string", "minLength": 1}
+                }
+            }
+        },
         "pricing": {
             "type": "object",
             "description": "Flat USD rates per million tokens by resolved model ID. Missing cache rates inherit input.",

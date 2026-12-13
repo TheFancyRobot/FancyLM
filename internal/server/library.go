@@ -134,6 +134,9 @@ func (s *Server) handleReadSettings(w http.ResponseWriter, r *http.Request) {
 	settings := struct {
 		thinkingTagSettings
 		Pricing        *pricing.Rates `json:"pricing,omitempty"`
+		PriceMatch     *pricing.Match `json:"priceMatch,omitempty"`
+		PriceMapping   string         `json:"priceMapping,omitempty"`
+		DefaultMapping string         `json:"defaultMapping,omitempty"`
 		DefaultPricing *pricing.Rates `json:"defaultPricing,omitempty"`
 	}{thinkingTagSettings: thinking}
 	w.Header().Set("Content-Type", "application/json")
@@ -142,9 +145,13 @@ func (s *Server) handleReadSettings(w http.ResponseWriter, r *http.Request) {
 		if rates, ok := s.cfg.Pricing[id]; ok {
 			settings.DefaultPricing = &rates
 		}
-		if v, ok := s.metrics.pricingOverrides.Load(id); ok {
-			rates := v.(pricing.Rates)
-			settings.Pricing = &rates
+		sel := s.metrics.prices.selection(id)
+		settings.Pricing = sel.Manual
+		settings.PriceMapping = sel.Mapping
+		settings.DefaultMapping = s.cfg.PriceSync.Mappings[id]
+		match := s.metrics.prices.resolve(s.cfg, id, sel)
+		if match.Source != "disabled" {
+			settings.PriceMatch = &match
 		}
 	}
 	json.NewEncoder(w).Encode(settings)
@@ -158,6 +165,7 @@ func (s *Server) handleModelSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
+		PriceMapping         *string         `json:"priceMapping"`
 		Pricing              json.RawMessage `json:"pricing"`
 		Engine               json.RawMessage `json:"engine"`
 		Label                *string         `json:"label"`
@@ -178,6 +186,16 @@ func (s *Server) handleModelSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	settings := store.ModelSettings{Label: label, Seconds: seconds}
+	if body.PriceMapping != nil {
+		if key := *body.PriceMapping; key != "" {
+			t := s.metrics.prices.table.Load()
+			if t == nil || t.index.Lookup(key).Rates == nil {
+				http.Error(w, "select a valid LiteLLM price key", 400)
+				return
+			}
+		}
+		settings.PriceMapping = body.PriceMapping
+	}
 	if body.Pricing != nil {
 		settings.UpdatePricing = true
 		var rates *pricing.Rates
@@ -219,12 +237,15 @@ func (s *Server) handleModelSettings(w http.ResponseWriter, r *http.Request) {
 	} else {
 		s.labels[id] = label
 	}
-	if settings.UpdatePricing {
-		if settings.Pricing == nil {
-			s.metrics.pricingOverrides.Delete(id)
-		} else {
-			s.metrics.pricingOverrides.Store(id, *settings.Pricing)
+	if settings.UpdatePricing || settings.PriceMapping != nil {
+		sel := s.metrics.prices.selection(id)
+		if settings.UpdatePricing {
+			sel.Manual = settings.Pricing
 		}
+		if settings.PriceMapping != nil {
+			sel.Mapping = *settings.PriceMapping
+		}
+		s.metrics.prices.selections.Store(id, sel)
 	}
 	if settings.Engine != nil {
 		s.local.SetEngineOverride(id, *settings.Engine)

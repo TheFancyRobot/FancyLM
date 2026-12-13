@@ -23,7 +23,6 @@ import (
 	"github.com/TheFancyRobot/FancyLM/internal/mcptools"
 	"github.com/TheFancyRobot/FancyLM/internal/mcptools/sourcecode"
 	"github.com/TheFancyRobot/FancyLM/internal/perf"
-	"github.com/TheFancyRobot/FancyLM/internal/pricing"
 	"github.com/TheFancyRobot/FancyLM/internal/router"
 	"github.com/TheFancyRobot/FancyLM/internal/store"
 	"github.com/TheFancyRobot/FancyLM/internal/swaputil"
@@ -39,7 +38,6 @@ type Server struct {
 	EditLibrary   LibraryEditor
 	labels        map[string]string
 	idleMu        sync.RWMutex
-	prices        pricing.Catalog
 	idleOverrides map[string]int
 	cfg           config.Config
 
@@ -313,11 +311,6 @@ func New(cfg config.Config, logs *logmon.Group, perfCtl *perf.Controller, st sto
 		local.Shutdown(time.Second)
 		return nil, fmt.Errorf("loading model labels: %w", err)
 	}
-	rateOverrides, err := st.ModelPricing(context.Background())
-	if err != nil {
-		local.Shutdown(time.Second)
-		return nil, fmt.Errorf("loading model prices: %w", err)
-	}
 	engines, err := st.ModelEngines(context.Background())
 	if err != nil {
 		local.Shutdown(time.Second)
@@ -330,10 +323,10 @@ func New(cfg config.Config, logs *logmon.Group, perfCtl *perf.Controller, st sto
 		}
 	}
 	metrics := newMetricsMonitor(logs.ProxyLogs, cfg.MetricsMaxInMemory, cfg.CaptureBuffer, st)
-	for id, rates := range rateOverrides {
-		if _, ok := cfg.Models[id]; ok {
-			metrics.pricingOverrides.Store(id, rates)
-		}
+	if err := metrics.prices.load(cfg, st); err != nil {
+		metrics.Close()
+		local.Shutdown(time.Second)
+		return nil, fmt.Errorf("loading model prices: %w", err)
 	}
 	shutdownCtx, shutdownFn := context.WithCancel(context.Background())
 	s := &Server{
@@ -384,6 +377,7 @@ func New(cfg config.Config, logs *logmon.Group, perfCtl *perf.Controller, st sto
 	s.tools = tools
 
 	s.routes()
+	s.startPriceSync()
 	s.startPreload()
 	return s, nil
 }
@@ -561,7 +555,7 @@ func (s *Server) routes() {
 
 	// API group (API-key protected) consumed by the UI.
 	mux.Handle("GET /api/placement/events", apiChain.ThenFunc(s.handlePlacementEvents))
-	mux.Handle("GET /api/pricing/litellm", apiChain.ThenFunc(s.handlePriceList))
+	mux.Handle("GET /api/pricing/litellm", apiChain.ThenFunc(s.usingCatalog(s.handlePriceList)))
 	mux.Handle("GET /api/placement", apiChain.ThenFunc(s.handlePlacement))
 	mux.Handle("GET /api/model-library", apiChain.ThenFunc(s.handleLibrary))
 	mux.Handle("PUT /api/model-library", apiChain.ThenFunc(s.handleSaveLibrary))
@@ -781,6 +775,7 @@ func (s *Server) Shutdown(timeout time.Duration) error {
 	// A request still finishing can store a capture after this; its prune
 	// request is dropped and the next server's pruner catches up.
 	if s.metrics != nil {
+		s.metrics.prices.worker.Wait()
 		if err := s.metrics.Close(); err != nil {
 			errs = append(errs, err)
 		}

@@ -48,12 +48,12 @@ func (e ActivityLogEvent) Type() uint32 {
 // old captures to be deleted. The total can briefly exceed maxCaptureBytes
 // while a prune is pending.
 type metricsMonitor struct {
-	pricingOverrides sync.Map // model ID -> immutable pricing.Rates
-	store            store.Store
-	maxMetrics       int
-	logger           *logmon.Monitor
-	enableCaptures   bool
-	maxCaptureBytes  int64
+	prices          priceBook
+	store           store.Store
+	maxMetrics      int
+	logger          *logmon.Monitor
+	enableCaptures  bool
+	maxCaptureBytes int64
 
 	// pruneCh wakes the prune goroutine. It holds one pending request, so
 	// many captures written while a prune runs cause one more prune, not

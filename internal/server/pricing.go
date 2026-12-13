@@ -2,7 +2,6 @@ package server
 
 import (
 	"bytes"
-	"encoding/json"
 	"io"
 	"mime"
 	"net/http"
@@ -15,17 +14,6 @@ import (
 	"github.com/tidwall/gjson"
 	"github.com/tidwall/sjson"
 )
-
-func (s *Server) handlePriceList(w http.ResponseWriter, r *http.Request) {
-	quotes, err := s.prices.List(r.Context())
-	if err != nil {
-		http.Error(w, "Unable to fetch LiteLLM prices. Try again or enter rates manually.", http.StatusBadGateway)
-		return
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Cache-Control", "private, max-age=3600")
-	json.NewEncoder(w).Encode(quotes)
-}
 
 // Ask OpenAI-compatible streams for their usage event unless the caller
 // explicitly opted out. Never send rates or local cost metadata upstream.

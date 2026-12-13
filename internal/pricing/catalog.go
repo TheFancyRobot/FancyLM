@@ -8,7 +8,6 @@ import (
 	"math"
 	"net/http"
 	"sort"
-	"sync"
 	"time"
 )
 
@@ -19,20 +18,8 @@ type Quote struct {
 	Rates Rates  `json:"rates"`
 }
 
-// Catalog is loaded only when someone requests an import. The fixed URL
-// receives no request data, credentials, search terms or local model names.
-type Catalog struct {
-	mu      sync.Mutex
-	quotes  []Quote
-	expires time.Time
-}
-
-func (c *Catalog) List(ctx context.Context) ([]Quote, error) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if time.Now().Before(c.expires) {
-		return c.quotes, nil
-	}
+// Fetch uses a fixed URL without credentials, search terms or local model IDs.
+func Fetch(ctx context.Context) ([]Quote, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, catalogURL, nil)
 	if err != nil {
 		return nil, err
@@ -46,12 +33,7 @@ func (c *Catalog) List(ctx context.Context) ([]Quote, error) {
 	if res.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("LiteLLM catalog: %s", res.Status)
 	}
-	quotes, err := decodeCatalog(res.Body)
-	if err != nil {
-		return nil, err
-	}
-	c.quotes, c.expires = quotes, time.Now().Add(time.Hour)
-	return quotes, nil
+	return decodeCatalog(res.Body)
 }
 
 func decodeCatalog(reader io.Reader) ([]Quote, error) {

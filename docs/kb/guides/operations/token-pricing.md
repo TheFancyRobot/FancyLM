@@ -1,9 +1,9 @@
 ---
 title: Track token costs per model
-summary: Set input, output and cache rates, import LiteLLM base prices and read estimated USD costs in responses and Activity.
+summary: Match local models to LiteLLM prices, override token rates and read estimated USD costs in responses and Activity.
 category: guides
 tags: [pricing, cost, usage, cache, litellm, streaming]
-config_keys: [pricing, store.path]
+config_keys: [pricing, priceSync, store.path]
 updated: 2026-12-13
 ---
 
@@ -22,11 +22,56 @@ models:
 ```
 
 For local models, open **Models → Local → Configure → Token pricing**.
-Enter custom rates or select **Import from LiteLLM** and search the
-[public price list](https://github.com/BerriAI/litellm/blob/main/model_prices_and_context_window.json).
-`GET /api/pricing/litellm` fetches the list on demand and caches it for an hour.
-Search stays in the browser. Review the base rates and save a snapshot.
-Import again to refresh. Uncheck **Custom rates** and save to restore YAML.
+Choose **Find LiteLLM prices** to preview matches and search the
+[public list](https://github.com/BerriAI/litellm/blob/main/model_prices_and_context_window.json).
+Choose **Follow** to track a provider or **Copy rates** for a fixed snapshot.
+Save to apply. Clear **Custom rates** to resume a link or YAML pricing.
+**Remove link** restores the configured mapping or matching policy.
+
+## Automatic matching
+
+Automatic matching is opt-in. This example enables it across the local
+catalog and sets a specific price for one model.
+
+```yaml
+priceSync:
+  enabled: true
+  intervalHours: 24
+  providers: [deepinfra, novita]
+  mappings:
+    local/chat: deepinfra/Qwen/Qwen3.6-27B
+models:
+  local/chat:
+    cmd: llama-server -m /models/chat.gguf --port ${PORT}
+  "publisher/Qwen3.6-27B-GGUF:Q5_K_L":
+    cmd: llama-server -m /models/qwen.gguf --port ${PORT}
+```
+
+FancyLM uses the first applicable rule.
+
+1. Dashboard custom rates, then YAML `pricing`. Existing imports stay fixed.
+2. Dashboard link, then `priceSync.mappings` by resolved ID. A missing
+   provider key stays unpriced. Use mappings or manual rates for peers.
+3. Exact LiteLLM key, then the model name without publisher, GGUF packaging
+   and quantization suffixes. Model sizes and versions stay distinct.
+4. A single declared Hugging Face parent from local GGUF metadata or
+   model card `base_model`. The router needs read access at `placement.path`
+   for this step. A mount visible only to the engine won't work.
+
+Omit `providers` to leave competing providers for review. Otherwise the
+first preferred provider with a unique candidate breaks ties. Similar
+fine-tune names alone only produce suggestions. Unconfirmed suggestions
+carry no cost. Check the matched key, confidence and last sync in settings.
+
+Matching or an explicit link enables background refresh. FancyLM downloads
+the list when due at startup, then daily by default. `intervalHours` accepts
+1–8760 hours or zero for daily. `GET /api/pricing/litellm` reuses prices for
+an hour. Model IDs, paths and searches stay local. An outage keeps the last
+saved list and retries hourly. Without a saved list, linked models wait for
+the first successful sync. The database stores links and the latest list.
+
+LiteLLM rates estimate equivalent API spend and exclude local power and
+hardware costs.
 
 Rates apply to new requests. Blank cache rates inherit input. Zero means free.
 With the example above, 70 ordinary input tokens, 20 cache reads, 10 cache

@@ -9,7 +9,6 @@ import (
 	"github.com/TheFancyRobot/FancyLM/internal/chain"
 	"github.com/TheFancyRobot/FancyLM/internal/config"
 	"github.com/TheFancyRobot/FancyLM/internal/hint"
-	"github.com/TheFancyRobot/FancyLM/internal/pricing"
 	"github.com/TheFancyRobot/FancyLM/internal/swaputil"
 )
 
@@ -90,13 +89,10 @@ func CreateMetricsMiddleware(mm *metricsMonitor, cfg config.Config) chain.Middle
 			if websocket {
 				recorder.realtime = newRealtimeSession()
 			}
-			rates, priced := cfg.Pricing[data.ModelID]
-			if override, ok := mm.pricingOverrides.Load(data.ModelID); ok {
-				rates, priced = override.(pricing.Rates), true
-			}
-			if priced && (task == hint.TaskChat || task == hint.TaskEmbedding || task == hint.TaskRerank) {
+			price := mm.prices.resolve(cfg, data.ModelID, mm.prices.selection(data.ModelID))
+			if price.Rates != nil && (task == hint.TaskChat || task == hint.TaskEmbedding || task == hint.TaskRerank) {
 				r.Header.Set("Accept-Encoding", "identity")
-				pw := &priceWriter{responseBodyCopier: recorder, rates: rates, hint: route, path: checkPath, inputOnly: task != hint.TaskChat}
+				pw := &priceWriter{responseBodyCopier: recorder, rates: *price.Rates, hint: route, path: checkPath, inputOnly: task != hint.TaskChat}
 				if err := includeStreamUsage(r, checkPath); err != nil {
 					http.Error(recorder, "could not read request body", http.StatusBadRequest)
 				} else {

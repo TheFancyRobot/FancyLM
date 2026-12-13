@@ -72,6 +72,16 @@ func (s *Store) SaveModelSettings(ctx context.Context, id string, settings store
 	if err := saveIdleTimeout(ctx, tx, id, settings.Seconds); err != nil {
 		return err
 	}
+	if settings.PriceMapping != nil {
+		if *settings.PriceMapping == "" {
+			_, err = tx.ExecContext(ctx, "DELETE FROM model_price_mappings WHERE model_id=?", id)
+		} else {
+			_, err = tx.ExecContext(ctx, "INSERT INTO model_price_mappings(model_id,price_key) VALUES(?,?) ON CONFLICT(model_id) DO UPDATE SET price_key=excluded.price_key", id, *settings.PriceMapping)
+		}
+		if err != nil {
+			return err
+		}
+	}
 	if settings.UpdatePricing {
 		if settings.Pricing == nil {
 			_, err = tx.ExecContext(ctx, "DELETE FROM model_pricing WHERE model_id=?", id)
@@ -127,5 +137,39 @@ func (s *Store) SaveModelLibrary(ctx context.Context, lib modellibrary.Library) 
 		return err
 	}
 	_, err = s.idleDB.ExecContext(ctx, "INSERT INTO model_library(id,data) VALUES(1,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data", string(data))
+	return err
+}
+
+func (s *Store) ModelPriceMappings(ctx context.Context) (map[string]string, error) {
+	return s.modelStrings(ctx, "SELECT model_id,price_key FROM model_price_mappings")
+}
+
+func (s *Store) PriceCatalog(ctx context.Context) (pricing.Snapshot, error) {
+	var raw string
+	var snap pricing.Snapshot
+	err := s.idleDB.QueryRowContext(ctx, "SELECT snapshot FROM price_catalog WHERE id=1").Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return snap, nil
+	}
+	if err != nil {
+		return snap, err
+	}
+	if err = json.Unmarshal([]byte(raw), &snap); err != nil {
+		return pricing.Snapshot{}, err
+	}
+	for _, q := range snap.Quotes {
+		if err = q.Rates.Validate(); err != nil {
+			return pricing.Snapshot{}, err
+		}
+	}
+	return snap, nil
+}
+
+func (s *Store) SavePriceCatalog(ctx context.Context, snap pricing.Snapshot) error {
+	raw, err := json.Marshal(snap)
+	if err != nil {
+		return err
+	}
+	_, err = s.idleDB.ExecContext(ctx, "INSERT INTO price_catalog(id,snapshot) VALUES(1,?) ON CONFLICT(id) DO UPDATE SET snapshot=excluded.snapshot", string(raw))
 	return err
 }
