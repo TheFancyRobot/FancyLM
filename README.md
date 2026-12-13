@@ -91,7 +91,13 @@ docker run --rm --network model-services -p 127.0.0.1:8080:8080 \
 
 Use the network name you assigned to the backend. Clients select `engine/stories`. On Kubernetes the chart can also launch a separately configured backend pod on demand. [Helm installation and model configuration](cmd/kubeswap/chart/README.md)
 
-For development, `./docker/build-container.sh` builds the checkout as `ghcr.io/thefancyrobot/fancylm:latest`. Run `./docker/test-integration.sh cpu` and `./docker/test-integration.sh rocm` to test that build with upstream llama.cpp images and a small test model. Both run on CPU-only hosts. On a ROCm host, `ROCM_GPU=1 ./docker/test-integration.sh rocm` also checks physical GPU selection, sibling inference and teardown. Bundled engine images are local developer builds only.
+For development, `./docker/build-container.sh` builds the checkout as
+`ghcr.io/thefancyrobot/fancylm:latest`. Run `./docker/test-integration.sh cpu`
+or choose `rocm`, `cuda`, `vulkan`, `intel` or `vllm`. The
+[container tests](docs/development/testing.md#container-integration-tests)
+use separate engine containers on CPU runners. On a ROCm host,
+`ROCM_GPU=1 ./docker/test-integration.sh rocm` also checks physical GPU
+selection, inference and teardown. The published router stays engine-free.
 
 ## Try it without a GPU
 
