@@ -21,8 +21,8 @@ access to the Docker socket. Use a trusted checkout on a test host.
 
 Each job starts the router offline, checks for bundled engines and models,
 then routes a completion to a separate upstream server. The tests require
-generated text and token usage. CI runs all six jobs on CPU runners before
-publishing the engine-free router.
+generated text and token usage. CI runs all six jobs on Blacksmith CPU
+runners before publishing the engine-free router.
 
 | Argument | What the peer test exercises |
 | --- | --- |
@@ -38,12 +38,27 @@ GGUF and simulated card capacities. The vLLM job tests the OpenAI-compatible
 peer API. It downloads a separate safetensors checkpoint and verifies the
 files against `docker/smollm2-135m.sha256` before starting the server offline.
 
-To check physical offload and worker placement on a Linux ROCm host with
-`/dev/kfd` and `/dev/dri`, run the following after building the router.
+### Physical AMD GPU tests
+
+After building the router, choose a local hardware test. Both use a tiny
+model and disposable containers with their own configuration. They check
+the peer's layer offload, the worker's physical PCI assignment, inference
+and teardown.
+
+For Vulkan, Docker needs access to `/dev/dri` and an AMD GPU supported by
+Mesa RADV. The pinned engine image supplies the Vulkan driver.
+
+```sh
+VULKAN_GPU=1 ./docker/test-integration.sh vulkan
+```
+
+The test reads `docker logs` to check that the worker offloaded layers to
+the RADV device and PCI address that FancyLM selected. If no supported
+AMD device is visible, the test fails. Leave
+`VULKAN_GPU` unset to use the software Vulkan path that runs in CI.
+
+For ROCm, Docker needs access to both `/dev/kfd` and `/dev/dri`.
 
 ```sh
 ROCM_GPU=1 ./docker/test-integration.sh rocm
 ```
-
-This mode requires a real ROCm device. It checks the peer's offload log,
-then checks the worker's PCI assignment, inference and teardown.
