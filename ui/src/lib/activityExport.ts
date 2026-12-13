@@ -2,7 +2,7 @@
 // Svelte so the arithmetic and rendering rules can be unit tested directly.
 
 import type { ActivityLogEntry } from "./types";
-import { formatAbsoluteTime, formatDuration, formatSpeed } from "./format";
+import { formatCost, formatAbsoluteTime, formatDuration, formatSpeed } from "./format";
 
 /** Format a draft acceptance rate as "p% (accepted/drafted)". */
 export function formatDrafted(drafted: number, accepted: number): string {
@@ -22,6 +22,7 @@ export function formatPerRound(tokens: number, rounds: number): string {
 
 /** Totals and average speeds across a set of activity rows. */
 export interface ActivitySummary {
+  cost?: number;
   durationMs: number;
   cacheTokens: number;
   inputTokens: number;
@@ -94,6 +95,7 @@ export function summarizeActivity(rows: ActivityLogEntry[]): ActivitySummary {
       }
     }
 
+    if (row.cost != null) summary.cost = (summary.cost ?? 0) + row.cost;
     summary.durationMs += row.duration_ms;
     summary.cacheTokens += row.tokens.cache_tokens;
     summary.inputTokens += row.tokens.input_tokens;
@@ -170,6 +172,8 @@ export function activityCellText(row: ActivityLogEntry, columnId: string): strin
       return formatSpeed(row.tokens.prompt_per_second);
     case "gen_speed":
       return formatSpeed(row.tokens.tokens_per_second);
+    case "cost":
+      return formatCost(row.cost);
     case "duration":
       return formatDuration(row.duration_ms);
     case "meta": {
@@ -224,6 +228,8 @@ export function summaryMarkdown(summary: ActivitySummary): string {
     ["Accepted/Round", accPerRound],
     ["Drafted/Round", draftedPerRound],
   ];
+
+  if (summary.cost !== undefined) rows.push(["Estimated cost (USD)", formatCost(summary.cost)]);
 
   return [
     "| Summary | |",

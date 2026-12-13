@@ -54,7 +54,9 @@ logToStdout: "proxy"
 # store: persistent storage for activity metrics state
 # - optional, default: in-memory sqlite database capped by metricsMaxInMemory
 # - path is a sqlite database file path
-# - file-backed sqlite keeps activity logs across restarts
+# - file-backed sqlite keeps activity logs and individual costs across restarts
+# - without store.path, saved rates and per-model cost totals persist in
+#   the service user's settings database while activity rows stay in memory
 # - persistCaptures: keep request/response captures in a second sqlite file
 #   next to path, named with _captures added to the base name, so
 #   /path/to/file.sqlite stores captures in /path/to/file_captures.sqlite
@@ -182,6 +184,23 @@ sendLoadingState: true
 # - when true, model aliases will be output to the API model listing duplicating
 #   all fields except for Id so chat UIs can use the alias equivalent to the original.
 includeAliasesInList: false
+
+# Opt in to matching local models against public price lists.
+# Manual rates always win. Mappings also work without automatic matching.
+# priceSync:
+#   enabled: true
+#   intervalHours: 24
+#   strategy: median  # or cheapest, preferred (set providers), explicit
+#   huggingFace: false  # true sends unresolved repository names to Hugging Face
+#   families:
+#     ling-3.2-air: openrouter::inclusionai/ling-3.2-air
+#   mappings:
+#     local-chat: deepinfra/Qwen/Qwen3.6-27B
+
+# Optional estimates in USD per million tokens, keyed by resolved model ID.
+# Omitted cache rates inherit input. Zero is an explicit free rate.
+# pricing:
+#   local-chat: {input: 2, output: 8, cacheRead: 0.5, cacheWrite: 3}
 
 # Use a named Docker engine by setting placement.engine to llama-vulkan.
 # engines:

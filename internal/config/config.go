@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/TheFancyRobot/FancyLM/internal/pricing"
 	"gopkg.in/yaml.v3"
 )
 
@@ -209,6 +210,9 @@ func (c *ProfileConfig) UnmarshalYAML(value *yaml.Node) error {
 }
 
 type Config struct {
+	PriceSync pricing.SyncConfig       `yaml:"priceSync,omitempty"`
+	Pricing   map[string]pricing.Rates `yaml:"pricing,omitempty"`
+
 	Engines            map[string]NamedEngine `yaml:"engines,omitempty"`
 	GPUPlacement       GPUPlacement           `yaml:"gpuPlacement"`
 	Tailcat            *TailcatConfig         `yaml:"tailcat"`

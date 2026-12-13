@@ -67,6 +67,7 @@ export interface ProfileState {
 
 export interface TokenMetrics {
   cache_tokens: number;
+  cache_write_tokens?: number;
   draft_tokens: number;
   draft_acc_tokens: number;
   /** Speculative decoding rounds; only some servers report it (-1 unknown). */
@@ -78,6 +79,7 @@ export interface TokenMetrics {
 }
 
 export interface ActivityLogEntry {
+  cost?: number;
   id: number;
   timestamp: string;
   src: string;
@@ -221,6 +223,9 @@ export interface HistogramData {
 }
 
 export interface ActivityStatsData {
+  total_cost?: number;
+  priced_requests?: number;
+  model_costs?: { model: string; requests: number; cost: number }[];
   total_requests: number;
   total_input_tokens: number;
   total_output_tokens: number;

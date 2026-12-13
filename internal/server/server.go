@@ -322,6 +322,12 @@ func New(cfg config.Config, logs *logmon.Group, perfCtl *perf.Controller, st sto
 			local.SetEngineOverride(id, name)
 		}
 	}
+	metrics := newMetricsMonitor(logs.ProxyLogs, cfg.MetricsMaxInMemory, cfg.CaptureBuffer, st)
+	if err := metrics.prices.load(cfg, st); err != nil {
+		metrics.Close()
+		local.Shutdown(time.Second)
+		return nil, fmt.Errorf("loading model prices: %w", err)
+	}
 	shutdownCtx, shutdownFn := context.WithCancel(context.Background())
 	s := &Server{
 		cfg:           cfg,
@@ -329,7 +335,7 @@ func New(cfg config.Config, logs *logmon.Group, perfCtl *perf.Controller, st sto
 		labels:        labels,
 		logs:          logs,
 		inflight:      newInflightTracker(),
-		metrics:       newMetricsMonitor(logs.ProxyLogs, cfg.MetricsMaxInMemory, cfg.CaptureBuffer, st),
+		metrics:       metrics,
 		store:         st,
 		build:         build,
 		hardware:      hardware,
@@ -371,6 +377,7 @@ func New(cfg config.Config, logs *logmon.Group, perfCtl *perf.Controller, st sto
 	s.tools = tools
 
 	s.routes()
+	s.startPriceSync()
 	s.startPreload()
 	return s, nil
 }
@@ -548,14 +555,16 @@ func (s *Server) routes() {
 
 	// API group (API-key protected) consumed by the UI.
 	mux.Handle("GET /api/placement/events", apiChain.ThenFunc(s.handlePlacementEvents))
+	mux.Handle("GET /api/pricing/market", apiChain.ThenFunc(s.usingCatalog(s.handlePriceList)))
+	mux.Handle("GET /api/pricing/litellm", apiChain.ThenFunc(s.usingCatalog(s.handlePriceList)))
 	mux.Handle("GET /api/placement", apiChain.ThenFunc(s.handlePlacement))
 	mux.Handle("GET /api/model-library", apiChain.ThenFunc(s.handleLibrary))
 	mux.Handle("PUT /api/model-library", apiChain.ThenFunc(s.handleSaveLibrary))
 	mux.Handle("GET /api/settings/idle-timeout", apiChain.ThenFunc(s.handleGlobalIdleTimeout))
 	mux.Handle("PUT /api/settings/idle-timeout", apiChain.ThenFunc(s.usingCatalog(s.handleGlobalIdleTimeout)))
-	mux.Handle("GET /api/settings/thinking-tags", apiChain.ThenFunc(s.handleThinkingTagSettings))
+	mux.Handle("GET /api/settings/thinking-tags", apiChain.ThenFunc(s.handleReadSettings))
 	mux.Handle("PUT /api/settings/thinking-tags", apiChain.ThenFunc(s.usingCatalog(s.handleSaveGlobalThinkingTagSettings)))
-	mux.Handle("GET /api/models/settings/{model...}", apiChain.ThenFunc(s.handleThinkingTagSettings))
+	mux.Handle("GET /api/models/settings/{model...}", apiChain.ThenFunc(s.handleReadSettings))
 	mux.Handle("PUT /api/models/settings/{model...}", apiChain.ThenFunc(s.usingCatalog(s.handleModelSettings)))
 	mux.Handle("PUT /api/models/idle-timeout/{model...}", apiChain.ThenFunc(s.usingCatalog(s.handleIdleTimeout)))
 	mux.Handle("POST /api/models/unload", apiChain.ThenFunc(s.handleAPIUnloadAll))
@@ -767,6 +776,7 @@ func (s *Server) Shutdown(timeout time.Duration) error {
 	// A request still finishing can store a capture after this; its prune
 	// request is dropped and the next server's pruner catches up.
 	if s.metrics != nil {
+		s.metrics.prices.worker.Wait()
 		if err := s.metrics.Close(); err != nil {
 			errs = append(errs, err)
 		}

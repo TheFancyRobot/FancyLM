@@ -55,6 +55,15 @@ func CreateMetricsMiddleware(mm *metricsMonitor, cfg config.Config) chain.Middle
 				return
 			}
 
+			// Keep the client's spelling in Model for request rewriting, but use
+			// one routing and accounting identity for both names of a peer model.
+			if _, local := cfg.Models[data.ModelID]; !local {
+				if peer, model, ok := cfg.ResolvePeerModel(data.ModelID); ok {
+					data.ModelID = config.PeerModelFQN(peer, model)
+					r = r.WithContext(swaputil.SetContext(r.Context(), data))
+				}
+			}
+
 			// Buffer the request body/headers for capture before dispatch
 			// consumes them.
 			cf := captureFieldsFor(checkPath)
@@ -82,15 +91,27 @@ func CreateMetricsMiddleware(mm *metricsMonitor, cfg config.Config) chain.Middle
 
 			// The router or peer proxy fills the hint in while dispatching:
 			// where the request went and what kind of server answered it.
-			ctx, _ := hint.New(r.Context())
+			ctx, route := hint.New(r.Context())
 			r = r.WithContext(ctx)
 
 			recorder := newBodyCopier(w)
 			if websocket {
 				recorder.realtime = newRealtimeSession()
 			}
-			// For a websocket this returns when the session ends.
-			next.ServeHTTP(recorder, r)
+			price := mm.prices.resolve(cfg, data.ModelID, mm.prices.selection(data.ModelID))
+			if price.Rates != nil && (task == hint.TaskChat || task == hint.TaskEmbedding || task == hint.TaskRerank) {
+				r.Header.Set("Accept-Encoding", "identity")
+				pw := &priceWriter{responseBodyCopier: recorder, rates: *price.Rates, hint: route, path: checkPath, inputOnly: task != hint.TaskChat}
+				if err := includeStreamUsage(r, checkPath); err != nil {
+					http.Error(recorder, "could not read request body", http.StatusBadRequest)
+				} else {
+					next.ServeHTTP(pw, r)
+					pw.finish()
+				}
+			} else {
+				// For a websocket this returns when the session ends.
+				next.ServeHTTP(recorder, r)
+			}
 			// A request abandoned before any response was written must not be
 			// filed as a successful (empty-body) metric. See #1029.
 			swaputil.MarkClientClosed(recorder, r)

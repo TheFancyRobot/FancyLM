@@ -18,6 +18,7 @@ import (
 	"github.com/TheFancyRobot/FancyLM/internal/event"
 	"github.com/TheFancyRobot/FancyLM/internal/hint"
 	"github.com/TheFancyRobot/FancyLM/internal/logmon"
+	"github.com/TheFancyRobot/FancyLM/internal/pricing"
 	"github.com/TheFancyRobot/FancyLM/internal/server/usage"
 	"github.com/TheFancyRobot/FancyLM/internal/store"
 	"github.com/TheFancyRobot/FancyLM/internal/swaputil"
@@ -47,6 +48,7 @@ func (e ActivityLogEvent) Type() uint32 {
 // old captures to be deleted. The total can briefly exceed maxCaptureBytes
 // while a prune is pending.
 type metricsMonitor struct {
+	prices          priceBook
 	store           store.Store
 	maxMetrics      int
 	logger          *logmon.Monitor
@@ -354,6 +356,7 @@ func (mp *metricsMonitor) record(modelID string, task hint.Task, r *http.Request
 	if u, err := usage.Extract(upstream, r.URL.Path, recorder.Header().Get("Content-Type"), body, recorder.StartTime()); err != nil {
 		mp.logger.Warnf("metrics: %v, path=%s, recording minimal metrics", err, r.URL.Path)
 	} else if u.Found {
+		tm.Cost = recorder.cost
 		tm.Tokens = u.Tokens
 		tm.DurationMs = u.DurationMs
 	}
@@ -500,6 +503,7 @@ func filterAcceptEncoding(acceptEncoding string) string {
 // responseBodyCopier tees the upstream response to the client while buffering
 // it for metrics parsing. Status defaults to 200 until WriteHeader is called.
 type responseBodyCopier struct {
+	cost *pricing.Amount
 	http.ResponseWriter
 	body        *bytes.Buffer
 	tee         io.Writer

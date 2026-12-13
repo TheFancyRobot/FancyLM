@@ -15,7 +15,7 @@ of this project.
 
 ## Opening pull requests
 
-- Squash all commits first.
+- Pull requests may include multiple commits. Squashing is optional.
 - The PR's title and body should match the first line and body of the commit message format.
 - It is encouraged to disclose if and which model was used to write the contribution.
 - Use the strongest development model you have available. Opus, Sol, GLM5.3 class

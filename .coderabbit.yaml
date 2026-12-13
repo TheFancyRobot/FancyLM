@@ -24,12 +24,13 @@ reviews:
         mode: "warning"
         instructions: |
           Apply CONTRIBUTING.md and docs/development/commit-rules.md to the
-          pull request's commit list and metadata. Check that the PR contains
-          one squashed commit, with a clear area-prefixed subject, a blank
-          line, and a body explaining the change. Check that commit message
+          pull request's commit list and metadata. Multiple commits are
+          welcome. Check each commit for a clear area-prefixed subject,
+          a blank line, and a body explaining the change. Check that message
           lines are at most 80 characters and that issue references use
           "fix: #123" for resolved issues and "update: #123" for partial work.
-          Check that the PR title and body match the commit subject and body.
+          Check that the PR title and body use the same format and summarize
+          the full set of changes.
           Report the commit SHA and the specific rule for each violation.
           Model disclosure and opening an issue for new functionality are
           encouraged. Missing either is acceptable, and small bug fixes may

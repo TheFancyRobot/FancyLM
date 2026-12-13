@@ -4,11 +4,14 @@ import (
 	"math"
 	"sort"
 	"time"
+
+	"github.com/TheFancyRobot/FancyLM/internal/pricing"
 )
 
 // TokenMetrics holds token usage and performance metrics. Every upstream's
 // numbers are normalized to the meanings below; -1 means not reported.
 type TokenMetrics struct {
+	CacheWriteTokens int `json:"cache_write_tokens,omitempty"`
 	// CachedTokens is the part of InputTokens served from the prompt cache
 	// instead of being processed.
 	CachedTokens int `json:"cache_tokens"`
@@ -35,10 +38,11 @@ type TokenMetrics struct {
 
 // ActivityLogEntry represents parsed token statistics from llama-server logs.
 type ActivityLogEntry struct {
-	ID        int       `json:"id"`
-	Timestamp time.Time `json:"timestamp"`
-	Src       string    `json:"src"`
-	Model     string    `json:"model"`
+	Cost      *pricing.Amount `json:"cost,omitempty"`
+	ID        int             `json:"id"`
+	Timestamp time.Time       `json:"timestamp"`
+	Src       string          `json:"src"`
+	Model     string          `json:"model"`
 	// Task is the kind of inference (chat, embedding, ...); see hint.Task.
 	Task string `json:"task,omitempty"`
 	// Route is "local" or "peer"; PeerID names the peer for peer requests.
@@ -115,6 +119,7 @@ var activitySortKeys = []string{
 	"prompt_speed",
 	"gen_speed",
 	"duration",
+	"cost",
 }
 
 // ActivitySortKeys returns the sort keys accepted by ActivityQuery.Sort.
@@ -155,8 +160,17 @@ type ActivityStatsQuery struct {
 	Model string
 }
 
+type ModelCost struct {
+	Model    string  `json:"model"`
+	Requests int     `json:"requests"`
+	CostUSD  float64 `json:"cost"`
+}
+
 // ActivityStats are aggregate totals and speed histograms over activity rows.
 type ActivityStats struct {
+	TotalCostUSD        float64        `json:"total_cost"`
+	PricedRequests      int            `json:"priced_requests"`
+	ModelCosts          []ModelCost    `json:"model_costs,omitempty"`
 	TotalRequests       int            `json:"total_requests"`
 	TotalInputTokens    int            `json:"total_input_tokens"`
 	TotalOutputTokens   int            `json:"total_output_tokens"`

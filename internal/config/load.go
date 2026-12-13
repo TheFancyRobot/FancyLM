@@ -80,6 +80,17 @@ func loadConfigFromReader(r io.Reader, library []modellibrary.Model) (Config, er
 		return Config{}, err
 	}
 
+	if err := config.PriceSync.Validate(); err != nil {
+		return Config{}, err
+	}
+	for id, rates := range config.Pricing {
+		if id == "" || strings.TrimSpace(id) != id {
+			return Config{}, fmt.Errorf("pricing requires a model ID")
+		}
+		if err := rates.Validate(); err != nil {
+			return Config{}, fmt.Errorf("pricing for %q: %w", id, err)
+		}
+	}
 	if err := config.preparePlacement(); err != nil {
 		return Config{}, err
 	}

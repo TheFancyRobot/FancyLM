@@ -80,6 +80,17 @@ The change takes effect on the next model load. Named engines require a
 router built from this checkout or the `:latest` image. The original `:v1`
 image in Compose predates this feature.
 
+### Track model costs
+
+Open **Models → Local → Configure → Token pricing** to enter USD rates
+or follow a provider price. Set `priceSync.enabled: true` to match local
+models automatically using median market rates. **Activity** shows request estimates
+and totals by model. Saved rates and totals survive restarts. For individual
+request history, keep `store.path` on persistent storage. The Compose example
+uses `/app/catalog.sqlite` in its named volume.
+See [token pricing](docs/kb/guides/operations/token-pricing.md)
+for YAML, cache accounting and streaming responses.
+
 ### Route to a running engine
 
 To route to an already running service, use a peer. For example, if a llama.cpp container named `backend` serves the model alias `stories` on port 8080, put both containers on the same Docker network and save this as `config.yaml`:

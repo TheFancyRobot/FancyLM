@@ -8,6 +8,12 @@
         "models"
     ],
     "definitions": {
+        "tokenRate": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1000000,
+            "multipleOf": 0.000001
+        },
         "macros": {
             "type": "object",
             "additionalProperties": {
@@ -168,6 +174,46 @@
             "minimum": 15,
             "default": 120,
             "description": "Number of seconds to wait for a model to be ready to serve requests. When the health check reports loading progress, the countdown restarts each time the progress value changes."
+        },
+        "priceSync": {
+            "type": "object",
+            "description": "Match local model IDs to public token prices. Explicit mappings also enable periodic refresh.",
+            "additionalProperties": false,
+            "properties": {
+                "enabled": {"type": "boolean", "default": false},
+                "strategy": {"type": "string", "enum": ["median", "cheapest", "preferred", "explicit"], "description": "Defaults to median, or preferred when a provider list is configured."},
+                "huggingFace": {"type": "boolean", "default": false, "description": "Allow public Hugging Face model card lookups for unresolved repository IDs."},
+                "families": {
+                    "type": "object",
+                    "description": "Normalized lowercase family names mapped to exact price keys for approved equivalents.",
+                    "propertyNames": {"pattern": "^[^A-Z/ ]+$"},
+                    "additionalProperties": {"type": "string", "minLength": 1}
+                },
+                "intervalHours": {"type": "integer", "minimum": 0, "maximum": 8760, "default": 24, "description": "Hours between refreshes. Zero uses the daily default."},
+                "providers": {"type": "array", "items": {"type": "string", "pattern": "^[^/ ]+$"}, "description": "Preferred provider prefixes in order, used to resolve ambiguous matches."},
+                "mappings": {
+                    "type": "object",
+                    "description": "Resolved model IDs mapped to exact price keys.",
+                    "propertyNames": {"minLength": 1},
+                    "additionalProperties": {"type": "string", "minLength": 1}
+                }
+            }
+        },
+        "pricing": {
+            "type": "object",
+            "description": "Flat USD rates per million tokens by resolved model ID. Missing cache rates inherit input.",
+            "propertyNames": {"minLength": 1},
+            "additionalProperties": {
+                "type": "object",
+                "required": ["input", "output"],
+                "additionalProperties": false,
+                "properties": {
+                    "input": {"$ref": "#/definitions/tokenRate"},
+                    "output": {"$ref": "#/definitions/tokenRate"},
+                    "cacheRead": {"$ref": "#/definitions/tokenRate"},
+                    "cacheWrite": {"$ref": "#/definitions/tokenRate"}
+                }
+            }
         },
         "engines": {
             "type": "object",

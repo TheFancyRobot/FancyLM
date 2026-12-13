@@ -8,12 +8,17 @@ import (
 	"context"
 
 	"github.com/TheFancyRobot/FancyLM/internal/modellibrary"
+	"github.com/TheFancyRobot/FancyLM/internal/pricing"
 )
 
 // Store is the root of data access. It groups one repository per kind of
 // persisted data and owns the lifecycle of the databases behind them.
 // Captures live in their own database, separate from activity and cache.
 type Store interface {
+	PriceCatalog(context.Context) (pricing.Snapshot, error)
+	SavePriceCatalog(context.Context, pricing.Snapshot) error
+	ModelPriceMappings(context.Context) (map[string]string, error)
+	ModelPricing(context.Context) (map[string]pricing.Rates, error)
 	ModelEngines(context.Context) (map[string]string, error)
 	ModelLabels(context.Context) (map[string]string, error)
 	SaveModelSettings(context.Context, string, ModelSettings) error
@@ -41,6 +46,9 @@ type Store interface {
 }
 
 type ModelSettings struct {
+	PriceMapping         *string
+	UpdatePricing        bool
+	Pricing              *pricing.Rates
 	Engine               *string // nil preserves the selection, empty restores the YAML default
 	Label                string
 	Seconds              *int
@@ -60,6 +68,7 @@ type ActivityRepository interface {
 	List(ctx context.Context, query ActivityQuery) (ActivityPage, error)
 
 	// Stats aggregates totals and speed histograms over the matching entries.
+	// Persisted model spend can outlive the in-memory activity rows.
 	Stats(ctx context.Context, query ActivityStatsQuery) (ActivityStats, error)
 
 	// Prune deletes all but the newest maxRows entries. A maxRows of zero or
