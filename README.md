@@ -40,31 +40,38 @@ docker run --rm -p 127.0.0.1:8080:8080 ghcr.io/thefancyrobot/fancylm:v1
 
 ### Run on-demand engines with Docker Compose
 
-On a Linux ROCm host, run `./docker/build-container.sh` from this checkout
-to tag a local build as `ghcr.io/thefancyrobot/fancylm:latest` for Compose.
-Set the path to a GGUF file on the host. Stop the empty example container
-first if it is using port 8080. The [Compose file](docker/compose.yaml) starts one
-engine-free router. It uses the same GPU planner and idle timeouts as the native
-service. Access to the Docker socket gives the router control of the host daemon,
-so use trusted configurations and engine images.
+The [Compose file](docker/compose.yaml) starts one engine-free router. Compose
+pulls `ghcr.io/thefancyrobot/fancylm:v1` if it is missing locally. No source
+build or native service is required. Stop the standalone example above if it
+is still running.
+
+On a Linux ROCm host, run these commands from the repository root. Replace the
+example path with an absolute path to a GGUF file. Pull the separate engine
+image before the first request. The router controls the host Docker daemon
+through its socket, so use trusted configurations and engine images.
 
 ```sh
 export FANCYLM_MODEL_FILE=/srv/models/chat.gguf
 export FANCYLM_DOCKER_GID=$(stat -c %g /var/run/docker.sock)
 docker pull ghcr.io/ggml-org/llama.cpp:server-rocm
 docker compose -f docker/compose.yaml up -d --wait
+docker compose -f docker/compose.yaml ps
 ```
 
 Select `local-chat` in the [dashboard](http://127.0.0.1:8080/ui/) or send it a
 request at `/v1/chat/completions`. The first request starts a separate worker
 container. Five idle minutes unload it.
 
-For an existing catalog, set `FANCYLM_CONFIG_FILE` to the absolute path of
-your YAML file before running Compose. Configure `gpuPlacement.docker` as in
-[the ROCm example](docker/placement.rocm.yaml). Only that example needs
-`FANCYLM_MODEL_FILE`. Set `FANCYLM_PUBLISH` to change the host address and port
-from `127.0.0.1:8080`. Compose keeps files under `/app` in a named volume,
-including the example's SQLite database. [GPU placement and engine image requirements](docs/kb/guides/routing/gpu-placement.md#docker-managed-engines)
+For an existing catalog, set `FANCYLM_CONFIG_FILE` to its absolute host path
+in place of `FANCYLM_MODEL_FILE` before starting Compose. Configure
+`gpuPlacement.docker` as in [the ROCm example](docker/placement.rocm.yaml)
+and pull the engine images named in your catalog. Keep the socket group ID
+and any host-specific paths in `docker/.env` to reuse them across restarts.
+`FANCYLM_PUBLISH` defaults to `127.0.0.1:8080`. Compose keeps files under
+`/app` in a named volume, including the example's SQLite database.
+
+After a request, check `/api/placement` for the model's assigned cards and
+`simulated: false`. See [GPU placement and engine image requirements](docs/kb/guides/routing/gpu-placement.md#docker-managed-engines).
 
 ### Route to a running engine
 
@@ -84,7 +91,7 @@ docker run --rm --network model-services -p 127.0.0.1:8080:8080 \
 
 Use the network name you assigned to the backend. Clients select `engine/stories`. On Kubernetes the chart can also launch a separately configured backend pod on demand. [Helm installation and model configuration](cmd/kubeswap/chart/README.md)
 
-Run `./docker/test-integration.sh cpu` and `./docker/test-integration.sh rocm` after the local build to test real requests with upstream llama.cpp images and a small test model. Both run on CPU-only hosts. On a ROCm host, `ROCM_GPU=1 ./docker/test-integration.sh rocm` also checks physical GPU selection, sibling inference and teardown. Bundled engine images are local developer builds only.
+For development, `./docker/build-container.sh` builds the checkout as `ghcr.io/thefancyrobot/fancylm:latest`. Run `./docker/test-integration.sh cpu` and `./docker/test-integration.sh rocm` to test that build with upstream llama.cpp images and a small test model. Both run on CPU-only hosts. On a ROCm host, `ROCM_GPU=1 ./docker/test-integration.sh rocm` also checks physical GPU selection, sibling inference and teardown. Bundled engine images are local developer builds only.
 
 ## Try it without a GPU
 

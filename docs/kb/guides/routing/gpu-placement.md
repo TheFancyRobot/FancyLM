@@ -4,7 +4,7 @@ summary: Configure a model once, choose cards from live free memory, and inspect
 category: guides
 tags: [routing, gpu, placement, vram, llama.cpp, vllm, sglang]
 config_keys: [gpuPlacement, gpuPlacement.waitSeconds, gpuPlacement.idleWorkerURL, gpuPlacement.docker, models.*.placement, globalTTL, models.*.ttl]
-updated: 2026-12-12
+updated: 2026-12-13
 ---
 
 # Dynamic GPU placement
@@ -83,8 +83,10 @@ models:
       context: 4096
 ```
 
-Pull the engine image on the host first. The [Compose quick start](../../../../README.md#run-on-demand-engines-with-docker-compose)
-mounts the Docker socket and uses `FANCYLM_DOCKER_GID` for its group ID.
+The [Compose quick start](../../../../README.md#run-on-demand-engines-with-docker-compose)
+pulls the published `ghcr.io/thefancyrobot/fancylm:v1` router if it is missing.
+Pull each engine image on the host before starting a model. Compose mounts the
+Docker socket and uses `FANCYLM_DOCKER_GID` for its group ID.
 Set `FANCYLM_CONFIG_FILE` to your catalog's absolute host path and
 `FANCYLM_PUBLISH` to the desired host address and port (default `127.0.0.1:8080`).
 Use `store.path: /app/catalog.sqlite` to keep settings and activity in the Compose volume.

@@ -1,8 +1,8 @@
 name: fancylm
 services:
   router:
-    image: ghcr.io/thefancyrobot/fancylm:latest
-    pull_policy: never
+    image: ghcr.io/thefancyrobot/fancylm:v1
+    pull_policy: missing
     ports:
       - "${FANCYLM_PUBLISH:-127.0.0.1:8080}:8080"
     group_add:

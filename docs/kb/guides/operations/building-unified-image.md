@@ -3,15 +3,16 @@ title: Building the unified FancyLM image
 summary: How the unified image is assembled from per-project Dockerfiles, how to build it and select the source revision, add an engine, and verify kubeswap is inside.
 category: guides
 tags: [kubeswap, unified-image, docker, build, llama-server, sd-server, whisper, audiocpp, custom-engine]
-updated: 2026-09-12
+updated: 2026-12-13
 ---
 
 # Building the unified FancyLM image
 
-The default FancyLM container is engine-free. Use `./docker/build-container.sh`
-to build the router. For an optional local development image containing several
-engines, use the unified build below. To use it as a Kubernetes backend,
-load the resulting image onto the nodes that will run the backend pods.
+The [Compose quick start](../../../../README.md#run-on-demand-engines-with-docker-compose)
+uses the published engine-free FancyLM v1 image. To build the router from
+source for development, run `./docker/build-container.sh`. The optional
+unified build below bundles several engines. To use it as a Kubernetes
+backend, load the resulting image onto the nodes that will run the backend pods.
 
 ## The three flavours
 
