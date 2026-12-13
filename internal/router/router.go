@@ -60,6 +60,7 @@ type PeerRouter interface {
 type LocalRouter interface {
 	SetPerformance(*perf.Controller)
 	SetIdleTimeout(string, int)
+	SetEngineOverride(string, string)
 	ModelRuntime(string) ModelRuntime
 	GPUCards(context.Context) []placement.Card
 	Router

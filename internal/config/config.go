@@ -209,21 +209,22 @@ func (c *ProfileConfig) UnmarshalYAML(value *yaml.Node) error {
 }
 
 type Config struct {
-	GPUPlacement       GPUPlacement      `yaml:"gpuPlacement"`
-	Tailcat            *TailcatConfig    `yaml:"tailcat"`
-	HealthCheckTimeout int               `yaml:"healthCheckTimeout"`
-	LogRequests        bool              `yaml:"logRequests"`
-	LogLevel           string            `yaml:"logLevel"`
-	LogTimeFormat      string            `yaml:"logTimeFormat"`
-	LogToStdout        string            `yaml:"logToStdout"`
-	MetricsMaxInMemory int               `yaml:"metricsMaxInMemory"`
-	CaptureBuffer      int               `yaml:"captureBuffer"`
-	Store              *Store            `yaml:"store"`
-	UI                 UIConfig          `yaml:"ui"`
-	Performance        PerformanceConfig `yaml:"performance"`
-	HelpAgent          HelpAgentConfig   `yaml:"helpagent"`
-	GlobalTTL          int               `yaml:"globalTTL"`
-	UnloadTimeout      int               `yaml:"unloadTimeout"`
+	Engines            map[string]NamedEngine `yaml:"engines,omitempty"`
+	GPUPlacement       GPUPlacement           `yaml:"gpuPlacement"`
+	Tailcat            *TailcatConfig         `yaml:"tailcat"`
+	HealthCheckTimeout int                    `yaml:"healthCheckTimeout"`
+	LogRequests        bool                   `yaml:"logRequests"`
+	LogLevel           string                 `yaml:"logLevel"`
+	LogTimeFormat      string                 `yaml:"logTimeFormat"`
+	LogToStdout        string                 `yaml:"logToStdout"`
+	MetricsMaxInMemory int                    `yaml:"metricsMaxInMemory"`
+	CaptureBuffer      int                    `yaml:"captureBuffer"`
+	Store              *Store                 `yaml:"store"`
+	UI                 UIConfig               `yaml:"ui"`
+	Performance        PerformanceConfig      `yaml:"performance"`
+	HelpAgent          HelpAgentConfig        `yaml:"helpagent"`
+	GlobalTTL          int                    `yaml:"globalTTL"`
+	UnloadTimeout      int                    `yaml:"unloadTimeout"`
 
 	SuppressThinkingTags bool `yaml:"suppressThinkingTags"`
 

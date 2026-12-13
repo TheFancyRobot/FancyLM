@@ -29,7 +29,7 @@ func (c *Config) addLibraryModels(files []modellibrary.Model) error {
 			names[alias] = true
 		}
 		if p := m.Placement; p != nil && p.Path != "" {
-			engine := p.Engine
+			engine := c.engineType(p.Engine)
 			if engine == "" {
 				engine = "llama.cpp"
 			}

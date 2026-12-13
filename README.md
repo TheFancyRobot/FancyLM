@@ -73,6 +73,13 @@ and any host-specific paths in `docker/.env` to reuse them across restarts.
 After a request, check `/api/placement` for the model's assigned cards and
 `simulated: false`. See [GPU placement and engine image requirements](docs/kb/guides/routing/gpu-placement.md#docker-managed-engines).
 
+To use different Docker images for different models, define
+[named engines](docs/kb/guides/routing/gpu-placement.md#named-docker-engines)
+in your catalog. Select a runtime under **Models → Local → Configure**.
+The change takes effect on the next model load. Named engines require a
+router built from this checkout or the `:latest` image. The original `:v1`
+image in Compose predates this feature.
+
 ### Route to a running engine
 
 To route to an already running service, use a peer. For example, if a llama.cpp container named `backend` serves the model alias `stories` on port 8080, put both containers on the same Docker network and save this as `config.yaml`:

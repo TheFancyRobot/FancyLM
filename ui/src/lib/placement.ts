@@ -9,6 +9,9 @@ export type GPUCard = {
 
 export type ModelRuntime = {
   engine?: string;
+  engineOptions?: string[];
+  engineOverride?: string;
+  defaultEngine?: string;
   path?: string;
   labelOverride?: string;
   defaultLabel?: string;

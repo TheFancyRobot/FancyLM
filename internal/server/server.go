@@ -311,6 +311,17 @@ func New(cfg config.Config, logs *logmon.Group, perfCtl *perf.Controller, st sto
 		local.Shutdown(time.Second)
 		return nil, fmt.Errorf("loading model labels: %w", err)
 	}
+	engines, err := st.ModelEngines(context.Background())
+	if err != nil {
+		local.Shutdown(time.Second)
+		return nil, fmt.Errorf("loading model engines: %w", err)
+	}
+	for id, name := range engines {
+		// A catalog edit can remove a runtime or change a model's format.
+		if slices.Contains(cfg.EngineOptions(id), name) {
+			local.SetEngineOverride(id, name)
+		}
+	}
 	shutdownCtx, shutdownFn := context.WithCancel(context.Background())
 	s := &Server{
 		cfg:           cfg,

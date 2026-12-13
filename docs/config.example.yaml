@@ -183,6 +183,15 @@ sendLoadingState: true
 #   all fields except for Id so chat UIs can use the alias equivalent to the original.
 includeAliasesInList: false
 
+# Use a named Docker engine by setting placement.engine to llama-vulkan.
+# engines:
+#   llama-vulkan:
+#     type: llama.cpp
+#     image: ghcr.io/ggml-org/llama.cpp:server-vulkan
+#     volumes: ["/srv/models:/models:ro"]
+#     devices: [/dev/dri]
+#     env: [VK_DRIVER_FILES=/usr/share/vulkan/icd.d/radeon_icd.json]
+
 # gpuPlacement: dynamic launch settings for models with a placement block.
 # gpuPlacement:
 #   reserveMiB: 1024

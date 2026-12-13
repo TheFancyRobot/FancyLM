@@ -99,6 +99,7 @@ func (s *stubRouter) Unload(timeout time.Duration, models ...string) {
 	}
 }
 func (*stubRouter) SetPerformance(*perf.Controller)           {}
+func (*stubRouter) SetEngineOverride(string, string)          {}
 func (*stubRouter) SetIdleTimeout(string, int)                {}
 func (*stubRouter) GPUCards(context.Context) []placement.Card { return nil }
 func (*stubRouter) ModelRuntime(string) router.ModelRuntime   { return router.ModelRuntime{} }

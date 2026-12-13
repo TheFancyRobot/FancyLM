@@ -3,7 +3,7 @@ title: Dynamic GPU placement
 summary: Configure a model once, choose cards from live free memory, and inspect worker assignments and idle timeouts.
 category: guides
 tags: [routing, gpu, placement, vram, llama.cpp, vllm, sglang]
-config_keys: [gpuPlacement, gpuPlacement.waitSeconds, gpuPlacement.idleWorkerURL, gpuPlacement.docker, models.*.placement, globalTTL, models.*.ttl]
+config_keys: [engines, models.*.placement.engine, gpuPlacement, gpuPlacement.waitSeconds, gpuPlacement.idleWorkerURL, gpuPlacement.docker, models.*.placement, globalTTL, models.*.ttl]
 updated: 2026-12-13
 ---
 
@@ -114,6 +114,51 @@ AMD hosts can supply physical VRAM readings from sysfs. Check
 `GET /api/placement` if a request waits for fresh readings. An image
 lookup error means the router cannot reach its daemon or the image is
 missing there.
+
+## Named Docker engines
+
+Give each runtime a name under `engines` to use multiple images with the
+same placement adapter. On a Linux AMD host, pull both images first and
+mount the same GGUF at the same worker path in each image.
+
+```yaml
+engines:
+  llama-rocm:
+    type: llama.cpp
+    image: ghcr.io/ggml-org/llama.cpp:server-rocm
+    devices: [/dev/kfd, /dev/dri]
+    volumes: ["/srv/models:/models:ro"]
+  llama-vulkan:
+    type: llama.cpp
+    image: ghcr.io/ggml-org/llama.cpp:server-vulkan
+    devices: [/dev/dri]
+    volumes: ["/srv/models:/models:ro"]
+    env: [VK_DRIVER_FILES=/usr/share/vulkan/icd.d/radeon_icd.json]
+models:
+  chat:
+    placement:
+      engine: llama-rocm
+      executable: /app/llama-server
+      path: /models/chat.gguf
+      context: 4096
+```
+
+The name selects the image, mounts, devices, optional `gpus` and `env`
+for both probe and worker. Model environment values take precedence.
+Key any manual `gpuPlacement.devices` mapping by the runtime name.
+Built-in names remain reserved and still use `gpuPlacement.docker` or
+the native launcher. Unknown names fail configuration validation.
+
+Open **Models → Local → Configure → Inference engine** to save a choice
+for one model. GGUF models offer named llama.cpp runtimes. Compatible
+checkpoint models offer named vLLM and SGLang runtimes. The dashboard
+only selects administrator-defined names. Check the paths and image
+compatibility before switching. Missing files or images fail at load time.
+
+The choice persists in the settings database. A running worker keeps serving
+until unloaded. The next cold start uses the saved choice. Select **Use
+configured engine** to clear it. If a saved name disappears or becomes
+incompatible, FancyLM uses the model's configured engine.
 
 ## Dashboard model configuration
 

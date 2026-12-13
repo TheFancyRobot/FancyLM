@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -125,6 +126,7 @@ func (s *Server) handleModelSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
+		Engine               json.RawMessage `json:"engine"`
 		Label                *string         `json:"label"`
 		Seconds              json.RawMessage `json:"seconds"`
 		SuppressThinkingTags json.RawMessage `json:"suppressThinkingTags"`
@@ -143,6 +145,14 @@ func (s *Server) handleModelSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	settings := store.ModelSettings{Label: label, Seconds: seconds}
+	if body.Engine != nil {
+		var name string
+		if json.Unmarshal(body.Engine, &name) != nil || (name != "" && !slices.Contains(s.cfg.EngineOptions(id), name)) {
+			http.Error(w, "choose a compatible configured engine or reset to the default", http.StatusBadRequest)
+			return
+		}
+		settings.Engine = &name
+	}
 	if body.SuppressThinkingTags != nil {
 		settings.UpdateThinkingTags = true
 		if json.Unmarshal(body.SuppressThinkingTags, &settings.SuppressThinkingTags) != nil {
@@ -164,6 +174,9 @@ func (s *Server) handleModelSettings(w http.ResponseWriter, r *http.Request) {
 		delete(s.labels, id)
 	} else {
 		s.labels[id] = label
+	}
+	if settings.Engine != nil {
+		s.local.SetEngineOverride(id, *settings.Engine)
 	}
 	s.applyIdle(id, seconds)
 	s.idleMu.Unlock()

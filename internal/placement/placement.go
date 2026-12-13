@@ -75,16 +75,18 @@ type Resident struct {
 	LastUse time.Time      `json:"-"`
 }
 type Launch struct {
-	docker *dockerRuntime
-	Argv   []string          `json:"argv"`
-	Env    map[string]string `json:"env"`
-	Needs  map[string]int    `json:"needs"`
-	Evict  []string          `json:"evict"`
+	Engine    string `json:"-"`
+	engineEnv []string
+	docker    *dockerRuntime
+	Argv      []string          `json:"argv"`
+	Env       map[string]string `json:"env"`
+	Needs     map[string]int    `json:"needs"`
+	Evict     []string          `json:"evict"`
 }
 
 // WorkerCommand applies the plan in the same environment that produced it.
 func (l *Launch) WorkerCommand(ctx context.Context, modelEnv []string) (*exec.Cmd, func(), error) {
-	env := slices.Clone(modelEnv)
+	env := slices.Concat(l.engineEnv, modelEnv)
 	for key, value := range l.Env {
 		env = append(env, key+"="+value)
 	}
@@ -98,6 +100,7 @@ func (l *Launch) WorkerCommand(ctx context.Context, modelEnv []string) (*exec.Cm
 
 // Planner remembers an unsuccessful fit for the duration of one model's cold start.
 type Planner struct {
+	Engines  map[string]config.NamedEngine
 	lastMiss []byte
 	docker   *dockerRuntime
 }
@@ -120,7 +123,14 @@ func (p *Planner) Propose(ctx context.Context, cfg config.GPUPlacement, id strin
 	for i := range cards {
 		cards[i].Sampled = time.Time{}
 	}
-	payload, err := json.Marshal(map[string]any{"name": id, "model": m.Placement, "port": port, "cards": cards, "idle": idle, "margin": cfg.ReserveMiB, "mapping": cfg.Devices[m.Placement.Engine]})
+	profile := *m.Placement
+	engine, docker := cfg.Docker[profile.Engine]
+	named, ok := p.Engines[profile.Engine]
+	if ok {
+		profile.Engine = named.Type
+		engine, docker = named.DockerEngine, true
+	}
+	payload, err := json.Marshal(map[string]any{"name": id, "model": profile, "port": port, "cards": cards, "idle": idle, "margin": cfg.ReserveMiB, "mapping": cfg.Devices[m.Placement.Engine]})
 	if err != nil {
 		return nil, err
 	}
@@ -132,7 +142,7 @@ func (p *Planner) Propose(ctx context.Context, cfg config.GPUPlacement, id strin
 		python = "python3"
 	}
 	var cmd *exec.Cmd
-	if engine, ok := cfg.Docker[m.Placement.Engine]; ok {
+	if docker {
 		if p.docker == nil {
 			p.docker, err = resolveDockerRuntime(ctx, engine, python, id)
 			if err != nil {
@@ -140,7 +150,7 @@ func (p *Planner) Propose(ctx context.Context, cfg config.GPUPlacement, id strin
 			}
 		}
 		var cleanup func()
-		cmd, cleanup, err = p.docker.command(ctx, "probe", []string{python, "-c", adapter}, m.Env, payload)
+		cmd, cleanup, err = p.docker.command(ctx, "probe", []string{python, "-c", adapter}, slices.Concat(named.Env, m.Env), payload)
 		if err != nil {
 			return nil, err
 		}
@@ -169,6 +179,8 @@ func (p *Planner) Propose(ctx context.Context, cfg config.GPUPlacement, id strin
 		return nil, nil
 	}
 	p.lastMiss = nil
+	launch.Engine = m.Placement.Engine
+	launch.engineEnv = named.Env
 	launch.docker = p.docker
 	return &launch, nil
 }

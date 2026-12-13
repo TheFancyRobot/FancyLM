@@ -252,7 +252,13 @@
       </div>
       {#if runtime || badges.length > 0 || model.unlisted}
         <div class="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm leading-snug text-muted-foreground">
-          {#if runtime?.engine}<span>{runtime.engine}</span>{/if}
+          {#if runtime?.engine}
+            {@const nextEngine = runtime.engineOverride ?? runtime.defaultEngine}
+            <span class="wrap-anywhere">{runtime.engine}</span>
+            {#if nextEngine && nextEngine !== runtime.engine}
+              <span class="wrap-anywhere font-medium text-foreground">Next load: {nextEngine}</span>
+            {/if}
+          {/if}
           {#if runtime}
             <span title={`${runtime.seconds} seconds (${runtime.source})`}>
               Idle timeout <span class="font-medium text-foreground">{runtime.seconds === 0 ? "Disabled" : formatUptime(runtime.seconds * 1000)}</span>
