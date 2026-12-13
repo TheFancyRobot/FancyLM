@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/mostlygeek/llama-swap/internal/config"
+	"github.com/TheFancyRobot/FancyLM/internal/config"
 )
 
 func TestServer_RequestContextMiddleware(t *testing.T) {

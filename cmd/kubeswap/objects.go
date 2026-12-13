@@ -423,7 +423,7 @@ func deploymentSpecMatches(have *appsv1.Deployment, want *appsv1.Deployment) boo
 	// reserved for use by Kubernetes — e.g. deployment.kubernetes.io/
 	// revision, which the rollout controller adds to the Deployment's own
 	// annotations after every rollout — while kubeswap-owned keys
-	// (llama-swap.io/* and --annotation entries) are still compared
+	// (fancylm.io/* and --annotation entries) are still compared
 	// exactly.
 	if !stringMapEqual(have.Labels, want.Labels) {
 		return false
@@ -641,7 +641,7 @@ func stringMapEqual(a, b map[string]string) bool {
 // deployment.kubernetes.io/revision to a Deployment's own annotations
 // after each rollout, and kubectl apply adds
 // kubectl.kubernetes.io/last-applied-configuration; neither is a setting
-// kubeswap owns. kubeswap's keys are llama-swap.io/*, so ignoring keys
+// kubeswap owns. kubeswap's keys are fancylm.io/*, so ignoring keys
 // in the kubernetes.io and k8s.io domains still checks every
 // kubeswap-owned annotation exactly.
 func systemOwnedAnnotation(key string) bool {

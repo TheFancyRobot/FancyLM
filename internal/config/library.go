@@ -5,7 +5,7 @@ import (
 	"net/url"
 	"strconv"
 
-	"github.com/mostlygeek/llama-swap/internal/modellibrary"
+	"github.com/TheFancyRobot/FancyLM/internal/modellibrary"
 )
 
 // Append after macro expansion so directory changes never renumber YAML workers,

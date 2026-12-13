@@ -6,10 +6,10 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/mostlygeek/llama-swap/internal/config"
-	"github.com/mostlygeek/llama-swap/internal/logmon"
-	"github.com/mostlygeek/llama-swap/internal/process"
-	"github.com/mostlygeek/llama-swap/internal/swaputil"
+	"github.com/TheFancyRobot/FancyLM/internal/config"
+	"github.com/TheFancyRobot/FancyLM/internal/logmon"
+	"github.com/TheFancyRobot/FancyLM/internal/process"
+	"github.com/TheFancyRobot/FancyLM/internal/swaputil"
 )
 
 // defaultConcurrencyLimit caps simultaneous in-flight requests per model when
@@ -63,6 +63,9 @@ func NewFIFO(name string, logger *logmon.Monitor, planner Swapper, cfg config.Fi
 		managed[id] = mc.Placement != nil
 		costs[id] = mc.EvictCost
 		limit := defaultConcurrencyLimit
+		if mc.Placement != nil {
+			limit = max(1, mc.Placement.Parallel)
+		}
 		if mc.ConcurrencyLimit > 0 {
 			limit = mc.ConcurrencyLimit
 		}
@@ -227,14 +230,15 @@ func (s *FIFO) OnSwapDone(ev SwapDone) {
 	s.drainQueue()
 }
 
-// OnServeDone decrements the per-model in-flight count and, when that drops to
-// zero, retries the queue: requests whose swap was deferred because they would
-// have evicted this (now-idle) process can now proceed.
+// Each completed request opens a serving slot on a managed worker. When the
+// last request finishes, swaps waiting to evict that worker can proceed too.
 func (s *FIFO) OnServeDone(ev ServeDoneEvent) {
 	s.inFlight[ev.ModelID]--
 	s.release(ev.ModelID)
 	if s.inFlight[ev.ModelID] <= 0 {
 		delete(s.inFlight, ev.ModelID)
+	}
+	if s.managed[ev.ModelID] || s.inFlight[ev.ModelID] == 0 {
 		s.drainQueue()
 	}
 }
@@ -333,9 +337,12 @@ func (s *FIFO) OnShutdown(err error) {
 // grantHandler hands the caller a tracked handler for modelID and, only if the
 // caller was still there to receive it, bumps the in-flight count. Incrementing
 // when the grant failed would strand the counter and block future evictions.
-// Concurrency-limit rejection happens earlier in admit, before a request can
-// start the loading stream.
+// Managed workers queue overflow here, including waiters from a shared cold start.
 func (s *FIFO) grantHandler(req HandlerReq, modelID string) {
+	if s.servingAtLimit(modelID) {
+		s.enqueue(req)
+		return
+	}
 	if err := swaputil.SetReqData(req.Ctx, "fifo_priority", strconv.Itoa(s.cfg.Priority[req.Model])); err != nil {
 		s.logger.Debugf("failed to set fifo_priority metadata: %v", err)
 	}
@@ -358,7 +365,7 @@ func (s *FIFO) grantError(req HandlerReq, err error) {
 // one future serving slot until they serve, cancel while waiting, or receive a
 // post-admission error.
 func (s *FIFO) admit(req HandlerReq) bool {
-	if s.reserved[req.Model] >= s.limit(req.Model) {
+	if !s.managed[req.Model] && s.reserved[req.Model] >= s.limit(req.Model) {
 		s.rejectAdmission(req, swaputil.ConcurrencyLimitError{})
 		return false
 	}
@@ -367,6 +374,10 @@ func (s *FIFO) admit(req HandlerReq) bool {
 	}
 	s.reserved[req.Model]++
 	return true
+}
+
+func (s *FIFO) servingAtLimit(model string) bool {
+	return s.managed[model] && s.inFlight[model] >= s.limit(model)
 }
 
 func (s *FIFO) rejectAdmission(req HandlerReq, err error) {
@@ -463,6 +474,10 @@ func (s *FIFO) drainQueue() {
 	pending := s.queued
 	var remaining []HandlerReq
 	for _, req := range pending {
+		if s.servingAtLimit(req.Model) {
+			remaining = append(remaining, req)
+			continue
+		}
 		state, ok := s.effects.ModelState(req.Model)
 		if !ok {
 			s.grantError(req, ErrModelNotFound)

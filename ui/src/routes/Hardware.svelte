@@ -210,6 +210,6 @@
     </Tabs>
   {/if}
   <p class="text-xs text-muted-foreground">
-    Hardware detection is experimental. <a class="underline hover:text-foreground" href="https://github.com/mostlygeek/llama-swap/issues/977">Share feedback</a>.
+    Hardware detection is experimental. <a class="underline hover:text-foreground" href="https://github.com/TheFancyRobot/FancyLM/issues">Share feedback</a>.
   </p>
 </div>

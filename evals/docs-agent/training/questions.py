@@ -31,7 +31,7 @@ FIXTURE = HERE / "fixture" / "models.yaml"
 STOPWORDS = set(
     """a an and are as at be but by can do does for from how i if in is it its my
     of on or so that the their this to use using what when where which why will
-    with would you your llama swap""".split()
+    with would you your fancylm""".split()
 )
 
 STYLE = """Write them the way real users write: some terse, some with a little
@@ -95,7 +95,7 @@ def documents():
 
 def answerable_jobs(docs, count):
     for source, text in docs.items():
-        prompt = f"""Below is a page from the llama-swap documentation. Write {count} different questions a llama-swap user might ask that this page answers. Cover different parts of the page, not only the first section.
+        prompt = f"""Below is a page from the FancyLM documentation. Write {count} different questions a FancyLM user might ask that this page answers. Cover different parts of the page, not only the first section.
 
 {STYLE}
 
@@ -111,7 +111,7 @@ def config_jobs(chunk, count):
     blocks = [b for b in blocks if b.strip() and not b.startswith("models:")]
     for index in range(0, len(blocks), chunk):
         part = "".join(blocks[index : index + chunk])
-        prompt = f"""Below is part of the configuration running on a llama-swap server. Write {count} different questions asking about specific values in it, such as one model's ttl, aliases, filters, metadata or capabilities, or which models share some property. Refer to models by their exact ids and say "on this server", "here" or similar, so it is clear the question is about the running setup.
+        prompt = f"""Below is part of the configuration running on a FancyLM server. Write {count} different questions asking about specific values in it, such as one model's ttl, aliases, filters, metadata or capabilities, or which models share some property. Refer to models by their exact ids and say "on this server", "here" or similar, so it is clear the question is about the running setup.
 
 {STYLE}
 
@@ -138,11 +138,11 @@ def nonexistent_jobs(docs, batches, count):
         "routing and load balancing",
     ]
     for area in areas[:batches]:
-        prompt = f"""llama-swap is a proxy that swaps local AI model servers on demand. These are the topics its documentation covers:
+        prompt = f"""FancyLM is a proxy that swaps local AI model servers on demand. These are the topics its documentation covers:
 
 {topics}
 
-Write {count} different questions from users asking how to configure or use a feature in the area of {area} that llama-swap most likely does NOT have. Make them plausible, the kind of thing a user would assume exists.
+Write {count} different questions from users asking how to configure or use a feature in the area of {area} that FancyLM most likely does NOT have. Make them plausible, the kind of thing a user would assume exists.
 
 {STYLE}"""
         yield f"nonexistent/{area}", "nonexistent", prompt

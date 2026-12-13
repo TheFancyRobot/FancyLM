@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mostlygeek/llama-swap/internal/store"
+	"github.com/TheFancyRobot/FancyLM/internal/store"
 )
 
 func TestStore_ActivitySourcePrefixSortAndLegacyDefault(t *testing.T) {

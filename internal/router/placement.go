@@ -6,10 +6,10 @@ import (
 	"sort"
 	"time"
 
-	"github.com/mostlygeek/llama-swap/internal/perf"
-	"github.com/mostlygeek/llama-swap/internal/placement"
-	"github.com/mostlygeek/llama-swap/internal/process"
-	"github.com/mostlygeek/llama-swap/internal/swaputil"
+	"github.com/TheFancyRobot/FancyLM/internal/perf"
+	"github.com/TheFancyRobot/FancyLM/internal/placement"
+	"github.com/TheFancyRobot/FancyLM/internal/process"
+	"github.com/TheFancyRobot/FancyLM/internal/swaputil"
 )
 
 type idleEviction struct {
@@ -131,19 +131,23 @@ func (b *baseRouter) idleResidents(target string) []placement.Resident {
 
 func (b *baseRouter) startPlaced(ctx context.Context, id string, startup time.Duration) error {
 	p := b.processes[id].(*process.ProcessCommand)
-	waitCtx, cancel := context.WithTimeout(ctx, time.Duration(b.config.GPUPlacement.WaitSeconds)*time.Second)
-	defer cancel()
+	waitCtx := ctx
+	if seconds := b.config.GPUPlacement.WaitSeconds; seconds > 0 {
+		var cancel context.CancelFunc
+		waitCtx, cancel = context.WithTimeout(ctx, time.Duration(seconds)*time.Second)
+		defer cancel()
+	}
 	reason := "Waiting for placement"
 	p.SetWaitReason(reason)
 	defer p.SetWaitReason("")
-	var planner placement.Planner
+	var planner, sharedPlanner placement.Planner
 	for {
 		select {
 		case <-waitCtx.Done():
 			return fmt.Errorf("%w for %s: %s (%w)", swaputil.ErrPlacementUnavailable, id, reason, waitCtx.Err())
 		case b.startGPU <- struct{}{}:
 		}
-		started, detail, err := b.attemptPlacement(ctx, waitCtx, id, p, startup, &planner)
+		started, detail, err := b.attemptPlacement(ctx, waitCtx, id, p, startup, &planner, &sharedPlanner)
 		<-b.startGPU
 		if err != nil || started {
 			return err
@@ -160,7 +164,7 @@ func (b *baseRouter) startPlaced(ctx context.Context, id string, startup time.Du
 
 // Serialize cold starts through readiness, then require a post-load reading.
 // Already running models serve concurrently. A capacity wait releases the gate.
-func (b *baseRouter) attemptPlacement(ctx, waitCtx context.Context, id string, p *process.ProcessCommand, startup time.Duration, planner *placement.Planner) (bool, string, error) {
+func (b *baseRouter) attemptPlacement(ctx, waitCtx context.Context, id string, p *process.ProcessCommand, startup time.Duration, planner, sharedPlanner *placement.Planner) (bool, string, error) {
 	if p.State() == process.StateReady {
 		return true, "", nil
 	}
@@ -175,7 +179,29 @@ func (b *baseRouter) attemptPlacement(ctx, waitCtx context.Context, id string, p
 	if !fresh {
 		return false, "Waiting for fresh GPU memory readings", nil
 	}
-	l, err := planner.Propose(waitCtx, b.config.GPUPlacement, id, b.config.Models[id], cards, b.idleResidents(id))
+	cfg := b.config.GPUPlacement
+	local := b.idleResidents(id)
+	l, err := planner.Propose(waitCtx, cfg, id, b.config.Models[id], cards, local)
+	foreign := make(map[string]string)
+	if l == nil && err == nil && cfg.IdleWorkerURL != "" {
+		workers, ownerErr := placement.IdleWorkers(waitCtx, cfg.IdleWorkerURL)
+		if ownerErr != nil {
+			return false, "Waiting for idle worker inventory: " + ownerErr.Error(), nil
+		}
+		for _, worker := range workers {
+			token := worker.Model
+			key := "external:" + token
+			if token == "" || len(worker.Needs) == 0 || b.Handles(key) {
+				continue
+			}
+			foreign[key] = token
+			worker.Model = key
+			local = append(local, worker)
+		}
+		if len(foreign) > 0 {
+			l, err = sharedPlanner.Propose(waitCtx, cfg, id, b.config.Models[id], cards, local)
+		}
+	}
 	if err != nil {
 		if waitCtx.Err() != nil {
 			return false, "", fmt.Errorf("%w: %w", swaputil.ErrPlacementUnavailable, err)
@@ -187,6 +213,17 @@ func (b *baseRouter) attemptPlacement(ctx, waitCtx context.Context, id string, p
 	}
 	if len(l.Evict) > 0 {
 		for _, victim := range l.Evict {
+			if token, ok := foreign[victim]; ok {
+				stopped, err := placement.EvictIdleWorker(waitCtx, cfg.IdleWorkerURL, token)
+				if err != nil {
+					return false, "Waiting for idle worker release: " + err.Error(), nil
+				}
+				if !stopped {
+					return false, "Idle worker changed during placement", nil
+				}
+				b.gpuFreshAfter = time.Now()
+				continue
+			}
 			req := idleEviction{id: victim, done: make(chan bool, 1)}
 			select {
 			case b.idleCh <- req:
@@ -195,9 +232,10 @@ func (b *baseRouter) attemptPlacement(ctx, waitCtx context.Context, id string, p
 			}
 			select {
 			case stopped := <-req.done:
-				if stopped {
-					b.gpuFreshAfter = time.Now()
+				if !stopped {
+					return false, "Idle worker changed during placement", nil
 				}
+				b.gpuFreshAfter = time.Now()
 			case <-waitCtx.Done():
 				return false, "", waitCtx.Err()
 			}

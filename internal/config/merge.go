@@ -7,7 +7,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/mostlygeek/llama-swap/internal/modellibrary"
+	"github.com/TheFancyRobot/FancyLM/internal/modellibrary"
 
 	"gopkg.in/yaml.v3"
 )

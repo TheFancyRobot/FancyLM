@@ -4,8 +4,8 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/mostlygeek/llama-swap/internal/chain"
-	"github.com/mostlygeek/llama-swap/internal/swaputil"
+	"github.com/TheFancyRobot/FancyLM/internal/chain"
+	"github.com/TheFancyRobot/FancyLM/internal/swaputil"
 )
 
 // CreateProfileMiddleware applies the request's active profile snapshot before

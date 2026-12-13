@@ -10,10 +10,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/mostlygeek/llama-swap/internal/config"
-	"github.com/mostlygeek/llama-swap/internal/hint"
-	"github.com/mostlygeek/llama-swap/internal/logmon"
-	"github.com/mostlygeek/llama-swap/internal/store"
+	"github.com/TheFancyRobot/FancyLM/internal/config"
+	"github.com/TheFancyRobot/FancyLM/internal/hint"
+	"github.com/TheFancyRobot/FancyLM/internal/logmon"
+	"github.com/TheFancyRobot/FancyLM/internal/store"
 )
 
 const (
@@ -170,7 +170,7 @@ func (s *Service) Record(ctx context.Context, key string, info Info, detectErr e
 		if errors.Is(detectErr, ErrUnsupportedUpstream) {
 			// Not every upstream has capabilities to report. Drop anything
 			// stored under this key first: a server can be replaced by one
-			// llama-swap does not recognise without cmd, proxy or
+			// FancyLM does not recognise without cmd, proxy or
 			// useModelName changing, and the key would still be the same.
 			// The memo would hide the old row for the life of the process,
 			// but a restart starts with an empty memo and would serve it.
@@ -261,7 +261,7 @@ func (s *Service) read(ctx context.Context, key string) (Info, bool, error) {
 		return Info{}, false, nil
 	}
 	// Rows written before Info.Upstream was a hint.Upstream hold prober
-	// names such as "default". Treat any value llama-swap does not know as
+	// names such as "default". Treat any value FancyLM does not know as
 	// undetected rather than publish it.
 	if !info.Upstream.Known() {
 		info.Upstream = hint.Unknown

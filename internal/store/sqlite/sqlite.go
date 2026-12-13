@@ -16,7 +16,7 @@ import (
 	"github.com/pressly/goose/v3"
 	_ "modernc.org/sqlite"
 
-	"github.com/mostlygeek/llama-swap/internal/store"
+	"github.com/TheFancyRobot/FancyLM/internal/store"
 )
 
 //go:embed migrations/*.sql

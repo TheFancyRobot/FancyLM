@@ -145,7 +145,7 @@ type HookOnStartup struct {
 	Profile string   `yaml:"profile"`
 }
 
-// Store configures where llama-swap persists data.
+// Store configures where FancyLM persists data.
 type Store struct {
 	// Path is the SQLite database file for activity logs.
 	Path string `yaml:"path"`

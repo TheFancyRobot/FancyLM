@@ -3,7 +3,7 @@ package usage
 import (
 	"testing"
 
-	"github.com/mostlygeek/llama-swap/internal/hint"
+	"github.com/TheFancyRobot/FancyLM/internal/hint"
 	"github.com/stretchr/testify/assert"
 )
 

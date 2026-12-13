@@ -10,11 +10,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mostlygeek/llama-swap/internal/config"
-	"github.com/mostlygeek/llama-swap/internal/event"
-	"github.com/mostlygeek/llama-swap/internal/logmon"
-	"github.com/mostlygeek/llama-swap/internal/store/sqlite"
-	"github.com/mostlygeek/llama-swap/internal/swaputil"
+	"github.com/TheFancyRobot/FancyLM/internal/config"
+	"github.com/TheFancyRobot/FancyLM/internal/event"
+	"github.com/TheFancyRobot/FancyLM/internal/logmon"
+	"github.com/TheFancyRobot/FancyLM/internal/store/sqlite"
+	"github.com/TheFancyRobot/FancyLM/internal/swaputil"
 )
 
 // pauseServer posts to /api/models/pause and checks the response.

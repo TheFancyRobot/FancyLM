@@ -1,15 +1,21 @@
 version: 2
 project_name: fancylm
 
+release:
+  github:
+    owner: TheFancyRobot
+    name: FancyLM
+
 builds:
-  - env:
+  - binary: fancylm
+    env:
       - CGO_ENABLED=0
     # embed the UI built by `make ui` into ui_dist (see internal/server/embed.go)
     # and the source copied by `make src` (see internal/mcptools/sourcecode/embed.go)
     tags:
       - embed_ui
       - embed_src
-    # match the version/commit/date vars defined in llama-swap.go:
+    # match the version/commit/date vars defined in fancylm.go:
     #   version = tag, commit = `git rev-parse --short HEAD`, date = RFC3339 UTC
     ldflags:
       - -X main.version={{ .Tag }}
@@ -42,3 +48,14 @@ archives:
       - goos: windows
         formats:
           - zip
+
+homebrew_casks:
+  - name: fancylm
+    homepage: https://github.com/TheFancyRobot/FancyLM
+    description: Serve and route local models through an OpenAI-compatible API
+    license: MIT
+    repository:
+      owner: TheFancyRobot
+      name: homebrew-fancylm
+      token: '{{ index .Env "TAP_REPO_PAT" }}'
+    skip_upload: '{{ if index .Env "TAP_REPO_PAT" }}false{{ else }}true{{ end }}'

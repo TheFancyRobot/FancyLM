@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/mostlygeek/llama-swap/docs/internal/docsgen"
+	"github.com/TheFancyRobot/FancyLM/docs/internal/docsgen"
 )
 
 func TestDocs_GeneratedFilesAreCurrent(t *testing.T) {

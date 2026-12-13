@@ -1,6 +1,6 @@
 ---
 title: Container security
-summary: Choose root or non-root llama-swap container images and retain only the host access your deployment needs.
+summary: Set permissions for the engine-free router and its separate model servers.
 category: guides
 tags: [containers, docker, podman, security, non-root]
 config_keys: []
@@ -9,14 +9,13 @@ updated: 2026-08-29
 
 # Container security
 
-The default container images run as `root` inside the container. This makes
-volume mounts and hardware devices such as `/dev/dri` convenient to use, but it
-also increases the impact of a container escape or privilege-escalation flaw.
+The default FancyLM image runs as the non-root `app` user (UID and GID
+10001). Mount the config read-only at `/etc/fancylm/config/config.yaml`.
+If you configure a persistent store, give that user write access to its
+directory. An unreadable config prevents startup.
 
-Use an image tagged `non-root` when the deployment does not require root. For
-example, `llama-swap:cpu-non-root` runs as the unprivileged `app` user. Check
-that mounted files and required device nodes are readable by that user; you may
-need to adjust host ownership or add the needed host group to the container.
+The router can reach a model server over HTTP. Give GPU device access and
+model volumes to the engine container that uses them.
 
 When a root container is unavoidable, Docker's [user namespace
 remapping](https://docs.docker.com/engine/security/userns-remap/) can map the

@@ -285,7 +285,7 @@ interface ModelListRecord {
   };
   context_length?: number;
   meta?: {
-    llamaswap?: {
+    fancylm?: {
       type?: PlaygroundModelType | "alias";
       aliases?: string[];
       modelID?: string;
@@ -308,7 +308,7 @@ async function loadPlaygroundModels(request: number): Promise<Model[]> {
     const records = responseData.data ?? [];
     const aliasesByModel = new Map<string, Set<string>>();
     for (const record of records) {
-      const metadata = record.meta?.llamaswap;
+      const metadata = record.meta?.fancylm;
       if (metadata?.aliases) {
         aliasesByModel.set(record.id, new Set(metadata.aliases));
       }
@@ -319,9 +319,9 @@ async function loadPlaygroundModels(request: number): Promise<Model[]> {
       }
     }
     const newModels = records
-      .filter((record) => record.meta?.llamaswap?.type !== "alias")
+      .filter((record) => record.meta?.fancylm?.type !== "alias")
       .map((record): Model => {
-        const metadata = record.meta?.llamaswap;
+        const metadata = record.meta?.fancylm;
         const metadataType = metadata?.type;
         const playgroundType: PlaygroundModelType = metadataType && metadataType !== "alias"
           ? metadataType

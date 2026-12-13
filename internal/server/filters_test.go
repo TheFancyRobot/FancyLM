@@ -9,10 +9,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/mostlygeek/llama-swap/internal/chain"
-	"github.com/mostlygeek/llama-swap/internal/config"
-	"github.com/mostlygeek/llama-swap/internal/store/sqlite"
-	"github.com/mostlygeek/llama-swap/internal/swaputil"
+	"github.com/TheFancyRobot/FancyLM/internal/chain"
+	"github.com/TheFancyRobot/FancyLM/internal/config"
+	"github.com/TheFancyRobot/FancyLM/internal/store/sqlite"
+	"github.com/TheFancyRobot/FancyLM/internal/swaputil"
 	"github.com/stretchr/testify/require"
 	"github.com/tidwall/gjson"
 )

@@ -1,6 +1,6 @@
 ---
 title: Run vLLM under systemd with vllm-wrapper
-summary: Start vLLM as a transient systemd user service from vllm-wrapper so it survives llama-swap stopping the model, and forward its journal into llama-swap's logs.
+summary: Start vLLM as a transient systemd user service from vllm-wrapper so it survives FancyLM stopping the model, and forward its journal into FancyLM's logs.
 category: guides
 tags: [vllm-wrapper, vllm, systemd, systemd-run, journal, linux, tools]
 config_keys: [models.*.cmd, models.*.cmdStop]
@@ -10,11 +10,11 @@ updated: 2026-10-23
 # Run vLLM under systemd with vllm-wrapper
 
 With `vllm-wrapper serve`, vLLM is normally a child of the wrapper, inside the
-process group llama-swap controls. Starting it with `systemd-run --user` puts it
-under systemd instead, so it stays alive when llama-swap restarts or force-stops
+process group FancyLM controls. Starting it with `systemd-run --user` puts it
+under systemd instead, so it stays alive when FancyLM restarts or force-stops
 the model. See `guides/tools/vllm-wrapper` for the basics.
 
-This assumes llama-swap runs as a system service user named `llama`.
+This assumes FancyLM runs as a system service user named `llama`.
 
 ## Let the service user run systemd units
 
@@ -69,7 +69,7 @@ models:
 ```
 
 `--journal-unit` copies new journal lines of that unit into the wrapper's output,
-so vLLM's logs show up in llama-swap's log stream.
+so vLLM's logs show up in FancyLM's log stream.
 
 ## What goes wrong
 
@@ -78,7 +78,7 @@ so vLLM's logs show up in llama-swap's log stream.
 - **`Failed to connect to bus`.** The `llama.service` drop-in above is missing or
   `llama.service` was not restarted after adding it.
 - **Unit name already exists.** Use a different `--unit` per model.
-- **No vLLM logs in llama-swap.** `--journal-unit` must be the unit name including
+- **No vLLM logs in FancyLM.** `--journal-unit` must be the unit name including
   `.service`, and the unit must send output to the journal
   (`StandardOutput=journal`).
 

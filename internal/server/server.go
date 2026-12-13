@@ -12,21 +12,21 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/mostlygeek/llama-swap/internal/capcompat"
-	"github.com/mostlygeek/llama-swap/internal/chain"
-	"github.com/mostlygeek/llama-swap/internal/config"
-	"github.com/mostlygeek/llama-swap/internal/docagent"
-	"github.com/mostlygeek/llama-swap/internal/event"
-	"github.com/mostlygeek/llama-swap/internal/hint"
-	"github.com/mostlygeek/llama-swap/internal/hw"
-	"github.com/mostlygeek/llama-swap/internal/logmon"
-	"github.com/mostlygeek/llama-swap/internal/mcptools"
-	"github.com/mostlygeek/llama-swap/internal/mcptools/sourcecode"
-	"github.com/mostlygeek/llama-swap/internal/perf"
-	"github.com/mostlygeek/llama-swap/internal/router"
-	"github.com/mostlygeek/llama-swap/internal/store"
-	"github.com/mostlygeek/llama-swap/internal/swaputil"
-	"github.com/mostlygeek/llama-swap/internal/tailcat"
+	"github.com/TheFancyRobot/FancyLM/internal/capcompat"
+	"github.com/TheFancyRobot/FancyLM/internal/chain"
+	"github.com/TheFancyRobot/FancyLM/internal/config"
+	"github.com/TheFancyRobot/FancyLM/internal/docagent"
+	"github.com/TheFancyRobot/FancyLM/internal/event"
+	"github.com/TheFancyRobot/FancyLM/internal/hint"
+	"github.com/TheFancyRobot/FancyLM/internal/hw"
+	"github.com/TheFancyRobot/FancyLM/internal/logmon"
+	"github.com/TheFancyRobot/FancyLM/internal/mcptools"
+	"github.com/TheFancyRobot/FancyLM/internal/mcptools/sourcecode"
+	"github.com/TheFancyRobot/FancyLM/internal/perf"
+	"github.com/TheFancyRobot/FancyLM/internal/router"
+	"github.com/TheFancyRobot/FancyLM/internal/store"
+	"github.com/TheFancyRobot/FancyLM/internal/swaputil"
+	"github.com/TheFancyRobot/FancyLM/internal/tailcat"
 )
 
 // Server owns the HTTP mux, cross-cutting middleware, and the local/peer model
@@ -50,7 +50,7 @@ type Server struct {
 	build    BuildInfo
 	hardware *hw.HardwareSnapshot
 
-	// reference is llama-swap's own embedded documentation, served to the
+	// reference is FancyLM's own embedded documentation, served to the
 	// Playground's agentic chat and to external MCP clients through /api/mcp.
 	// It is immutable and independent of cfg, so the same library is shared
 	// across the Server instances a hot config reload creates. A nil value
@@ -259,7 +259,7 @@ type BuildInfo struct {
 // New constructs the selected local router, peer router, and HTTP handlers
 // using the supplied configuration and shared services.
 //
-// code serves llama-swap's own source over MCP. It is built once by the caller
+// code serves FancyLM's own source over MCP. It is built once by the caller
 // and shared across reloads, so its checkout is fetched once per process; nil
 // leaves the code__* tools out.
 //
@@ -474,7 +474,7 @@ func (s *Server) routes() {
 		mux.Handle("GET "+path, h)
 	}
 
-	// llama-swap API + custom endpoints.
+	// FancyLM API + custom endpoints.
 	mux.Handle("GET /v1/models", apiChain.ThenFunc(s.handleListModels))
 	mux.Handle("GET /models", apiChain.ThenFunc(s.handleListModels))
 	mux.Handle("GET /logs", apiChain.ThenFunc(s.handleLogs))
@@ -566,7 +566,7 @@ func (s *Server) routes() {
 	mux.Handle("POST /api/peers/{peer}/refresh", apiChain.ThenFunc(s.handleAPIRefreshPeer))
 	mux.Handle("GET /api/captures/{id}", apiChain.ThenFunc(s.handleAPICapture))
 
-	// Stateless MCP server exposing llama-swap's own documentation as tools,
+	// Stateless MCP server exposing FancyLM's own documentation as tools,
 	// consumed by the Playground's agentic chat and by any external MCP client.
 	// Registered without a method so non-POST reaches the handler and gets a
 	// 405 with Allow, rather than the mux's bare 404.

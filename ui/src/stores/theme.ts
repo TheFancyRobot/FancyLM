@@ -42,10 +42,10 @@ export const themes: { value: ThemeName; label: string }[] = [
 function getInitialThemeMode(): ThemeMode {
   if (typeof window !== "undefined") {
     try {
-      const saved = localStorage.getItem("theme");
+      const saved = localStorage.getItem("fancylm:theme") ?? localStorage.getItem("theme");
       if (saved !== null) {
         const oldTheme = JSON.parse(saved);
-        localStorage.removeItem("theme");
+        localStorage.removeItem("fancylm:theme");
         return oldTheme ? "dark" : "light";
       }
     } catch (e) {

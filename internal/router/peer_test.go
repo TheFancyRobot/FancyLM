@@ -11,10 +11,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mostlygeek/llama-swap/internal/config"
-	"github.com/mostlygeek/llama-swap/internal/hint"
-	"github.com/mostlygeek/llama-swap/internal/logmon"
-	"github.com/mostlygeek/llama-swap/internal/swaputil"
+	"github.com/TheFancyRobot/FancyLM/internal/config"
+	"github.com/TheFancyRobot/FancyLM/internal/hint"
+	"github.com/TheFancyRobot/FancyLM/internal/logmon"
+	"github.com/TheFancyRobot/FancyLM/internal/swaputil"
 	"github.com/tailscale/tailcat"
 )
 
@@ -434,7 +434,7 @@ func TestPeer_ServeHTTP_SSEHeaderModification(t *testing.T) {
 }
 
 // TestPeer_ServeHTTP_StripsUpstreamCORSHeaders covers the peer half of issue
-// #85. A peer is another llama-swap that already applied its own CORS policy;
+// #85. A peer is another FancyLM that already applied its own CORS policy;
 // httputil.ReverseProxy adds rather than replaces headers, so leaving the
 // peer's copies in place would send two values that strict clients fold into
 // an illegal "*, ". This instance's CORS middleware is the only source.

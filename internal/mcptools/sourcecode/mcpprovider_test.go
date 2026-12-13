@@ -123,11 +123,11 @@ func TestSourceCode_ReadOutput(t *testing.T) {
 
 	res := call(t, p, "read", `{"path":"internal/a.go","offset":2}`)
 	require.False(t, res.isError, res.text)
-	assert.Equal(t, "https://github.com/mostlygeek/llama-swap/blob/v266/internal/a.go#L2-L3\nL2: func A() {}\nL3: func B() {}", res.text)
+	assert.Equal(t, "https://github.com/TheFancyRobot/FancyLM/blob/v266/internal/a.go#L2-L3\nL2: func A() {}\nL3: func B() {}", res.text)
 	assert.False(t, res.trunc)
 
 	res = call(t, p, "read", `{"path":"internal/a.go","limit":1}`)
-	assert.Equal(t, "https://github.com/mostlygeek/llama-swap/blob/v266/internal/a.go#L1-L1\nL1: package a\n\n"+
+	assert.Equal(t, "https://github.com/TheFancyRobot/FancyLM/blob/v266/internal/a.go#L1-L1\nL1: package a\n\n"+
 		"[2 more lines in file. Use offset=2 to continue.]", res.text)
 
 	// The byte cap stops it before the line cap; the offset it reports must

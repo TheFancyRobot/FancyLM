@@ -6,7 +6,7 @@ import (
 	"log"
 	"os"
 
-	"github.com/mostlygeek/llama-swap/docs/internal/docsgen"
+	"github.com/TheFancyRobot/FancyLM/docs/internal/docsgen"
 )
 
 func main() {

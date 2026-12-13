@@ -28,7 +28,7 @@ func TestConfig_ExampleMatchesSchema(t *testing.T) {
 	}
 
 	resolved, err := schema.Resolve(&jsonschema.ResolveOptions{
-		BaseURI: "https://github.com/mostlygeek/llama-swap/",
+		BaseURI: "https://github.com/TheFancyRobot/FancyLM/",
 	})
 	if err != nil {
 		t.Fatalf("resolving schema: %v", err)
@@ -70,7 +70,7 @@ func TestConfig_SchemaChecksMonitorSettings(t *testing.T) {
 	if err := json.Unmarshal(schemaBytes, &schema); err != nil {
 		t.Fatal(err)
 	}
-	resolved, err := schema.Resolve(&jsonschema.ResolveOptions{BaseURI: "https://github.com/mostlygeek/llama-swap/"})
+	resolved, err := schema.Resolve(&jsonschema.ResolveOptions{BaseURI: "https://github.com/TheFancyRobot/FancyLM/"})
 	if err != nil {
 		t.Fatal(err)
 	}

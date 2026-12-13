@@ -16,8 +16,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/mostlygeek/llama-swap/internal/config"
-	"github.com/mostlygeek/llama-swap/internal/perf"
+	"github.com/TheFancyRobot/FancyLM/internal/config"
+	"github.com/TheFancyRobot/FancyLM/internal/perf"
 )
 
 //go:embed adapter.py
@@ -75,15 +75,31 @@ type Resident struct {
 	LastUse time.Time      `json:"-"`
 }
 type Launch struct {
-	Argv  []string          `json:"argv"`
-	Env   map[string]string `json:"env"`
-	Needs map[string]int    `json:"needs"`
-	Evict []string          `json:"evict"`
+	docker *dockerRuntime
+	Argv   []string          `json:"argv"`
+	Env    map[string]string `json:"env"`
+	Needs  map[string]int    `json:"needs"`
+	Evict  []string          `json:"evict"`
+}
+
+// WorkerCommand applies the plan in the same environment that produced it.
+func (l *Launch) WorkerCommand(ctx context.Context, modelEnv []string) (*exec.Cmd, func(), error) {
+	env := slices.Clone(modelEnv)
+	for key, value := range l.Env {
+		env = append(env, key+"="+value)
+	}
+	if l.docker != nil {
+		return l.docker.command(ctx, "worker", l.Argv, env, nil)
+	}
+	cmd := exec.CommandContext(ctx, l.Argv[0], l.Argv[1:]...)
+	cmd.Env = append(cmd.Environ(), env...)
+	return cmd, func() {}, nil
 }
 
 // Planner remembers an unsuccessful fit for the duration of one model's cold start.
 type Planner struct {
 	lastMiss []byte
+	docker   *dockerRuntime
 }
 
 func (p *Planner) Propose(ctx context.Context, cfg config.GPUPlacement, id string, m config.ModelConfig, cards []Card, idle []Resident) (*Launch, error) {
@@ -115,10 +131,26 @@ func (p *Planner) Propose(ctx context.Context, cfg config.GPUPlacement, id strin
 	if python == "" {
 		python = "python3"
 	}
-	cmd := exec.CommandContext(ctx, python, "-c", adapter)
+	var cmd *exec.Cmd
+	if engine, ok := cfg.Docker[m.Placement.Engine]; ok {
+		if p.docker == nil {
+			p.docker, err = resolveDockerRuntime(ctx, engine, python, id)
+			if err != nil {
+				return nil, err
+			}
+		}
+		var cleanup func()
+		cmd, cleanup, err = p.docker.command(ctx, "probe", []string{python, "-c", adapter}, m.Env, payload)
+		if err != nil {
+			return nil, err
+		}
+		defer cleanup()
+	} else {
+		cmd = exec.CommandContext(ctx, python, "-c", adapter)
+		cmd.Env = append(os.Environ(), m.Env...)
+		cmd.Stdin = bytes.NewReader(payload)
+	}
 	cancelTree(cmd)
-	cmd.Env = append(os.Environ(), m.Env...)
-	cmd.Stdin = bytes.NewReader(payload)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
@@ -137,5 +169,6 @@ func (p *Planner) Propose(ctx context.Context, cfg config.GPUPlacement, id strin
 		return nil, nil
 	}
 	p.lastMiss = nil
+	launch.docker = p.docker
 	return &launch, nil
 }

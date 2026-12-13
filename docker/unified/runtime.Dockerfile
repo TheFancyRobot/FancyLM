@@ -30,44 +30,6 @@ FROM ubuntu:24.04 AS ik-llama-empty
 RUN mkdir -p /install/bin
 FROM ${IK_LLAMA_IMAGE} AS ik-llama-src
 
-# ── llama-swap release binary ─────────────────────────────────────────
-
-FROM ${BUILDER_BASE} AS llama-swap-download
-ARG LS_VERSION=latest
-COPY lib-release.sh install-llama-swap.sh /build/
-RUN bash /build/install-llama-swap.sh "${LS_VERSION}"
-
-# ── vllm-wrapper ──────────────────────────────────────────────────────
-#
-# vllm-wrapper is not shipped in the llama-swap release archives, so it is
-# compiled from the same revision as the llama-swap binary above.
-
-FROM golang:1.27-bookworm AS vllm-wrapper-build
-ARG LS_VERSION=latest
-COPY lib-release.sh install-vllm-wrapper.sh /build/
-RUN --mount=type=cache,id=go-build,target=/root/.cache/go-build \
-    --mount=type=cache,id=go-mod,target=/go/pkg/mod \
-    bash /build/install-vllm-wrapper.sh "${LS_VERSION}"
-
-# ── kubeswap ──────────────────────────────────────────────────────────
-#
-# kubeswap is the Kubernetes backend wrapper (cmd/cmdStop) for managing
-# inference servers in a namespace; see cmd/kubeswap/README.md. Like
-# vllm-wrapper it is compiled from the same revision as llama-swap.
-
-FROM golang:1.27-bookworm AS kubeswap-build
-# Same LS_VERSION as the other Go stages, so one build arg (or the CI's
-# single resolved revision) controls llama-swap, vllm-wrapper and
-# kubeswap together. If that revision predates cmd/kubeswap (no release
-# ships it yet), the installer aborts with a clear error; until the
-# first such release is out, build an explicit revision with
-# --build-arg LS_VERSION=<commit-or-tag>.
-ARG LS_VERSION=latest
-COPY lib-release.sh install-kubeswap.sh /build/
-RUN --mount=type=cache,id=go-build,target=/root/.cache/go-build \
-    --mount=type=cache,id=go-mod,target=/go/pkg/mod \
-    bash /build/install-kubeswap.sh "${LS_VERSION}"
-
 # ── Runtime bases ─────────────────────────────────────────────────────
 
 # The CUDA stubs live in the devel base, which is the CUDA builder base. This
@@ -117,6 +79,16 @@ RUN for i in 1 2 3 4 5; do apt-get -o Acquire::Retries=5 update --error-on=any &
 FROM runtime-${BACKEND} AS runtime
 
 ARG BACKEND=cuda
+ARG FANCYLM_REVISION
+ARG FANCYLM_VERSION=devel
+ARG FANCYLM_BUILD_DATE
+LABEL org.opencontainers.image.title="FancyLM" \
+      org.opencontainers.image.description="OpenAI-compatible local model server and router" \
+      org.opencontainers.image.version=$FANCYLM_VERSION \
+      org.opencontainers.image.created=$FANCYLM_BUILD_DATE \
+      org.opencontainers.image.url="https://github.com/TheFancyRobot/FancyLM" \
+      org.opencontainers.image.source="https://github.com/TheFancyRobot/FancyLM" \
+      org.opencontainers.image.revision=$FANCYLM_REVISION
 ARG LLAMA_COMMIT_HASH=unknown
 ARG WHISPER_COMMIT_HASH=unknown
 ARG SD_COMMIT_HASH=unknown
@@ -138,12 +110,12 @@ RUN for i in 1 2 3 4 5; do apt-get -o Acquire::Retries=5 update --error-on=any &
 
 # Create non-root user when RUN_UID != 0
 RUN if [ "$RUN_UID" != "0" ]; then \
-      groupadd --system --gid $RUN_UID llama-swap && \
+      groupadd --system --gid $RUN_UID fancylm && \
       useradd --system --uid $RUN_UID --gid $RUN_UID \
-        --home /app --shell /sbin/nologin llama-swap; \
+        --home /app --shell /sbin/nologin fancylm; \
     fi && \
-    mkdir -p /etc/llama-swap/config && \
-    chown -R ${RUN_UID}:${RUN_UID} /etc/llama-swap
+    mkdir -p /etc/fancylm/config && \
+    chown -R ${RUN_UID}:${RUN_UID} /etc/fancylm
 
 WORKDIR /app
 
@@ -180,15 +152,7 @@ COPY --from=ik-llama-src /install/bin/ /usr/local/bin/
 # Install uv
 RUN pip install uv --break-system-packages
 
-# Copy llama-swap binary
-COPY --from=llama-swap-download /install/bin/llama-swap /usr/local/bin/
-COPY --from=llama-swap-download /install/llama-swap-version /tmp/
-
-# Copy vllm-wrapper binary
-COPY --from=vllm-wrapper-build /install/bin/vllm-wrapper /usr/local/bin/
-
-# Copy kubeswap binary
-COPY --from=kubeswap-build /install/bin/kubeswap /usr/local/bin/
+COPY --from=fancylm-binaries / /usr/local/
 
 RUN ldconfig
 
@@ -196,15 +160,15 @@ RUN ldconfig
 # started with nothing mounted comes up. docs/config.example.yaml in the repo
 # documents every option instead and is reference material -- it uses strict
 # ${env.X} macros and does not load on its own.
-COPY config.example.yaml /etc/llama-swap/config/config.yaml
+COPY config.example.yaml /etc/fancylm/config/config.yaml
 
 # audiocpp_server takes its own JSON config. Ship a starter with this image's
 # backend baked in -- the binary defaults to "cuda", so a vulkan image that
 # copies an unedited example would try to load every model on a backend it was
 # not built with.
-COPY audiocpp-server.example.json /etc/llama-swap/audiocpp-server.example.json
-RUN sed -i "s/__BACKEND__/${BACKEND}/" /etc/llama-swap/audiocpp-server.example.json && \
-    chown -R ${RUN_UID}:${RUN_UID} /etc/llama-swap
+COPY audiocpp-server.example.json /etc/fancylm/audiocpp-server.example.json
+RUN sed -i "s/__BACKEND__/${BACKEND}/" /etc/fancylm/audiocpp-server.example.json && \
+    chown -R ${RUN_UID}:${RUN_UID} /etc/fancylm
 
 # Version tracking
 RUN echo "llama.cpp: ${LLAMA_COMMIT_HASH}" > /versions.txt && \
@@ -212,7 +176,7 @@ RUN echo "llama.cpp: ${LLAMA_COMMIT_HASH}" > /versions.txt && \
     echo "stable-diffusion.cpp: ${SD_COMMIT_HASH}" >> /versions.txt && \
     echo "ik_llama.cpp: ${IK_LLAMA_COMMIT_HASH}" >> /versions.txt && \
     echo "audio.cpp: ${AUDIO_COMMIT_HASH}" >> /versions.txt && \
-    echo "llama-swap: $(cat /tmp/llama-swap-version)" >> /versions.txt && \
+    echo "fancylm: ${FANCYLM_REVISION}" >> /versions.txt && \
     echo "backend: ${VARIANT}" >> /versions.txt && \
     if [ "${BACKEND}" = "cuda" ]; then \
       echo "cuda_version: ${CUDA_VERSION}" >> /versions.txt; \
@@ -225,7 +189,7 @@ RUN echo "llama.cpp: ${LLAMA_COMMIT_HASH}" > /versions.txt && \
 
 RUN mkdir -p /models && chown ${RUN_UID}:${RUN_UID} /models
 
-# Entrypoint that turns LLAMA_SWAP_* environment variables into flags. The
+# Entrypoint that turns FANCYLM_* environment variables into flags. The
 # defaults that used to live in CMD moved into it, so a container started with
 # no arguments behaves exactly as before, and arguments passed to the container
 # still replace them outright rather than being appended to ours.

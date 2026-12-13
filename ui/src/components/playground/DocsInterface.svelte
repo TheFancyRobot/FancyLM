@@ -24,7 +24,7 @@
   import { Button } from "$lib/components/ui/button/index.js";
 
   /**
-   * The Docs Agent: a fixed agentic client for llama-swap's own documentation
+   * The Docs Agent: a fixed agentic client for FancyLM's own documentation
    * tools. This is the whole of the Help page; routes/Help.svelte only frames
    * it. It sits among the playground components because it is built from them
    * -- the same chat message, model selector and textarea -- not because Help

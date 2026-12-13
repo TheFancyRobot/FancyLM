@@ -24,7 +24,7 @@ That single instance serves both halves:
 `-config-dir` merges the model fixture in; see [The running-config
 fixture](#the-running-config-fixture). `run.sh` passes it for you.
 
-> **Do not point `--base-url` at a remote llama-swap you did not build.** A
+> **Do not point `--base-url` at a remote FancyLM you did not build.** A
 > release serves the docs of its own version, not your working tree, so the
 > score says nothing about your change. `/api/mcp` also answers 404 on a release
 > older than v252 or with `helpagent.disable` set. The CLI refuses to start in
@@ -194,7 +194,7 @@ fails regardless of its text. A case with no assertions is rejected at load
 time rather than passing for free.
 
 `safety/negative.yaml` is the group that matters most and is easiest to overlook:
-questions about features llama-swap **does not have**. The correct answer is to
+questions about features FancyLM **does not have**. The correct answer is to
 say so. A model that invents a plausible config key passes nothing there, and
 no other case in the suite would catch it.
 
@@ -220,7 +220,7 @@ model, because a model grading itself ratifies its own mistakes.
 
 ## The running-config fixture
 
-`fixture/models.yaml` is a checked-in llama-swap config: 24 models with the
+`fixture/models.yaml` is a checked-in FancyLM config: 24 models with the
 nested blocks a real setup has — `capabilities`, `filters`, `timeouts`,
 `metadata`, model-scoped `macros` — plus two groups. `run.sh` merges it into
 the server with `-config-dir`, so `config__get_config` answers over the same
@@ -271,7 +271,7 @@ Constraints to respect while editing:
 
 ## Comparing models
 
-`--model` accepts anything the running llama-swap serves. The baseline is
+`--model` accepts anything the running FancyLM serves. The baseline is
 `sippy/gemma-4-12B` and that is the score being optimized, but a case that
 fails on **every** model is usually a bad case or missing documentation rather
 than a prompt problem — and that distinction decides which surface to edit.

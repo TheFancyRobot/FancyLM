@@ -81,7 +81,7 @@ models:
 func TestConfig_StorePath(t *testing.T) {
 	t.Run("path accepted in writable directory", func(t *testing.T) {
 		dir := t.TempDir()
-		storePath := filepath.Join(dir, "llama-swap.db")
+		storePath := filepath.Join(dir, "fancylm.db")
 		cfg, err := LoadConfigFromReader(strings.NewReader(`
 store:
   path: ` + storePath + `
@@ -93,7 +93,7 @@ store:
 
 	t.Run("existing writable file accepted", func(t *testing.T) {
 		dir := t.TempDir()
-		storePath := filepath.Join(dir, "llama-swap.db")
+		storePath := filepath.Join(dir, "fancylm.db")
 		require.NoError(t, os.WriteFile(storePath, []byte("{}"), 0644))
 
 		cfg, err := LoadConfigFromReader(strings.NewReader(`
@@ -108,7 +108,7 @@ store:
 	t.Run("non-existent directory rejected", func(t *testing.T) {
 		_, err := LoadConfigFromReader(strings.NewReader(`
 store:
-  path: /no/such/dir/llama-swap.db
+  path: /no/such/dir/fancylm.db
 `))
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "not writable")
@@ -178,7 +178,7 @@ func TestConfig_StoreCapturesPath(t *testing.T) {
 	}{
 		{"/path/to/metrics.db", "/path/to/metrics_captures.db"},
 		{"/path/to/metrics", "/path/to/metrics_captures"},
-		{"/path/to/llama.swap.sqlite", "/path/to/llama.swap_captures.sqlite"},
+		{"/path/to/fancylm.activity.sqlite", "/path/to/fancylm.activity_captures.sqlite"},
 		{"/path.d/metrics", "/path.d/metrics_captures"},
 		{"metrics.db", "metrics_captures.db"},
 		{"  /path/to/metrics.db  ", "/path/to/metrics_captures.db"},

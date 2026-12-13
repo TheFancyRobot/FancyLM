@@ -5,8 +5,8 @@ package monitor
 import (
 	"errors"
 
-	"github.com/mostlygeek/llama-swap/internal/logmon"
-	"github.com/mostlygeek/llama-swap/internal/perf"
+	"github.com/TheFancyRobot/FancyLM/internal/logmon"
+	"github.com/TheFancyRobot/FancyLM/internal/perf"
 )
 
 // NewD3dkmt fails on platforms other than Windows.

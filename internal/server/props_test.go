@@ -6,7 +6,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/mostlygeek/llama-swap/internal/process"
+	"github.com/TheFancyRobot/FancyLM/internal/process"
 	"github.com/stretchr/testify/assert"
 )
 

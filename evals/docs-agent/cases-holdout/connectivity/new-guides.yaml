@@ -1,5 +1,5 @@
 - id: holdout-peer-config
-  question: What peer field contains the remote llama-swap address?
+  question: What peer field contains the remote FancyLM address?
   expect_regex: ["proxy"]
   expect_tools_any: [docs__search_docs, docs__get_doc]
   require_tools: true
@@ -18,7 +18,7 @@
   require_tools: true
 
 - id: holdout-body-limit-default
-  question: How many megabytes can a request body be by default before llama-swap refuses it?
+  question: How many megabytes can a request body be by default before FancyLM refuses it?
   tags: [limits, holdout]
   expect_regex: ["\\b250\\b"]
   expect_tools_any: [docs__search_docs, docs__get_config_schema]
@@ -29,7 +29,7 @@
     - Names maxRequestBodyMB
 
 - id: holdout-subpath-caddy
-  question: Which Caddy directive should I use to put llama-swap under a URL prefix?
+  question: Which Caddy directive should I use to put FancyLM under a URL prefix?
   tags: [reverse-proxy, holdout]
   expect_regex: ["handle_path"]
   expect_tools: [docs__search_docs]

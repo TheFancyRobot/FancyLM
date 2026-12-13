@@ -245,10 +245,10 @@
           {/if}
           {#if $currentRoute === "/performance"}
             <a
-              href="https://github.com/mostlygeek/llama-swap/discussions/771"
+              href="https://github.com/TheFancyRobot/FancyLM/issues"
               target="_blank"
               rel="noopener noreferrer"
-              title="Performance monitoring is experimental. Share feedback in discussion #771."
+              title="Performance monitoring is experimental. Share feedback on GitHub."
               class="hidden shrink-0 items-center gap-1 rounded-md border border-warning/30 bg-[var(--warning-surface)] px-2 py-1 text-xs font-medium text-[var(--warning-text)] hover:underline md:inline-flex"
             >
               <FlaskConical class="size-3.5" aria-label="Experimental" />

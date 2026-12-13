@@ -8,10 +8,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mostlygeek/llama-swap/internal/config"
-	"github.com/mostlygeek/llama-swap/internal/logmon"
-	"github.com/mostlygeek/llama-swap/internal/process"
-	"github.com/mostlygeek/llama-swap/internal/swaputil"
+	"github.com/TheFancyRobot/FancyLM/internal/config"
+	"github.com/TheFancyRobot/FancyLM/internal/logmon"
+	"github.com/TheFancyRobot/FancyLM/internal/process"
+	"github.com/TheFancyRobot/FancyLM/internal/swaputil"
 )
 
 // FIFO methods all run on the router's single run-loop goroutine, so these
@@ -842,6 +842,43 @@ func TestFIFO_ConcurrencyLimit_RejectsOverLimit(t *testing.T) {
 	assertAdmitted(t, r3)
 	if got := eff.served("a"); got != 2 {
 		t.Fatalf("served(a)=%d want 2 after drain", got)
+	}
+}
+
+func TestFIFO_ManagedFollowupsQueueAcrossLoadAndServe(t *testing.T) {
+	eff := newFakeEffects()
+	eff.states["a"] = process.StateStopped
+	models := map[string]config.ModelConfig{
+		"a": {Placement: &config.ModelPlacement{Parallel: 2}},
+	}
+	s := NewFIFO("test", logmon.NewWriter(io.Discard), &stubPlanner{}, config.FifoConfig{}, models, eff)
+	send := func() HandlerReq {
+		r := reqCh("a")
+		s.OnRequest(r)
+		assertAdmitted(t, r)
+		return r
+	}
+	send()
+	send()
+	cancelled := send()
+	first := send()
+	eff.states["a"] = process.StateReady
+	s.OnSwapDone(eff.swapDone("a", nil))
+	second := send()
+	s.OnCancel(cancelled)
+	if len(eff.starts) != 1 || eff.served("a") != 2 || len(s.queued) != 2 {
+		t.Fatalf("starts=%d served=%d queued=%d", len(eff.starts), eff.served("a"), len(s.queued))
+	}
+	for _, want := range []HandlerReq{first, second} {
+		s.OnServeDone(ServeDoneEvent{ModelID: "a"})
+		if eff.lastServeReq.Respond != want.Respond || s.inFlight["a"] != 2 {
+			t.Fatal("next live follow-up did not receive the freed slot")
+		}
+	}
+	s.OnServeDone(ServeDoneEvent{ModelID: "a"})
+	s.OnServeDone(ServeDoneEvent{ModelID: "a"})
+	if !s.Idle("a") || eff.served("a") != 4 {
+		t.Fatal("worker retained a reservation or dropped a follow-up")
 	}
 }
 

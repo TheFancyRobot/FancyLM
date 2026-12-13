@@ -1,4 +1,4 @@
-// Package changelog embeds llama-swap's release notes, one markdown
+// Package changelog embeds FancyLM's release notes, one markdown
 // file per release, and makes them available to importing programs by
 // version number.
 //

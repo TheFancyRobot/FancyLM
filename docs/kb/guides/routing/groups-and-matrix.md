@@ -9,7 +9,7 @@ updated: 2026-10-22
 
 # Running several models at once: groups, matrix and capacity
 
-Out of the box llama-swap runs one model at a time. The `routing` section
+Out of the box FancyLM runs one model at a time. The `routing` section
 changes that. There are three engines and you pick one:
 
 ```yaml
@@ -128,7 +128,7 @@ mutually exclusive.
 ### Use `+auto:orphans` for the models that no set names
 
 A leaf is a model ID or a var in a set expression. The reserved reference
-`+auto:orphans` includes each model that is not a leaf in your sets. llama-swap
+`+auto:orphans` includes each model that is not a leaf in your sets. FancyLM
 changes a var to its model ID before this test. A reference such as `+base` is
 not a leaf and adds no models.
 
@@ -136,7 +136,7 @@ The name of the set is `auto:orphans`. The first `+` is the usual syntax for a
 reference to a set. Only a reference name can contain a colon. A model name or a
 var name cannot contain a colon.
 
-llama-swap makes the orphan list one time, when it reads the configuration, and
+FancyLM makes the orphan list one time, when it reads the configuration, and
 sorts the list by model ID. The expression is therefore always the same. For
 example, a leaf names `a`, but no leaf names `b` or `c`. Then `+auto:orphans`
 operates as `(b | c)`:
@@ -148,23 +148,23 @@ sets:
   scratch: "+always & +auto:orphans"
 ```
 
-If there are no orphan models, llama-swap removes the `+auto:orphans` term. An
+If there are no orphan models, FancyLM removes the `+auto:orphans` term. An
 empty term also moves through references. For example, the set `empty` resolves
 only to an empty `+auto:orphans`. The set `outer: "+empty & x"` then operates as
-`x`. llama-swap can never select a set that contains only an empty
+`x`. FancyLM can never select a set that contains only an empty
 `+auto:orphans`.
 
-If you define a set with the name `auto:orphans`, llama-swap uses your set and
+If you define a set with the name `auto:orphans`, FancyLM uses your set and
 does not make the automatic set.
 
-If a set refers to `+auto:orphans`, llama-swap writes one of these lines to the
+If a set refers to `+auto:orphans`, FancyLM writes one of these lines to the
 log at startup and at each reload of the configuration:
 
 - `matrix: synthesized set "auto:orphans" = (modelA | modelB | ...)`
 - `matrix: synthesized set "auto:orphans" is empty; +auto:orphans terms dropped`
 - `matrix: set "auto:orphans" is user-defined; orphan synthesis disabled`
 
-If you change `models:`, llama-swap makes a new orphan list at the next reload.
+If you change `models:`, FancyLM makes a new orphan list at the next reload.
 This is the intended behavior.
 
 ## `capacity` — declared resource pools
@@ -172,7 +172,7 @@ This is the intended behavior.
 Any combination that fits every pool's limit may coexist, without listing
 combinations. Pool names and units are yours to choose: RAM, individual GPUs,
 or other resources. Use the same unit for a pool's limit and its model
-requirements, including context and backend overhead. llama-swap does not
+requirements, including context and backend overhead. FancyLM does not
 measure usage or assign GPUs; configure device placement in each model's `cmd`.
 
 ```yaml

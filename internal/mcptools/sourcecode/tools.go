@@ -6,7 +6,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/mostlygeek/llama-swap/internal/mcptools"
+	"github.com/TheFancyRobot/FancyLM/internal/mcptools"
 )
 
 // The file tools follow Pi's grep, find, ls and read (badlogic/pi-mono,
@@ -35,8 +35,8 @@ func (p *Provider) fileTools() []mcptools.Tool {
 	return []mcptools.Tool{
 		{
 			Name:  "grep",
-			Title: "Search llama-swap source code",
-			Description: "Search llama-swap's source code at " + p.ref + ", the version this server runs, for a regular expression " +
+			Title: "Search FancyLM source code",
+			Description: "Search FancyLM's source code at " + p.ref + ", the version this server runs, for a regular expression " +
 				"(RE2, ripgrep syntax). Returns matching lines as path:line: text, with paths from the repository root. " +
 				fmt.Sprintf("Output is truncated to %d matches or %s, whichever is hit first. Long lines are truncated to %d chars. ",
 					defaultGrepLimit, limits, maxLineChars) +
@@ -86,8 +86,8 @@ func (p *Provider) fileTools() []mcptools.Tool {
 		},
 		{
 			Name:  "read",
-			Title: "Read a llama-swap source file",
-			Description: "Read a file from llama-swap's source code at " + p.ref + ". The first line is a GitHub link to cite, and every line is " +
+			Title: "Read a FancyLM source file",
+			Description: "Read a file from FancyLM's source code at " + p.ref + ". The first line is a GitHub link to cite, and every line is " +
 				"numbered as L12: so you can cite it too. " +
 				fmt.Sprintf("Output is truncated to %d lines or %s, whichever is hit first. Lines are returned whole. ",
 					maxReadLines, limits) +
@@ -118,8 +118,8 @@ func (p *Provider) fileTools() []mcptools.Tool {
 		},
 		{
 			Name:  "find",
-			Title: "Find llama-swap source files",
-			Description: "Find files in llama-swap's source code at " + p.ref + " by glob pattern. Returns file paths from the repository root. " +
+			Title: "Find FancyLM source files",
+			Description: "Find files in FancyLM's source code at " + p.ref + " by glob pattern. Returns file paths from the repository root. " +
 				fmt.Sprintf("Output is truncated to %d results or %s, whichever is hit first.", defaultFindLimit, limits),
 			Annotations: codeAnnotations(),
 			Tags:        []string{"code", "source", "index"},
@@ -146,8 +146,8 @@ func (p *Provider) fileTools() []mcptools.Tool {
 		},
 		{
 			Name:  "ls",
-			Title: "List a llama-swap source directory",
-			Description: "List a directory in llama-swap's source code at " + p.ref + ". Returns entries sorted alphabetically, with '/' after directories. " +
+			Title: "List a FancyLM source directory",
+			Description: "List a directory in FancyLM's source code at " + p.ref + ". Returns entries sorted alphabetically, with '/' after directories. " +
 				fmt.Sprintf("Output is truncated to %d entries or %s, whichever is hit first. ", defaultLsLimit, limits) +
 				"Start here to learn the layout, then use " + read + ".",
 			Annotations: codeAnnotations(),

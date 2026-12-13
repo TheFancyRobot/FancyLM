@@ -1,0 +1,4 @@
+config:
+  models:
+    - id: smollm2
+      args: --model /models/model.gguf

@@ -1,8 +1,8 @@
 {
   "models": [
     {
-      "name": "/home/mostlygeek/llms/models/unsloth/gemma-4-12b-it-Q4_K_M.gguf",
-      "model": "/home/mostlygeek/llms/models/unsloth/gemma-4-12b-it-Q4_K_M.gguf",
+      "name": "/home/example/llms/models/unsloth/gemma-4-12b-it-Q4_K_M.gguf",
+      "model": "/home/example/llms/models/unsloth/gemma-4-12b-it-Q4_K_M.gguf",
       "modified_at": "",
       "size": "",
       "digest": "",
@@ -24,8 +24,8 @@
   "object": "list",
   "data": [
     {
-      "id": "/home/mostlygeek/llms/models/unsloth/gemma-4-12b-it-Q4_K_M.gguf",
-      "aliases": ["/home/mostlygeek/llms/models/unsloth/gemma-4-12b-it-Q4_K_M.gguf"],
+      "id": "/home/example/llms/models/unsloth/gemma-4-12b-it-Q4_K_M.gguf",
+      "aliases": ["/home/example/llms/models/unsloth/gemma-4-12b-it-Q4_K_M.gguf"],
       "tags": [],
       "object": "model",
       "created": 1790057313,

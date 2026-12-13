@@ -53,7 +53,7 @@ type chunkChoice struct {
 }
 
 // chatChunk is one server-sent event. Usage and Timings are optional and only
-// appear on the final chunk; llama-swap reads them to populate its activity
+// appear on the final chunk; FancyLM reads them to populate its activity
 // metrics, and OpenAI clients ignore the extra fields.
 type chatChunk struct {
 	ID      string         `json:"id"`
@@ -135,7 +135,7 @@ func (p *profile) resolve() {
 
 // usageBlock is the OpenAI-style usage object: prompt/completion/total tokens
 // plus the cached read count. It is what the client of the completion reads,
-// and it is the fallback llama-swap uses when a timings block is absent.
+// and it is the fallback FancyLM uses when a timings block is absent.
 func (p *profile) usageBlock() map[string]any {
 	u := map[string]any{
 		"prompt_tokens":     p.promptTokens,
@@ -148,7 +148,7 @@ func (p *profile) usageBlock() map[string]any {
 	return u
 }
 
-// timingsBlock is a llama-server-style timings object. llama-swap treats it as
+// timingsBlock is a llama-server-style timings object. FancyLM treats it as
 // the authoritative source: it overrides prompt/complete counts and supplies the
 // prefill and decode rates, the prefill+decode durations, the cached count, and
 // the speculative-decoding (drafted / draft-accepted) columns.

@@ -8,8 +8,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/mostlygeek/llama-swap/internal/config"
-	"github.com/mostlygeek/llama-swap/internal/perf"
+	"github.com/TheFancyRobot/FancyLM/internal/config"
+	"github.com/TheFancyRobot/FancyLM/internal/perf"
 )
 
 // testdata-smi scenarios. See config.TestdataSmiSettings.
@@ -52,7 +52,7 @@ var testdataGPUMetrics = []string{
 }
 
 // TestdataSmi simulates GPUs running inference, for developing and testing
-// the Performance page without GPU hardware. Every GPU metric llama-swap
+// the Performance page without GPU hardware. Every GPU metric FancyLM
 // knows is generated unless omitted in its settings.
 //
 // The workload is a function of the wall clock and the seed, so restarts
@@ -140,7 +140,7 @@ func (t *TestdataSmi) Collect(ctx context.Context) ([]perf.Metric, error) {
 }
 
 // Backfill returns readings for each interval between from and to, oldest
-// first, so the history is not empty when llama-swap starts. It returns nil
+// first, so the history is not empty when FancyLM starts. It returns nil
 // when backfill is turned off.
 func (t *TestdataSmi) Backfill(from, to time.Time, every time.Duration) [][]perf.Metric {
 	if !t.backfill || every <= 0 {

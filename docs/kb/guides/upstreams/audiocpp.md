@@ -21,13 +21,13 @@ Name the model exactly `audiocpp_auto` and point a browser at
 ```yaml
 models:
   audiocpp_auto:
-    # audio.cpp is compiled into the unified image
+    # Build the optional backend locally with ./docker/unified/build-image.sh --cuda
     cmd: >
       docker run --rm --runtime nvidia
       -p ${PORT}:8080
       -v /mnt/nvme/audio.cpp:/models
       --entrypoint audiocpp_server
-      ghcr.io/mostlygeek/llama-swap:unified-cuda-rootless
+      fancylm:unified-cuda-rootless
       --ui --host 0.0.0.0 --ui-management
 ```
 

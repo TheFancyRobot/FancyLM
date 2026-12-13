@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/mostlygeek/llama-swap/internal/modellibrary"
+	"github.com/TheFancyRobot/FancyLM/internal/modellibrary"
 	"github.com/stretchr/testify/require"
 )
 

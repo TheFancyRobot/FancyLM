@@ -2,26 +2,26 @@
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
-  name: {{ include "llama-swap.fullname" . }}
+  name: {{ include "fancylm.fullname" . }}
   namespace: {{ .Release.Namespace }}
   labels:
-    {{- include "llama-swap.labels" . | nindent 4 }}
+    {{- include "fancylm.labels" . | nindent 4 }}
 rules:
   {{- toYaml .Values.rbac.rules | nindent 2 }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
-  name: {{ include "llama-swap.fullname" . }}
+  name: {{ include "fancylm.fullname" . }}
   namespace: {{ .Release.Namespace }}
   labels:
-    {{- include "llama-swap.labels" . | nindent 4 }}
+    {{- include "fancylm.labels" . | nindent 4 }}
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role
-  name: {{ include "llama-swap.fullname" . }}
+  name: {{ include "fancylm.fullname" . }}
 subjects:
   - kind: ServiceAccount
-    name: {{ include "llama-swap.serviceAccountName" . }}
+    name: {{ include "fancylm.serviceAccountName" . }}
     namespace: {{ .Release.Namespace }}
 {{- end }}

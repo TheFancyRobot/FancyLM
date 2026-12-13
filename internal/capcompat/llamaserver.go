@@ -7,14 +7,14 @@ import (
 
 	"github.com/tidwall/gjson"
 
-	"github.com/mostlygeek/llama-swap/internal/config"
-	"github.com/mostlygeek/llama-swap/internal/hint"
+	"github.com/TheFancyRobot/FancyLM/internal/config"
+	"github.com/TheFancyRobot/FancyLM/internal/hint"
 )
 
 // llamaServerOwner is what llama-server and its forks report in /v1/models.
 const llamaServerOwner = "llamacpp"
 
-// modalityForProp maps a llama-server modality key onto a llama-swap input
+// modalityForProp maps a llama-server modality key onto a FancyLM input
 // modality. Text is always supported and is added unconditionally.
 //
 // All three keys are confirmed against a running server, which reports

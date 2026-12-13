@@ -10,7 +10,7 @@ second — no GPU, no model download, sub-second startup.
 
 ```bash
 go build -o build/fake-model ./cmd/fake-model
-go build -o build/llama-swap .
+go build -o build/fancylm .
 ```
 
 ## Minimal config
@@ -39,7 +39,7 @@ serving instantly.
 ## Start and generate traffic
 
 ```bash
-./build/llama-swap -config build/test-config.yaml -listen :8080
+./build/fancylm -config build/test-config.yaml -listen :8080
 ```
 
 ```bash

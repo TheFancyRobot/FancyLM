@@ -2,10 +2,10 @@
  * Resolves server-rooted paths ("/api/version") against the path prefix the
  * UI is mounted under.
  *
- * llama-swap is commonly served behind a reverse proxy that strips a prefix,
- * e.g. https://host/asubpath/llama-swap/ rewrites to the origin's "/". The
+ * FancyLM is commonly served behind a reverse proxy that strips a prefix,
+ * e.g. https://host/asubpath/fancylm/ rewrites to the origin's "/". The
  * server still sees /api/... and /v1/..., but the browser must request
- * /asubpath/llama-swap/api/...; root-anchored URLs would resolve against the
+ * /asubpath/fancylm/api/...; root-anchored URLs would resolve against the
  * origin root and escape the proxy's location block. Every same-origin fetch
  * and EventSource URL funnels through apiUrl() so the prefix is re-attached.
  *

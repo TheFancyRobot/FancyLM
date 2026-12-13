@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mostlygeek/llama-swap/internal/mcptools"
+	"github.com/TheFancyRobot/FancyLM/internal/mcptools"
 )
 
 const configProviderFixture = `
@@ -226,11 +226,11 @@ func TestConfigProvider_GetConfigQueryRuntimeError(t *testing.T) {
 // The environment holds the credentials redaction exists to keep out of the
 // result, so jq's env access must stay closed.
 func TestConfigProvider_GetConfigQueryCannotReadEnvironment(t *testing.T) {
-	t.Setenv("LLAMA_SWAP_TEST_SECRET", "do-not-leak")
+	t.Setenv("FANCYLM_TEST_SECRET", "do-not-leak")
 
 	for _, query := range []string{"env", "$ENV"} {
 		res := callConfig(t, newTestConfigProvider(t), fmt.Sprintf(`{"query":%q}`, query))
-		if strings.Contains(res.Content, "do-not-leak") || strings.Contains(res.Content, "LLAMA_SWAP_TEST_SECRET") {
+		if strings.Contains(res.Content, "do-not-leak") || strings.Contains(res.Content, "FANCYLM_TEST_SECRET") {
 			t.Errorf("query %q leaked the process environment:\n%s", query, res.Content)
 		}
 	}

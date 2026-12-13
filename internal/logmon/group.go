@@ -12,7 +12,7 @@ const (
 	StreamHTTP     StreamID = "http"
 )
 
-// Group holds llama-swap's log streams. Each stream keeps its own history and
+// Group holds FancyLM's log streams. Each stream keeps its own history and
 // subscribers. Streams selected for stdout also write into MuxLogs, which
 // holds the combined history served by GET /logs and /logs/stream.
 type Group struct {

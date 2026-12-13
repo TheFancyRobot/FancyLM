@@ -10,22 +10,18 @@
 #   ./build-image.sh --cuda --no-cache                   # Build without cache
 #   LLAMA_REF=b1234 ./build-image.sh --vulkan            # Pin llama.cpp to a commit hash
 #   LLAMA_REF=v1.2.3 ./build-image.sh --cuda             # Pin llama.cpp to a tag
-#   (with no LLAMA_REF, llama.cpp comes from the master branch of
-#    https://github.com/mostlygeek/mg-llama.cpp)
 #   WHISPER_REF=v1.0.0 ./build-image.sh --vulkan         # Pin whisper.cpp to a tag
 #   SD_REF=master ./build-image.sh --cuda                # Pin stable-diffusion.cpp to a branch
 #   AUDIO_REF=main ./build-image.sh --cuda               # Pin audio.cpp to a branch
-#   LS_VERSION=170 ./build-image.sh --cuda               # Override llama-swap version
 #   IK_LLAMA_REF=main ./build-image.sh --cuda            # Pin ik_llama.cpp to main branch
 #
 # The build is one Dockerfile per piece:
 #
-#   base-<backend>.Dockerfile  the builder base, published as its own image
+#   base-<backend>.Dockerfile  the local builder base
 #   <project>.Dockerfile       one upstream project -> a scratch image of /install
 #   runtime.Dockerfile         copies those /install trees into the final image
 #
-# so a project's inputs are exactly two files plus the base tag. That is what
-# the artifacts tag is keyed on, and why editing the runtime rebuilds nothing.
+# artifact_tag hashes the compile inputs independently of the runtime image.
 #
 # CUDA variants. --cuda and --cuda13 are the same CUDA build against different
 # toolkits: CUDA 12 compiled for Pascal through Ada, and CUDA 13 compiled for
@@ -35,75 +31,22 @@
 # already keyed on both, so the two variants get their own base and artifacts
 # images without any Dockerfile or install script knowing about the split.
 #
-# Split modes (CI). Compiling every project in one job put five concurrent CUDA
-# builds on four cores, which no longer fits in a GitHub Actions job:
-#
-#   ./build-image.sh --cuda --resolve         # print resolved hashes as key=value
-#   ./build-image.sh --cuda --stage=base      # build + push the builder base
-#   ./build-image.sh --cuda --stage=whisper   # build + push one project's artifacts
-#   ./build-image.sh --cuda --assemble        # assemble one platform's image
-#   ./build-image.sh --cuda --manifest        # join the platforms into one tag
-#
-# Platforms. CUDA 13 publishes linux/amd64 and linux/arm64 -- NVIDIA's GB10
-# (DGX Spark) pairs a Blackwell GPU with a Grace CPU, so an aarch64 image is the
-# only way to reach it. Every stage builds natively on a runner of the matching
-# architecture; emulating a multi-hour CUDA compile through QEMU is not
-# practical. --assemble therefore produces one platform's image under an
-# arch-qualified tag, and --manifest joins those into the tag users pull.
-#
-
 set -euo pipefail
 
 # BACKEND picks the build itself (which base Dockerfile, which cmake flags).
-# VARIANT names the flavour that gets published, and is what every image tag is
+# VARIANT names the local build variant, and is what every image tag is
 # built from: cuda and cuda13 are both BACKEND=cuda.
 BACKEND=""
 VARIANT=""
 NO_CACHE=false
 MODE="unified"
-STAGE_TARGET=""
-PUSH=false
 WHISPER_FFMPEG="${WHISPER_FFMPEG:-yes}"
 
-# Platform to build for. Empty means the host's own architecture, which is what
-# a local build wants; CI sets it explicitly and schedules the job on a runner
-# of that architecture.
 PLATFORM="${PLATFORM:-}"
-
-# Platforms --manifest joins, comma separated. Defaults to just this one, so a
-# single-platform variant takes the same code path as a multi-platform one.
-MANIFEST_PLATFORMS="${MANIFEST_PLATFORMS:-}"
-
-# Date suffix for the published tags. CI resolves it once, in the setup job, so
-# every platform's image and the manifest that joins them agree even when a
-# build runs across UTC midnight.
-DATE_TAG="${DATE_TAG:-}"
-
-# Registry holding the base and artifacts images used by --stage/--assemble.
-#
-# Deliberately a different package from the published llama-swap images. These
-# are build inputs, not releases: a new tag is minted per project per upstream
-# commit, so sharing the package would bury :unified-cuda under thousands of
-# :art-* tags. It also keeps them out of reach of the delete-untagged cleanup
-# in containers.yml, which is scoped to `package: llama-swap`.
-ARTIFACT_REPO="${ARTIFACT_REPO:-ghcr.io/mostlygeek/llama-swap-build}"
-
-# Registry holding each project's compiler cache between --stage runs.
-#
-# A package of its own because a cache tag is overwritten every run, leaving the
-# previous version untagged. Kept apart from ARTIFACT_REPO, every version here
-# that has no tag is garbage, so CI deletes them after each run without any risk
-# to the base and artifacts images.
-CCACHE_REPO="${CCACHE_REPO:-ghcr.io/mostlygeek/llama-swap-ccache}"
+ARTIFACT_REPO="${ARTIFACT_REPO:-fancylm-build}"
 
 # Upstream projects compiled into the image.
 ALL_PROJECTS=(whisper sd audio llama ik-llama)
-
-# Minutes a --stage compile may run before it is stopped. Empty means no limit.
-# CI sets it below the job's own timeout: a compile stopped here still
-# publishes the ccache it built up, so the next run continues from there, while
-# a job cancelled by GitHub publishes nothing. See ccache-build.sh.
-COMPILE_TIMEOUT_MINUTES="${COMPILE_TIMEOUT_MINUTES:-}"
 
 # --consumer narrows ik_llama.cpp's CUDA architectures; see IK_CUDA_ARCHITECTURES.
 CONSUMER=false
@@ -114,17 +57,12 @@ for arg in "$@"; do
         --cuda13)  BACKEND="cuda";   VARIANT="cuda13" ;;
         --vulkan)  BACKEND="vulkan"; VARIANT="vulkan" ;;
         --no-cache) NO_CACHE=true ;;
-        --push)     PUSH=true ;;
         --consumer) CONSUMER=true ;;
         --resolve)  MODE="resolve" ;;
-        --assemble) MODE="assemble" ;;
-        --manifest) MODE="manifest" ;;
         --platform=*)  PLATFORM="${arg#*=}" ;;
-        --platforms=*) MANIFEST_PLATFORMS="${arg#*=}" ;;
-        --stage=*)
-            MODE="stage"
-            STAGE_TARGET="${arg#*=}"
-            ;;
+        --push|--manifest|--stage=*|--assemble|--platforms=*)
+            echo "Bundled engine publication is disabled. Build locally with --cuda, --cuda13 or --vulkan." >&2
+            exit 2 ;;
         --help|-h)
             echo "Usage: ./build-image.sh --cuda|--cuda13|--vulkan [--no-cache]"
             echo ""
@@ -135,30 +73,18 @@ for arg in "$@"; do
             echo "  --no-cache  Force rebuild without using Docker cache"
             echo "  --platform=PLATFORM  linux/amd64 or linux/arm64 (default: this host)"
             echo "  --consumer  Compile ik_llama.cpp for consumer GPUs only on --cuda13 amd64"
-            echo "              (75-virtual;86-real;89-real;120-real), so it fits the CI time limit"
+            echo "              (75-virtual;86-real;89-real;120-real)"
             echo "  --help, -h  Show this help message"
             echo ""
-            echo "Split build (CI only):"
-            echo "  --resolve        Print resolved commit hashes as key=value and exit"
-            echo "  --stage=base     Build and push the builder base image"
-            echo "  --stage=PROJECT  Build and push one project's artifacts image"
-            echo "                   (${ALL_PROJECTS[*]})"
-            echo "  --assemble       Assemble one platform's image from published artifacts"
-            echo "  --manifest       Join the per-platform images into one multi-arch tag"
-            echo "  --platforms=LIST Platforms --manifest joins (default: just --platform)"
-            echo "  --push           Push what --assemble built"
-            echo ""
+            echo "  --resolve   Print upstream revisions without building"
             echo "Environment variables:"
-            echo "  DOCKER_IMAGE_TAG     Set custom image tag (default: llama-swap:unified-<variant>,"
-            echo "                       e.g. llama-swap:unified-cuda13)"
+            echo "  DOCKER_IMAGE_TAG     Set custom image tag (default: fancylm:unified-<variant>,"
+            echo "                       e.g. fancylm:unified-cuda13)"
             echo "  LLAMA_REF            Pin llama.cpp to a commit, tag, or branch"
-            echo "                       (default: master of"
-            echo "                       https://github.com/mostlygeek/mg-llama.cpp)"
             echo "  WHISPER_REF          Pin whisper.cpp to a commit, tag, or branch"
             echo "  SD_REF               Pin stable-diffusion.cpp to a commit, tag, or branch"
             echo "  AUDIO_REF            Pin audio.cpp to a commit, tag, or branch"
             echo "  IK_LLAMA_REF         Pin ik_llama.cpp to a commit, tag, or branch"
-            echo "  LS_VERSION           Override llama-swap version (e.g., '170' or 'latest')"
             echo "  WHISPER_FFMPEG       Enable whisper.cpp FFmpeg support (default: yes)"
             echo "  CMAKE_CUDA_ARCHITECTURES  CUDA compute capabilities to compile natively"
             echo "                       (default: 60;61;70;75;86;89 for --cuda,"
@@ -169,15 +95,9 @@ for arg in "$@"; do
             echo "                       (default: empty)"
             echo "  CUDA_VERSION         CUDA toolkit/runtime version as an nvidia/cuda image tag"
             echo "                       (default: 12.9.1 for --cuda, 13.3.1 for --cuda13)"
-            echo "  DATE_TAG             Date suffix for published tags (default: today, UTC)"
-            echo "  ARTIFACT_REPO        Registry for base and artifacts images"
-            echo "                       (default: ghcr.io/mostlygeek/llama-swap-build)"
-            echo "  CCACHE_REPO          Registry for --stage compiler caches"
-            echo "                       (default: ghcr.io/mostlygeek/llama-swap-ccache)"
-            echo "  COMPILE_TIMEOUT_MINUTES  Stop a --stage compile after this many minutes,"
-            echo "                       keeping its ccache for the next run (default: no limit)"
             exit 0
             ;;
+        *) echo "Unknown argument: $arg" >&2; exit 2 ;;
     esac
 done
 
@@ -189,7 +109,7 @@ if [[ -z "$BACKEND" ]]; then
 fi
 
 # The architecture being built for. Every stage compiles natively on a machine
-# of this architecture -- CI picks the runner, a local build uses the host.
+# of this architecture. By default the local build uses the host.
 if [[ -n "${PLATFORM}" ]]; then
     case "${PLATFORM}" in
         linux/amd64) ARCH="amd64" ;;
@@ -224,7 +144,7 @@ fi
 #           support for Maxwell, Pascal and Volta.
 #   cuda13  CUDA 13: Turing (75) through Blackwell, by way of Ampere (80/86),
 #           Ada (89) and Hopper (90). CUDA 13 removed everything below Turing
-#           from nvcc, and llama-swap still ships images for those cards, hence
+#           from nvcc, and FancyLM still ships images for those cards, hence
 #           two CUDA variants rather than a version bump.
 #
 # The architecture lists differ by platform because the hardware does. On amd64
@@ -275,17 +195,13 @@ esac
 # capability, so running lower PTX can launch a kernel that was never compiled
 # and abort (issue #1185).
 #
-# --consumer turns that list on (CI passes it by default). An explicit
+# --consumer turns that list on. An explicit
 # IK_CUDA_ARCHITECTURES wins either way; empty means use CMAKE_CUDA_ARCHITECTURES.
 IK_CUDA_ARCHITECTURES="${IK_CUDA_ARCHITECTURES:-}"
 if [[ "${CONSUMER}" == true && -z "${IK_CUDA_ARCHITECTURES}" \
       && "${VARIANT}:${ARCH}" == "cuda13:amd64" ]]; then
     IK_CUDA_ARCHITECTURES="75-virtual;86-real;89-real;120-real"
 fi
-
-# Resolved once here rather than per stage: a build that crosses UTC midnight
-# would otherwise tag its platforms and its manifest with different dates.
-DATE_TAG="${DATE_TAG:-$(date -u +%Y-%m-%d)}"
 
 # The value becomes part of nvidia/cuda image tags, so a bad version should
 # fail here with a clear message rather than a docker "image not found".
@@ -302,19 +218,16 @@ log() {
     fi
 }
 
-DOCKER_IMAGE_TAG="${DOCKER_IMAGE_TAG:-llama-swap:unified-${VARIANT}}"
+DOCKER_IMAGE_TAG="${DOCKER_IMAGE_TAG:-fancylm:unified-${VARIANT}}"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 # Git repository URLs
-# llama.cpp is built from mostlygeek/mg-llama.cpp master, not ggml-org/llama.cpp:
-# the fork carries the patches the unified image needs on top of upstream.
-LLAMA_REPO="https://github.com/mostlygeek/mg-llama.cpp.git"
+LLAMA_REPO="https://github.com/ggml-org/llama.cpp.git"
 LLAMA_DEFAULT_REF="master"
 WHISPER_REPO="https://github.com/ggml-org/whisper.cpp.git"
 SD_REPO="https://github.com/leejet/stable-diffusion.cpp.git"
 AUDIO_REPO="https://github.com/0xShug0/audio.cpp.git"
-LLAMA_SWAP_REPO="https://github.com/mostlygeek/llama-swap.git"
 IK_LLAMA_REPO="https://github.com/ikawrakow/ik_llama.cpp.git"
 
 # Resolve a git ref (commit hash, tag, or branch) to a full commit hash.
@@ -404,7 +317,7 @@ base_tag() {
     # the cuda and cuda13 variants apart: they share base-cuda.Dockerfile and
     # differ only in these two values.
     h="$( {
-        sha256sum "${SCRIPT_DIR}/base-${BACKEND}.Dockerfile"
+        cat "${SCRIPT_DIR}/base-${BACKEND}.Dockerfile"
         if [[ "${BACKEND}" == "cuda" ]]; then
             echo "${CMAKE_CUDA_ARCHITECTURES}"
             echo "${CUDA_VERSION}"
@@ -423,6 +336,9 @@ artifact_tag() {
         cat "${SCRIPT_DIR}/${project}.Dockerfile"
         cat "${SCRIPT_DIR}/install-${project}.sh"
         cat "${SCRIPT_DIR}/ccache-build.sh"
+        if [[ "$project" == llama ]]; then
+            cat "${SCRIPT_DIR}/llama-load-progress.patch"
+        fi
         echo "base=$(base_tag)"
         echo "WHISPER_FFMPEG=${WHISPER_FFMPEG}"
         # Only ik_llama.cpp reads it, so only its tag moves when it changes.
@@ -433,111 +349,7 @@ artifact_tag() {
     echo "${ARTIFACT_REPO}:art-${project}-${VARIANT}${ARCH_TAG}-${commit:0:12}-${recipe}"
 }
 
-# Where --stage keeps a project's compiler cache between runs. One mutable tag
-# per project, variant and platform: each run seeds from it and overwrites it.
-# Not keyed on the commit, since the point is to reuse objects across commits;
-# ccache itself checks the compiler and every input of each object.
-ccache_tag() {
-    echo "${CCACHE_REPO}:ccache-${1}-${VARIANT}${ARCH_TAG}"
-}
-
-image_exists() {
-    docker buildx imagetools inspect "$1" >/dev/null 2>&1
-}
-
-log "=========================================="
-case "$MODE" in
-    stage)    log "llama-swap Build (${STAGE_TARGET}, ${VARIANT}, ${ARCH})" ;;
-    assemble) log "llama-swap Unified Assemble (${VARIANT}, ${ARCH})" ;;
-    manifest) log "llama-swap Manifest (${VARIANT})" ;;
-    *)        log "llama-swap Unified Build (${VARIANT}, ${ARCH})" ;;
-esac
-log "=========================================="
-log ""
-
-if [[ "$MODE" == "stage" && "$STAGE_TARGET" != "base" ]]; then
-    if ! printf '%s\n' "${ALL_PROJECTS[@]}" | grep -qx -- "${STAGE_TARGET}"; then
-        echo "ERROR: unknown stage target '${STAGE_TARGET}'" >&2
-        echo "  Known targets: base ${ALL_PROJECTS[*]}" >&2
-        exit 1
-    fi
-    if ! backend_projects | grep -qx -- "${STAGE_TARGET}"; then
-        echo "ERROR: project '${STAGE_TARGET}' is not built for the ${VARIANT} variant" >&2
-        exit 1
-    fi
-fi
-
-# ── --manifest: join the per-platform images into one tag ─────────────
-#
-# Runs after every platform's assemble job has pushed its arch-qualified image.
-# imagetools reads those from the registry and writes a manifest list, so this
-# needs no builder and no image pull.
-
-if [[ "$MODE" == "manifest" ]]; then
-    MANIFEST_ARCHES=()
-    for platform in ${MANIFEST_PLATFORMS//,/ }; do
-        case "${platform}" in
-            linux/amd64) MANIFEST_ARCHES+=("amd64") ;;
-            linux/arm64) MANIFEST_ARCHES+=("arm64") ;;
-            *) echo "ERROR: unsupported platform '${platform}' in --platforms" >&2; exit 1 ;;
-        esac
-    done
-    if [[ ${#MANIFEST_ARCHES[@]} -eq 0 ]]; then
-        MANIFEST_ARCHES=("${ARCH}")
-    fi
-
-    # Every source has to be present. Publishing a manifest that silently lost a
-    # platform would leave users of that architecture pulling a stale image with
-    # nothing to indicate the build had failed.
-    MISSING=()
-    for arch in "${MANIFEST_ARCHES[@]}"; do
-        for suffix in "" "-rootless"; do
-            tag="${DOCKER_IMAGE_TAG}-${arch}${suffix}"
-            if image_exists "${tag}"; then
-                echo "  ${tag}"
-            else
-                echo "  ${tag}  [MISSING]"
-                MISSING+=("${tag}")
-            fi
-        done
-    done
-    if [[ ${#MISSING[@]} -gt 0 ]]; then
-        echo "" >&2
-        echo "ERROR: cannot publish the manifest, these images were never pushed:" >&2
-        printf '  - %s\n' "${MISSING[@]}" >&2
-        echo "" >&2
-        echo "The assemble job for that platform must have failed." >&2
-        exit 1
-    fi
-
-    for suffix in "" "-rootless"; do
-        srcs=()
-        for arch in "${MANIFEST_ARCHES[@]}"; do
-            srcs+=("${DOCKER_IMAGE_TAG}-${arch}${suffix}")
-        done
-        echo ""
-        echo "Publishing ${DOCKER_IMAGE_TAG}${suffix} (${MANIFEST_ARCHES[*]})"
-        docker buildx imagetools create \
-            -t "${DOCKER_IMAGE_TAG}${suffix}" \
-            -t "${DOCKER_IMAGE_TAG}${suffix}-${DATE_TAG}" \
-            "${srcs[@]}"
-    done
-
-    echo ""
-    echo "Published:"
-    echo "  ${DOCKER_IMAGE_TAG}"
-    echo "  ${DOCKER_IMAGE_TAG}-${DATE_TAG}"
-    echo "  ${DOCKER_IMAGE_TAG}-rootless"
-    echo "  ${DOCKER_IMAGE_TAG}-rootless-${DATE_TAG}"
-    exit 0
-fi
-
-# ── Resolve refs ──────────────────────────────────────────────────────
-#
-# A full 40-char SHA short-circuits resolve_ref without a network call, so CI
-# resolves every ref once up front and passes the hashes to the per-project and
-# assemble jobs. That keeps a moving branch from resolving differently in each
-# job and assembling an image out of mismatched artifacts.
+log "FancyLM local unified build (${VARIANT}, ${ARCH})"
 
 if [[ -n "${LLAMA_REF:-}" ]]; then
     LLAMA_HASH=$(resolve_ref "${LLAMA_REPO}" "${LLAMA_REF}") || exit 1
@@ -584,22 +396,12 @@ else
     log "ik_llama.cpp: latest HEAD: ${IK_LLAMA_HASH}"
 fi
 
-if [[ -n "${LS_VERSION:-}" ]]; then
-    LS_HASH=$(resolve_ref "${LLAMA_SWAP_REPO}" "${LS_VERSION}") || exit 1
-    log "llama-swap: ${LS_VERSION} -> ${LS_HASH}"
-else
-    LS_HASH=$(get_latest_hash "${LLAMA_SWAP_REPO}")
-    [[ -n "${LS_HASH}" ]] || { echo "ERROR: Could not determine latest commit for llama-swap" >&2; exit 1; }
-    log "llama-swap: latest HEAD: ${LS_HASH}"
-fi
-
 if [[ "$MODE" == "resolve" ]]; then
     echo "llama_hash=${LLAMA_HASH}"
     echo "whisper_hash=${WHISPER_HASH}"
     echo "sd_hash=${SD_HASH}"
     echo "audio_hash=${AUDIO_HASH}"
     echo "ik_llama_hash=${IK_LLAMA_HASH}"
-    echo "ls_hash=${LS_HASH}"
     exit 0
 fi
 
@@ -616,21 +418,12 @@ if [[ -n "${PLATFORM}" ]]; then
     PLATFORM_ARGS+=(--platform="${PLATFORM}")
 fi
 
-# What the assembled image is tagged. --assemble builds one platform's half of
-# a manifest list, so it is published arch-qualified and --manifest joins the
-# halves under DOCKER_IMAGE_TAG itself. A local build has only its own platform
-# and wants the plain name.
-if [[ "${MODE}" == "assemble" ]]; then
-    RUNTIME_TAG="${DOCKER_IMAGE_TAG}-${ARCH}"
-else
-    RUNTIME_TAG="${DOCKER_IMAGE_TAG}"
-fi
+RUNTIME_TAG="${DOCKER_IMAGE_TAG}"
 ROOTLESS_TAG="${RUNTIME_TAG}-rootless"
 
 # ── Builders ──────────────────────────────────────────────────────────
 
 build_base() {
-    local output=("$@")
     local args=()
     if [[ "${BACKEND}" == "cuda" ]]; then
         args+=(--build-arg "CMAKE_CUDA_ARCHITECTURES=${CMAKE_CUDA_ARCHITECTURES}")
@@ -641,7 +434,7 @@ build_base() {
     echo "Building builder base (${VARIANT})..."
     echo "=========================================="
     echo ""
-    DOCKER_BUILDKIT=1 docker buildx build "${output[@]}" \
+    DOCKER_BUILDKIT=1 docker buildx build --builder default --load \
         -f "${SCRIPT_DIR}/base-${BACKEND}.Dockerfile" \
         -t "${BASE_TAG}" \
         "${args[@]}" \
@@ -650,35 +443,18 @@ build_base() {
         "${SCRIPT_DIR}"
 }
 
-# The ccache image a project build seeds from. --stage sets it to the
-# previously published cache when there is one; otherwise it is the builder
-# base, which has no cache in it, and the compile starts cold.
-CCACHE_SEED=""
-# 1 makes the compile stage copy its cache out for the `ccache` target.
-CCACHE_EXPORT=""
-
-# build_project <project> <tag> <target> <output flags...>
-# An empty target builds the Dockerfile's last stage, the artifacts image.
 build_project() {
-    local project="$1" tag="$2" target="$3"; shift 3
-    local output=("$@")
-    local target_args=()
-    if [[ -n "${target}" ]]; then
-        target_args+=(--target "${target}")
-    fi
+    local project="$1" tag="$2"
     echo ""
     echo "=========================================="
-    echo "Building ${project} ${target:-artifacts} (${VARIANT})..."
+    echo "Building ${project} artifacts (${VARIANT})..."
     echo "=========================================="
     echo ""
-    DOCKER_BUILDKIT=1 docker buildx build "${output[@]}" \
+    DOCKER_BUILDKIT=1 docker buildx build --builder default --load \
         -f "${SCRIPT_DIR}/${project}.Dockerfile" \
         -t "${tag}" \
-        "${target_args[@]}" \
         --build-arg "BUILDER_BASE=${BASE_TAG}" \
-        --build-arg "CCACHE_SEED=${CCACHE_SEED:-${BASE_TAG}}" \
-        --build-arg "CCACHE_EXPORT=${CCACHE_EXPORT}" \
-        --build-arg "COMPILE_TIMEOUT_MINUTES=${COMPILE_TIMEOUT_MINUTES}" \
+        --build-arg "CCACHE_SEED=${BASE_TAG}" \
         --build-arg "BACKEND=${BACKEND}" \
         --build-arg "WHISPER_FFMPEG=${WHISPER_FFMPEG}" \
         --build-arg "WHISPER_COMMIT_HASH=${WHISPER_HASH}" \
@@ -692,11 +468,27 @@ build_project() {
         "${SCRIPT_DIR}"
 }
 
-build_runtime() {
+build_runtime() (
+    # Export the Go binaries and notices as a named BuildKit context. Both the
+    # docker and docker-container drivers can use it without a registry.
+    local binaries revision version
+    binaries=$(mktemp -d)
+    trap 'rm -rf "$binaries"' EXIT
+    revision=$(git -C "$SCRIPT_DIR" rev-parse HEAD)
+    version=$(git -C "$SCRIPT_DIR" describe --tags --match 'v[0-9]*' --always --dirty)
+    docker buildx build --target unified-binaries --output "type=local,dest=$binaries" \
+        -f "$SCRIPT_DIR/../fancylm.Containerfile" \
+        --build-arg "FANCYLM_REVISION=$revision" \
+        --build-arg "FANCYLM_VERSION=$version" \
+        "${PLATFORM_ARGS[@]}" "${CACHE_ARGS[@]}" "$SCRIPT_DIR/../.."
+
     local args=(
         --build-arg "BACKEND=${BACKEND}"
         --build-arg "BUILDER_BASE=${BASE_TAG}"
-        --build-arg "LS_VERSION=${LS_HASH}"
+        --build-context "fancylm-binaries=$binaries"
+        --build-arg "FANCYLM_VERSION=$version"
+        --build-arg "FANCYLM_BUILD_DATE=$(git -C "$SCRIPT_DIR" show -s --format=%cI HEAD)"
+        --build-arg "FANCYLM_REVISION=$revision"
         --build-arg "LLAMA_COMMIT_HASH=${LLAMA_HASH}"
         --build-arg "WHISPER_COMMIT_HASH=${WHISPER_HASH}"
         --build-arg "SD_COMMIT_HASH=${SD_HASH}"
@@ -717,12 +509,12 @@ build_runtime() {
     echo "Building runtime image (${VARIANT})..."
     echo "=========================================="
     echo ""
-    DOCKER_BUILDKIT=1 docker buildx build --load \
+    DOCKER_BUILDKIT=1 docker buildx build --builder default --load \
         -f "${SCRIPT_DIR}/runtime.Dockerfile" \
         -t "${RUNTIME_TAG}" \
         "${args[@]}" "${PLATFORM_ARGS[@]}" "${CACHE_ARGS[@]}" \
         "${SCRIPT_DIR}"
-}
+)
 
 # The rootless image is the finished runtime image plus a non-root user.
 #
@@ -745,97 +537,10 @@ build_rootless() {
         "${SCRIPT_DIR}"
 }
 
-# ── --stage: build and publish one image ──────────────────────────────
-
-if [[ "$MODE" == "stage" ]]; then
-    if [[ "$STAGE_TARGET" == "base" ]]; then
-        TARGET_TAG="${BASE_TAG}"
-    else
-        TARGET_TAG="$(artifact_tag "${STAGE_TARGET}")"
-    fi
-
-    echo ""
-    echo "Image: ${TARGET_TAG}"
-
-    if [[ "$NO_CACHE" != true ]] && image_exists "${TARGET_TAG}"; then
-        echo "Already published for this commit and recipe, nothing to build."
-        exit 0
-    fi
-
-    if [[ "$STAGE_TARGET" == "base" ]]; then
-        build_base --push
-    else
-        if ! image_exists "${BASE_TAG}"; then
-            echo "" >&2
-            echo "ERROR: builder base ${BASE_TAG} has not been published." >&2
-            echo "  Run: build-image.sh --${VARIANT} --stage=base" >&2
-            exit 1
-        fi
-        # Two builds from one compile. The first publishes the compiler cache
-        # and succeeds even when the compile failed or ran out of time, so the
-        # next run can start from it. The second reuses that compile from the
-        # builder's cache and publishes the artifacts, failing if the install
-        # did not complete.
-        CCACHE_TAG="$(ccache_tag "${STAGE_TARGET}")"
-        if seed_digest="$(docker buildx imagetools inspect "${CCACHE_TAG}" --format '{{.Manifest.Digest}}' 2>/dev/null)" \
-            && [[ -n "${seed_digest}" ]]; then
-            # Pinned by digest: the first build overwrites this tag, and the
-            # second has to resolve the same seed to reuse the compile rather
-            # than run it again.
-            CCACHE_SEED="${CCACHE_TAG}@${seed_digest}"
-            echo "Seeding the compiler cache from ${CCACHE_SEED}"
-        else
-            echo "No compiler cache published at ${CCACHE_TAG} yet, compiling cold"
-        fi
-        CCACHE_EXPORT=1
-        # No provenance attestation: it would turn the cache into an index with
-        # untagged children, which the untagged-version cleanup would delete.
-        if build_project "${STAGE_TARGET}" "${CCACHE_TAG}" ccache --push --provenance=false; then
-            echo "Published compiler cache: ${CCACHE_TAG}"
-        else
-            echo "WARNING: could not publish the compiler cache, the next run compiles cold" >&2
-        fi
-        # --no-cache already applied to the compile above; repeating it here
-        # would compile everything a second time.
-        CACHE_ARGS=()
-        build_project "${STAGE_TARGET}" "${TARGET_TAG}" "" --push
-    fi
-
-    echo ""
-    echo "Published: ${TARGET_TAG}"
-    exit 0
-fi
-
-# ── --assemble: runtime image from published artifacts ────────────────
-
-if [[ "$MODE" == "assemble" ]]; then
-    MISSING=()
-    echo ""
-    echo "Inputs:"
-    for tag in "${BASE_TAG}" $(while read -r p; do artifact_tag "$p"; done < <(backend_projects)); do
-        if image_exists "${tag}"; then
-            echo "  ${tag}"
-        else
-            echo "  ${tag}  [MISSING]"
-            MISSING+=("${tag}")
-        fi
-    done
-
-    if [[ ${#MISSING[@]} -gt 0 ]]; then
-        echo "" >&2
-        echo "ERROR: cannot assemble, these images were never published:" >&2
-        printf '  - %s\n' "${MISSING[@]}" >&2
-        echo "" >&2
-        echo "Run the matching --stage=base / --stage=PROJECT build first." >&2
-        exit 1
-    fi
-else
-    # Unified: compile everything locally, then assemble from the local images.
-    build_base --load
-    while read -r project; do
-        build_project "${project}" "$(artifact_tag "${project}")" "" --load
-    done < <(backend_projects)
-fi
+build_base
+while read -r project; do
+    build_project "${project}" "$(artifact_tag "${project}")"
+done < <(backend_projects)
 
 build_runtime
 
@@ -845,7 +550,7 @@ echo "Verifying build artifacts..."
 echo "=========================================="
 echo ""
 
-EXPECTED_BINARIES=(llama-server llama-cli llama-bench whisper-server whisper-cli sd-server sd-cli audiocpp_server audiocpp_cli llama-swap vllm-wrapper ik-llama-server)
+EXPECTED_BINARIES=(llama-server llama-cli llama-bench whisper-server whisper-cli sd-server sd-cli audiocpp_server audiocpp_cli fancylm kubeswap vllm-wrapper ik-llama-server)
 
 MISSING_BINARIES=()
 for binary in "${EXPECTED_BINARIES[@]}"; do
@@ -865,8 +570,7 @@ if [[ ${#MISSING_BINARIES[@]} -gt 0 ]]; then
     exit 1
 fi
 
-VERIFIED_LIST="llama-server, llama-cli, llama-bench, whisper-server, whisper-cli, sd-server, sd-cli, audiocpp_server, audiocpp_cli, llama-swap, vllm-wrapper, ik-llama-server"
-echo "All expected binaries verified: ${VERIFIED_LIST}"
+echo "All expected binaries verified: ${EXPECTED_BINARIES[*]}"
 
 # audio.cpp must be a deployment build: the model_specs catalog is compiled into
 # the binaries, since the image ships no model_specs/ directory for the runtime
@@ -911,8 +615,8 @@ fi
 
 echo "audio.cpp verified: deployment build (compiled model spec catalog), eSpeak-ng data, binary runs"
 
-# The entrypoint turns LLAMA_SWAP_* variables into flags. Point -config at a path
-# that cannot exist and look for it in llama-swap's own output: nothing but
+# The entrypoint turns FANCYLM_* variables into flags. Point -config at a path
+# that cannot exist and look for it in FancyLM's own output: nothing but
 # run.sh can have put it on the command line. run.sh echoes the command line
 # too, so its line is filtered out first -- otherwise this would pass on our own
 # echo without the binary ever having received the flag.
@@ -920,10 +624,10 @@ echo "audio.cpp verified: deployment build (compiled model spec catalog), eSpeak
 # The container exits non-zero here by design, so the output is captured rather
 # than piped: under `set -o pipefail` a pipeline would report the expected
 # failure as a failed check.
-ENTRYPOINT_PROBE="/nonexistent/llama-swap-env-probe.yaml"
-PROBE_OUT="$(docker run --rm -e "LLAMA_SWAP_CONFIG=${ENTRYPOINT_PROBE}" "${RUNTIME_TAG}" 2>&1 || true)"
+ENTRYPOINT_PROBE="/nonexistent/fancylm-env-probe.yaml"
+PROBE_OUT="$(docker run --rm -e "FANCYLM_CONFIG=${ENTRYPOINT_PROBE}" "${RUNTIME_TAG}" 2>&1 || true)"
 if ! grep -v '^run\.sh:' <<<"${PROBE_OUT}" | grep -qF -- "${ENTRYPOINT_PROBE}"; then
-    echo "ERROR: LLAMA_SWAP_CONFIG did not reach llama-swap as -config;"
+    echo "ERROR: FANCYLM_CONFIG did not reach fancylm as -config;"
     echo "       run.sh is not translating environment variables into flags."
     echo "Container output:"
     echo "${PROBE_OUT}"
@@ -933,12 +637,12 @@ fi
 # The starter config the image ships has to load, or a container started with
 # nothing mounted exits on its first run. -validate only loads the config -- no
 # listener, no hardware detection -- so this is cheap and catches the config
-# drifting into something unloadable. This calls llama-swap directly with
+# drifting into something unloadable. This calls FancyLM directly with
 # arguments (bypassing run.sh's env-var mapping, which does not cover
 # -validate -- see run.sh for why) at the same path run.sh defaults -config to.
-VALIDATE_OUT="$(docker run --rm "${RUNTIME_TAG}" -config /etc/llama-swap/config/config.yaml -validate 2>&1 || true)"
+VALIDATE_OUT="$(docker run --rm "${RUNTIME_TAG}" -config /etc/fancylm/config/config.yaml -validate 2>&1 || true)"
 if ! grep -q "config is valid" <<<"${VALIDATE_OUT}"; then
-    echo "ERROR: the config shipped at /etc/llama-swap/config/config.yaml does not load,"
+    echo "ERROR: the config shipped at /etc/fancylm/config/config.yaml does not load,"
     echo "       so this image exits immediately when run with nothing mounted."
     echo "Container output:"
     echo "${VALIDATE_OUT}"
@@ -948,30 +652,17 @@ fi
 # A value that is not a boolean has to stop the container rather than be read as
 # "off", which would leave the server running with a setting the operator
 # believes they turned on.
-if docker run --rm -e LLAMA_SWAP_WATCH_CONFIG=notabool "${RUNTIME_TAG}" >/dev/null 2>&1; then
-    echo "ERROR: LLAMA_SWAP_WATCH_CONFIG=notabool was accepted; run.sh should"
+if docker run --rm -e FANCYLM_WATCH_CONFIG=notabool "${RUNTIME_TAG}" >/dev/null 2>&1; then
+    echo "ERROR: FANCYLM_WATCH_CONFIG=notabool was accepted; run.sh should"
     echo "       refuse a non-boolean instead of treating it as false."
     exit 1
 fi
 
-echo "entrypoint verified: LLAMA_SWAP_* variables become flags"
+echo "entrypoint verified: FANCYLM_* variables become flags"
 
 build_rootless
 
 echo "Rootless image built: ${ROOTLESS_TAG}"
-
-# --push publishes exactly what was just built and verified. The date-suffixed
-# tags are minted by --manifest instead, so a user-facing tag never names a
-# single platform's image.
-if [[ "$PUSH" == true ]]; then
-    echo ""
-    echo "=========================================="
-    echo "Pushing images..."
-    echo "=========================================="
-    echo ""
-    docker push "${RUNTIME_TAG}"
-    docker push "${ROOTLESS_TAG}"
-fi
 
 echo ""
 echo "=========================================="
@@ -996,7 +687,7 @@ if [[ "$BACKEND" == "cuda" ]]; then
         echo "  ik_llama.cpp CUDA:    ${IK_CUDA_ARCHITECTURES}"
     fi
 fi
-echo "  llama-swap:           $(docker run --rm --entrypoint cat "${RUNTIME_TAG}" /versions.txt | grep llama-swap | cut -d' ' -f2-)"
+echo "  fancylm:           $(docker run --rm --entrypoint cat "${RUNTIME_TAG}" /versions.txt | grep fancylm | cut -d' ' -f2-)"
 echo ""
 if [[ "$BACKEND" == "vulkan" ]]; then
     echo "Run with:"

@@ -10,7 +10,7 @@ updated: 2026-11-06
 # Realtime voice chat with /v1/realtime
 
 `/v1/realtime?model=<id>` is a websocket in the style of OpenAI's Realtime
-API. llama-swap reads the model from the query, starts or swaps it like any
+API. FancyLM reads the model from the query, starts or swaps it like any
 other request, then passes the websocket through untouched. llama-server
 serves it for audio models such as
 [LFM3-Audio-2B](https://huggingface.co/LiquidAI/LFM3-Audio-2B), which hear
@@ -20,7 +20,7 @@ speech and answer with text and speech together.
 
 OpenAI's realtime transcription clients connect to
 `/v1/realtime?intent=transcription` with no model in the URL and name it in
-their first `session.update` event. llama-swap supports this: when the URL
+their first `session.update` event. FancyLM supports this: when the URL
 has no `model`, it accepts the websocket itself, waits for a
 `session.update` naming a model, and then starts or swaps that model and
 connects the session to it. The model is read from, in order:
@@ -103,7 +103,7 @@ one opened as `localhost`, `127.0.0.1` or `*.localhost`. Over
   add `http://<host>:8080`, enable it and relaunch.
 - **Firefox:** in `about:config` set `media.devices.insecure.enabled` and
   `media.getusermedia.insecure.enabled` to `true`.
-- **https:** give llama-swap a certificate the browser trusts, from
+- **https:** give FancyLM a certificate the browser trusts, from
   [mkcert](https://github.com/FiloSottile/mkcert), `tailscale cert`, or a
   reverse proxy such as Caddy in front of it. Safari only works this way.
 
@@ -142,7 +142,7 @@ Each session is one Activity row, written when it closes. See
   `session.update` to bound a runaway reply.
 - **The connection drops right away.** The upgrade was refused, for example
   an unknown model or one that failed to start. Browsers only report close
-  code 1006; the Activity page and llama-swap's log show the error.
+  code 1006; the Activity page and FancyLM's log show the error.
 - **`error` event "no model: name it in the session.update event".** The
   URL has no `?model=` and the first `session.update` named none either, or
   none arrived within 30 seconds. A client that waits for `session.created`

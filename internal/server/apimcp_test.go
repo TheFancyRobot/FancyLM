@@ -2,7 +2,7 @@ package server
 
 import (
 	"encoding/json"
-	"github.com/mostlygeek/llama-swap/internal/mcpserver"
+	"github.com/TheFancyRobot/FancyLM/internal/mcpserver"
 	"net/http"
 	"net/http/httptest"
 	"sort"
@@ -10,9 +10,9 @@ import (
 	"testing"
 	"testing/fstest"
 
-	"github.com/mostlygeek/llama-swap/internal/config"
-	"github.com/mostlygeek/llama-swap/internal/docagent"
-	"github.com/mostlygeek/llama-swap/internal/mcptools"
+	"github.com/TheFancyRobot/FancyLM/internal/config"
+	"github.com/TheFancyRobot/FancyLM/internal/docagent"
+	"github.com/TheFancyRobot/FancyLM/internal/mcptools"
 )
 
 // mcpTestFS is a small stand-in for the repository layout.
@@ -411,8 +411,8 @@ func TestServer_APIMCP_Discover(t *testing.T) {
 	if result.Instructions == "" {
 		t.Error("instructions is empty")
 	}
-	if result.Meta.ServerInfo.Name != "llama-swap" {
-		t.Errorf("serverInfo.name = %q, want llama-swap", result.Meta.ServerInfo.Name)
+	if result.Meta.ServerInfo.Name != "fancylm" {
+		t.Errorf("serverInfo.name = %q, want fancylm", result.Meta.ServerInfo.Name)
 	}
 	if result.CacheScope != "public" {
 		t.Errorf("cacheScope = %q, want public", result.CacheScope)

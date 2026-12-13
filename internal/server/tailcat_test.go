@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/mostlygeek/llama-swap/internal/config"
-	"github.com/mostlygeek/llama-swap/internal/tailcat"
+	"github.com/TheFancyRobot/FancyLM/internal/config"
+	"github.com/TheFancyRobot/FancyLM/internal/tailcat"
 )
 
 // newTailcatPolicyServer allows every Tailcat client so tests can focus on

@@ -5,7 +5,7 @@ import (
 	"strings"
 )
 
-// Upstream names a kind of server llama-swap sends requests to.
+// Upstream names a kind of server FancyLM sends requests to.
 type Upstream string
 
 const (
@@ -28,7 +28,7 @@ const (
 	OpenAICompatible Upstream = "openai-compatible" // any other /v1 server
 
 	// Remote upstreams a peer can point at.
-	LlamaSwap  Upstream = "llama-swap"
+	FancyLM    Upstream = "fancylm"
 	OpenAI     Upstream = "openai"
 	Anthropic  Upstream = "anthropic"
 	OpenRouter Upstream = "openrouter"
@@ -39,7 +39,7 @@ const (
 func (u Upstream) Known() bool {
 	switch u {
 	case LlamaServer, VLLM, TabbyAPI, OMLX, TensorFold, Kyojin, Radiance, Halogen, Hipfire, FastFlowLM,
-		Gufo, OpenAICompatible, LlamaSwap, OpenAI, Anthropic, OpenRouter:
+		Gufo, OpenAICompatible, FancyLM, OpenAI, Anthropic, OpenRouter:
 		return true
 	}
 	return false

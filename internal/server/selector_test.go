@@ -10,10 +10,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/mostlygeek/llama-swap/internal/config"
-	"github.com/mostlygeek/llama-swap/internal/process"
-	"github.com/mostlygeek/llama-swap/internal/router"
-	"github.com/mostlygeek/llama-swap/internal/swaputil"
+	"github.com/TheFancyRobot/FancyLM/internal/config"
+	"github.com/TheFancyRobot/FancyLM/internal/process"
+	"github.com/TheFancyRobot/FancyLM/internal/router"
+	"github.com/TheFancyRobot/FancyLM/internal/swaputil"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/tidwall/gjson"
@@ -388,8 +388,8 @@ func TestServer_Selector_ModelListings(t *testing.T) {
 	assert.Equal(t, "Public Model", public.Name)
 	assert.Equal(t, "Public selector", public.Description)
 	assert.Equal(t, "loaded", public.Status["value"])
-	require.Contains(t, public.Meta, "llamaswap")
-	metadata, ok := public.Meta["llamaswap"].(map[string]any)
+	require.Contains(t, public.Meta, "fancylm")
+	metadata, ok := public.Meta["fancylm"].(map[string]any)
 	require.True(t, ok)
 	assert.Equal(t, "testing", metadata["purpose"])
 	assert.Equal(t, "selector", metadata["type"])
@@ -399,7 +399,7 @@ func TestServer_Selector_ModelListings(t *testing.T) {
 
 	balanced, found := byID["balanced"]
 	require.True(t, found)
-	balancedMetadata, ok := balanced.Meta["llamaswap"].(map[string]any)
+	balancedMetadata, ok := balanced.Meta["fancylm"].(map[string]any)
 	require.True(t, ok)
 	assert.Equal(t, config.SelectorStrategySpillover, balancedMetadata["strategy"])
 	assert.Equal(t, []any{"a", "b", "c"}, balancedMetadata["targets"])
@@ -604,7 +604,7 @@ func TestServer_Selector_ModelListingFitNoEvict(t *testing.T) {
 		if record.ID != "any" {
 			continue
 		}
-		metadata, ok := record.Meta["llamaswap"].(map[string]any)
+		metadata, ok := record.Meta["fancylm"].(map[string]any)
 		require.True(t, ok)
 		assert.Equal(t, config.SelectorStrategyFit, metadata["strategy"])
 		assert.Equal(t, true, metadata["no_evict"])

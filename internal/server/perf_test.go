@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mostlygeek/llama-swap/internal/perf"
+	"github.com/TheFancyRobot/FancyLM/internal/perf"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -85,28 +85,28 @@ func TestServer_WritePrometheus(t *testing.T) {
 	out := b.String()
 
 	for _, want := range []string{
-		"# TYPE llamaswap_cpu_util_percent gauge\n",
-		`llamaswap_cpu_util_percent{core="0"} 12.5` + "\n",
-		`llamaswap_cpu_util_percent{core="1"} 50` + "\n",
-		"llamaswap_memory_total_bytes 67108864\n",
-		`llamaswap_load_average{interval="1m"} 1.5` + "\n",
-		`llamaswap_load_average{interval="15m"} 0.5` + "\n",
-		"# TYPE llamaswap_network_bytes_total counter\n",
-		`llamaswap_network_bytes_total{interface="eth0",direction="recv"} 1234567890123` + "\n",
-		`llamaswap_network_bytes_total{interface="eth0",direction="sent"} 42` + "\n",
-		`llamaswap_gpu_temperature_celsius{gpu="pci:0000:01:00.0",id="0",name="RTX 4090"} 65` + "\n",
-		`llamaswap_gpu_temperature_celsius{gpu="pci:0000:03:00.0",id="0",name="R9700 \"AI\""} 40` + "\n",
-		`llamaswap_gpu_memory_util_percent{gpu="pci:0000:01:00.0",id="0",name="RTX 4090"} 50` + "\n",
+		"# TYPE fancylm_cpu_util_percent gauge\n",
+		`fancylm_cpu_util_percent{core="0"} 12.5` + "\n",
+		`fancylm_cpu_util_percent{core="1"} 50` + "\n",
+		"fancylm_memory_total_bytes 67108864\n",
+		`fancylm_load_average{interval="1m"} 1.5` + "\n",
+		`fancylm_load_average{interval="15m"} 0.5` + "\n",
+		"# TYPE fancylm_network_bytes_total counter\n",
+		`fancylm_network_bytes_total{interface="eth0",direction="recv"} 1234567890123` + "\n",
+		`fancylm_network_bytes_total{interface="eth0",direction="sent"} 42` + "\n",
+		`fancylm_gpu_temperature_celsius{gpu="pci:0000:01:00.0",id="0",name="RTX 4090"} 65` + "\n",
+		`fancylm_gpu_temperature_celsius{gpu="pci:0000:03:00.0",id="0",name="R9700 \"AI\""} 40` + "\n",
+		`fancylm_gpu_memory_util_percent{gpu="pci:0000:01:00.0",id="0",name="RTX 4090"} 50` + "\n",
 	} {
 		assert.Contains(t, out, want)
 	}
 
 	// metrics that were not reported are left out, not written as 0
-	assert.NotContains(t, out, "llamaswap_gpu_power_draw_watts")
-	assert.NotContains(t, out, "llamaswap_swap_total_bytes")
+	assert.NotContains(t, out, "fancylm_gpu_power_draw_watts")
+	assert.NotContains(t, out, "fancylm_swap_total_bytes")
 	assert.NotContains(t, out, `interval="5m"`)
-	assert.Equal(t, 1, strings.Count(out, "# TYPE llamaswap_load_average"))
-	assert.Equal(t, 1, strings.Count(out, "# TYPE llamaswap_gpu_temperature_celsius"))
+	assert.Equal(t, 1, strings.Count(out, "# TYPE fancylm_load_average"))
+	assert.Equal(t, 1, strings.Count(out, "# TYPE fancylm_gpu_temperature_celsius"))
 }
 
 func TestServer_SanitizeLabel(t *testing.T) {
@@ -226,6 +226,6 @@ func TestServer_HandleMetrics(t *testing.T) {
 	s.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/metrics", nil))
 	require.Equal(t, http.StatusOK, w.Code)
 	assert.Equal(t, "text/plain; version=0.0.4; charset=utf-8", w.Header().Get("Content-Type"))
-	assert.Contains(t, w.Body.String(), `llamaswap_gpu_power_draw_watts{gpu="pci:0000:01:00.0",id="0",name="RTX 4090"} 300`)
-	assert.Contains(t, w.Body.String(), `llamaswap_gpu_power_limit_watts{gpu="pci:0000:01:00.0",id="0",name="RTX 4090"} 350`)
+	assert.Contains(t, w.Body.String(), `fancylm_gpu_power_draw_watts{gpu="pci:0000:01:00.0",id="0",name="RTX 4090"} 300`)
+	assert.Contains(t, w.Body.String(), `fancylm_gpu_power_limit_watts{gpu="pci:0000:01:00.0",id="0",name="RTX 4090"} 350`)
 }

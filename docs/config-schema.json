@@ -1,8 +1,8 @@
 {
     "$schema": "https://json-schema.org/draft-07/schema#",
-    "$id": "llama-swap-config-schema.json",
-    "title": "llama-swap configuration",
-    "description": "Configuration file for llama-swap",
+    "$id": "fancylm-config-schema.json",
+    "title": "FancyLM configuration",
+    "description": "Configuration file for FancyLM",
     "type": "object",
     "required": [
         "models"
@@ -181,15 +181,36 @@
                 },
                 "waitSeconds": {
                     "type": "integer",
-                    "minimum": 1,
+                    "description": "Maximum wait for GPU placement. Set to 0 to wait while a client remains connected.",
+                    "minimum": 0,
                     "maximum": 86400,
                     "default": 120
+                },
+                "idleWorkerURL": {
+                    "type": "string",
+                    "description": "Optional HTTP endpoint of another worker manager on the same GPUs. Queries idle workers and requests conditional eviction under VRAM pressure."
                 },
                 "simulatedGPUs": {
                     "type": "array",
                     "items": {
                         "type": "integer",
                         "minimum": 1
+                    }
+                },
+                "docker": {
+                    "type": "object",
+                    "description": "Launch placement probes and workers as sibling containers for the configured engines.",
+                    "propertyNames": {"enum": ["llama.cpp", "vllm", "sglang", "simulated"]},
+                    "additionalProperties": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": ["image"],
+                        "properties": {
+                            "image": {"type": "string", "minLength": 1, "description": "Locally available engine image used for planning and serving."},
+                            "volumes": {"type": "array", "items": {"type": "string"}, "description": "Docker volume specifications. Bind sources are paths on the Docker host."},
+                            "devices": {"type": "array", "items": {"type": "string"}, "description": "Device mappings passed to both containers, such as /dev/kfd and /dev/dri."},
+                            "gpus": {"type": "string", "description": "Docker GPU request, for example all on an NVIDIA host."}
+                        }
                     }
                 },
                 "devices": {
@@ -290,7 +311,7 @@
                 "path"
             ],
             "additionalProperties": false,
-            "description": "Store configuration for durable llama-swap state."
+            "description": "Store configuration for durable FancyLM state."
         },
         "ui": {
             "type": "object",
@@ -1031,7 +1052,7 @@
                         "type": "string",
                         "default": "http://localhost:${PORT}",
                         "format": "uri",
-                        "description": "URL where llama-swap routes API requests. If custom port is used in cmd, this must be set."
+                        "description": "URL where FancyLM routes API requests. If custom port is used in cmd, this must be set."
                     },
                     "aliases": {
                         "type": "array",
@@ -1113,7 +1134,7 @@
                         "type": "integer",
                         "minimum": 0,
                         "default": 0,
-                        "description": "Overrides allowed number of active parallel requests to a model. 0 uses internal default of 10. >0 overrides default. Requests exceeding limit get HTTP 429."
+                        "description": "Maximum active parallel requests. Models with placement default to placement.parallel and queue excess requests. Other models default to 10 and return HTTP 429 at the limit."
                     },
                     "sendLoadingState": {
                         "type": "boolean",
@@ -1214,7 +1235,7 @@
                             "disableAuto": {
                                 "type": "boolean",
                                 "default": false,
-                                "description": "Disable automatic capability discovery for this model. By default llama-swap asks the upstream server what it supports when the model becomes ready and fills in any capability left unset here."
+                                "description": "Disable automatic capability discovery for this model. By default FancyLM asks the upstream server what it supports when the model becomes ready and fills in any capability left unset here."
                             }
                         },
                         "additionalProperties": false,
@@ -1260,7 +1281,7 @@
             "type": "string",
             "pattern": "^\\s*(none|both|(proxy|upstream|http)(\\s*,\\s*(proxy|upstream|http))*)\\s*$",
             "default": "proxy",
-            "description": "Controls which log streams are written to stdout. A comma separated list of 'proxy' (logs generated by llama-swap), 'upstream' (copy of upstream process stdout logs) and 'http' (one access log line per HTTP request), e.g. 'proxy,http'. 'both' selects every stream, 'none' writes no logs to stdout."
+            "description": "Controls which log streams are written to stdout. A comma separated list of 'proxy' (logs generated by FancyLM), 'upstream' (copy of upstream process stdout logs) and 'http' (one access log line per HTTP request), e.g. 'proxy,http'. 'both' selects every stream, 'none' writes no logs to stdout."
         },
         "apiKeys": {
             "type": "array",
@@ -1292,7 +1313,7 @@
                 "admin": {
                     "type": "boolean",
                     "default": false,
-                    "description": "Expose llama-swap's complete HTTP surface through Tailcat. False exposes only health, model listings, and allowlisted inference endpoints."
+                    "description": "Expose FancyLM's complete HTTP surface through Tailcat. False exposes only health, model listings, and allowlisted inference endpoints."
                 },
                 "debug": {
                     "type": "boolean",
@@ -1314,7 +1335,7 @@
                     "proxy": {
                         "type": "string",
                         "format": "uri",
-                        "description": "A valid base URL to proxy requests to. Requested path to llama-swap will be appended to the end of the proxy value."
+                        "description": "A valid base URL to proxy requests to. Requested path to FancyLM will be appended to the end of the proxy value."
                     },
                     "apiKey": {
                         "type": "string",
@@ -1358,7 +1379,7 @@
                             "transitive": {
                                 "type": "boolean",
                                 "default": false,
-                                "description": "Also import entries a llama-swap peer proxies from its own peers, and its aliases. Off by default to avoid chained names and loops."
+                                "description": "Also import entries a FancyLM peer proxies from its own peers, and its aliases. Off by default to avoid chained names and loops."
                             }
                         },
                         "additionalProperties": false,
@@ -1429,7 +1450,7 @@
                 }
             },
             "default": {},
-            "description": "A dictionary of remote peers and models they provide. Peers can be another llama-swap or any server that provides the /v1/ generative API endpoints supported by llama-swap."
+            "description": "A dictionary of remote peers and models they provide. Peers can be another FancyLM or any server that provides the /v1/ generative API endpoints supported by FancyLM."
         },
         "upstream": {
             "type": "object",
@@ -1451,11 +1472,11 @@
         },
         "security": {
             "type": "object",
-            "description": "Settings that control who may talk to llama-swap.",
+            "description": "Settings that control who may talk to FancyLM.",
             "properties": {
                 "cors": {
                     "type": "object",
-                    "description": "Access-Control-* headers llama-swap sends to browsers. Omit allowedOrigins to keep the permissive default of any origin, or set it to restrict access. Headers are only sent when the request carries an Origin, and any an upstream set are stripped from proxied responses.",
+                    "description": "Access-Control-* headers FancyLM sends to browsers. Omit allowedOrigins to keep the permissive default of any origin, or set it to restrict access. Headers are only sent when the request carries an Origin, and any an upstream set are stripped from proxied responses.",
                     "properties": {
                         "allowedOrigins": {
                             "type": "array",
@@ -1474,7 +1495,7 @@
                         "allowPrivateNetwork": {
                             "type": "boolean",
                             "default": false,
-                            "description": "Answer Chrome's Private Network Access preflight so a page on a public origin may reach llama-swap on a private address. Off by default, and cannot be combined with a \"*\" origin."
+                            "description": "Answer Chrome's Private Network Access preflight so a page on a public origin may reach FancyLM on a private address. Off by default, and cannot be combined with a \"*\" origin."
                         },
                         "allowedMethods": {
                             "type": "array",

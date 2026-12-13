@@ -164,7 +164,7 @@ func TestConfig_CapacitySchema(t *testing.T) {
 	require.NoError(t, err)
 	var schema jsonschema.Schema
 	require.NoError(t, json.Unmarshal(data, &schema))
-	resolved, err := schema.Resolve(&jsonschema.ResolveOptions{BaseURI: "https://github.com/mostlygeek/llama-swap/"})
+	resolved, err := schema.Resolve(&jsonschema.ResolveOptions{BaseURI: "https://github.com/TheFancyRobot/FancyLM/"})
 	require.NoError(t, err)
 	for _, tc := range []struct {
 		name, input string

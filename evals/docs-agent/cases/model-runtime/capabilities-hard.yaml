@@ -27,19 +27,19 @@
     - Explains why tools false does not override discovery
 
 - id: hard-capabilities-lost-on-restart
-  question: Discovered capabilities disappear every time I restart llama-swap. Why?
+  question: Discovered capabilities disappear every time I restart FancyLM. Why?
   tags: [capabilities, store]
   expect_regex: ["store"]
   expect_tools: [docs__search_docs]
   reference: |
-    The cache lives in llama-swap's SQLite database, which is in memory unless
+    The cache lives in FancyLM's SQLite database, which is in memory unless
     `store.path` is set.
   rubric:
     - Names store.path
     - Says the database is in memory by default
 
 - id: hard-capabilities-vllm-tools
-  question: Will llama-swap automatically detect tool support on a vLLM model?
+  question: Will FancyLM automatically detect tool support on a vLLM model?
   tags: [capabilities, trap]
   expect_regex: ["tools"]
   expect_any: ["\\bno\\b", "not", "by hand", "manually"]

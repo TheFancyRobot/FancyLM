@@ -146,7 +146,7 @@ to finish.
 Things that go wrong:
 
 - With any router other than `capacity`, fit selectors are **ignored**: the
-  config still loads, llama-swap logs
+  config still loads, FancyLM logs
   `selector: ignoring fit selectors [...]` at startup, the selector is left
   out of `/v1/models`, and requests for it get a 404. Other selectors keep
   working.

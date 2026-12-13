@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Runs the Docs Agent eval against a llama-swap built from the working tree.
+# Runs the Docs Agent eval against a FancyLM built from the working tree.
 #
 # The server has to be built from this branch: docs/kb is compiled in by
 # //go:embed, so a KB edit is only visible after a rebuild. Everything the agent model needs comes through the
@@ -52,28 +52,28 @@ done
 
 if [[ -z "$BASE_URL" ]]; then
   if [[ ! -f "$CONFIG" ]]; then
-    echo "error: no llama-swap config at $CONFIG" >&2
+    echo "error: no fancylm config at $CONFIG" >&2
     echo "  Pass --config, or set DOCS_AGENT_CONFIG." >&2
     echo "  It needs the agent model reachable -- locally, or through a peers: block." >&2
     echo "  See config.example.yaml for the format." >&2
     exit 1
   fi
 
-  echo "==> building llama-swap"
+  echo "==> building fancylm"
   # embed_src gives the agent its code__* tools; copying the source takes
   # well under a second.
   make src >/dev/null
   if [[ "$EMBED_UI" == "1" ]]; then
     make ui >/dev/null
-    go build -tags embed_ui,embed_src -o build/llama-swap .
+    go build -tags embed_ui,embed_src -o build/fancylm .
   else
     # No embed_ui: the eval never loads the UI, and skipping it keeps a
     # rebuild-per-iteration down to a few seconds.
-    go build -tags embed_src -o build/llama-swap .
+    go build -tags embed_src -o build/fancylm .
   fi
 
-  echo "==> starting llama-swap on 127.0.0.1:$PORT with $FIXTURE_DIR merged in"
-  ./build/llama-swap -config "$CONFIG" -config-dir "$FIXTURE_DIR" -listen "127.0.0.1:$PORT" >"${TMPDIR:-/tmp}/docs-agent-swap.log" 2>&1 &
+  echo "==> starting fancylm on 127.0.0.1:$PORT with $FIXTURE_DIR merged in"
+  ./build/fancylm -config "$CONFIG" -config-dir "$FIXTURE_DIR" -listen "127.0.0.1:$PORT" >"${TMPDIR:-/tmp}/fancylm-docs-agent.log" 2>&1 &
   SERVER_PID=$!
   trap 'kill "$SERVER_PID" 2>/dev/null || true; wait "$SERVER_PID" 2>/dev/null || true' EXIT
 
@@ -84,15 +84,15 @@ if [[ -z "$BASE_URL" ]]; then
   for _ in $(seq 1 60); do
     if curl -fsS -m 2 "$BASE_URL/health" >/dev/null 2>&1; then break; fi
     if ! kill -0 "$SERVER_PID" 2>/dev/null; then
-      echo "error: llama-swap exited during startup:" >&2
-      tail -20 "${TMPDIR:-/tmp}/docs-agent-swap.log" >&2
+      echo "error: fancylm exited during startup:" >&2
+      tail -20 "${TMPDIR:-/tmp}/fancylm-docs-agent.log" >&2
       exit 1
     fi
     sleep 0.5
   done
 
   if ! curl -fsS -m 2 "$BASE_URL/health" >/dev/null 2>&1; then
-    echo "error: llama-swap did not become healthy within 30s" >&2
+    echo "error: fancylm did not become healthy within 30s" >&2
     exit 1
   fi
 else

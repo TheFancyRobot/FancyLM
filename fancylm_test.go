@@ -11,7 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/mostlygeek/llama-swap/internal/config"
+	"github.com/TheFancyRobot/FancyLM/internal/config"
 )
 
 func TestConfigureTailcatListener_RequiresModels(t *testing.T) {

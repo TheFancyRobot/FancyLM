@@ -47,11 +47,11 @@ cmd: >-
   kubeswap serve
   --listen 127.0.0.1:${PORT}
   --model lfm25-230m
-  --namespace llama-swap
-  --image ghcr.io/mostlygeek/llama-swap:unified-vulkan
+  --namespace fancylm
+  --image ghcr.io/ggml-org/llama.cpp:server-vulkan
   --gpu amd.com/gpu=1
   --node-selector kubernetes.io/hostname=gpu-node      # every backend, same node
-  --volume pvc:llama-swap-models:/models:ro
+  --volume pvc:fancylm-models:/models:ro
   -- --model /models/model.gguf --port 8080
 ```
 
@@ -62,8 +62,7 @@ RWX.
 ## The zero-storage escape: emptyDir + pull
 
 Small models can skip the PVC entirely: each pod downloads its weights into
-an `emptyDir` on first load (the chart's default demo does exactly this with
-`-hf repo:file`), and pays the download on every reload. Fine for a
+an `emptyDir` on first load, and pays the download on every reload. Fine for a
 135MB demo model, painful for 16GB image models.
 
 ```
@@ -92,7 +91,7 @@ extraResources:
   - apiVersion: v1
     kind: PersistentVolumeClaim
     metadata:
-      name: llama-swap-models
+      name: fancylm-models
     spec:
       accessModes: [ReadWriteMany]
       storageClassName: longhorn

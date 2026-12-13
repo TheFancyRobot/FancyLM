@@ -1,4 +1,4 @@
-// perftool runs llama-swap's performance monitors outside llama-swap and
+// perftool runs FancyLM's performance monitors outside FancyLM and
 // prints the merged readings, for debugging and testing monitors.
 //
 //	go run ./cmd/perftool                          # auto detected monitors, every 5s
@@ -22,10 +22,10 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/mostlygeek/llama-swap/internal/config"
-	"github.com/mostlygeek/llama-swap/internal/logmon"
-	"github.com/mostlygeek/llama-swap/internal/perf"
-	"github.com/mostlygeek/llama-swap/internal/perf/monitor"
+	"github.com/TheFancyRobot/FancyLM/internal/config"
+	"github.com/TheFancyRobot/FancyLM/internal/logmon"
+	"github.com/TheFancyRobot/FancyLM/internal/perf"
+	"github.com/TheFancyRobot/FancyLM/internal/perf/monitor"
 )
 
 func main() {
@@ -95,12 +95,12 @@ func run(args []string, stdout, stderr io.Writer) error {
 func parseFlags(args []string, stderr io.Writer) (config.PerformanceConfig, int, error) {
 	fs := flag.NewFlagSet("perftool", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	configPath := fs.String("config", "", "llama-swap config file; runs its performance section. Cannot be combined with other flags.")
+	configPath := fs.String("config", "", "FancyLM config file; runs its performance section. Cannot be combined with other flags.")
 	every := fs.Duration("every", config.MinPerformanceEvery, "how often to read the monitors and print stats (minimum 5s)")
 	count := fs.Int("count", 0, "print this many snapshots and exit; 0 runs until interrupted")
 	fs.Usage = func() {
 		fmt.Fprintln(stderr, "Usage: perftool [-every duration | -config file] [-count n]")
-		fmt.Fprintln(stderr, "Runs llama-swap's performance monitors and prints the merged stats.")
+		fmt.Fprintln(stderr, "Runs FancyLM's performance monitors and prints the merged stats.")
 		fmt.Fprintln(stderr, "With no flags it uses the auto detected monitors every 5s.")
 		fs.PrintDefaults()
 	}

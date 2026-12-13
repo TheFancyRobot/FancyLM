@@ -3,8 +3,8 @@ package server
 import (
 	"net/http"
 
-	"github.com/mostlygeek/llama-swap/internal/chain"
-	"github.com/mostlygeek/llama-swap/internal/swaputil"
+	"github.com/TheFancyRobot/FancyLM/internal/chain"
+	"github.com/TheFancyRobot/FancyLM/internal/swaputil"
 	"golang.org/x/sync/semaphore"
 )
 

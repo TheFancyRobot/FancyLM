@@ -10,8 +10,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/mostlygeek/llama-swap/internal/chain"
-	"github.com/mostlygeek/llama-swap/internal/swaputil"
+	"github.com/TheFancyRobot/FancyLM/internal/chain"
+	"github.com/TheFancyRobot/FancyLM/internal/swaputil"
 	"github.com/tidwall/gjson"
 )
 

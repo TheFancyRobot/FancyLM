@@ -1,12 +1,12 @@
 # Hello!
 
-Here you will find the knowledge base for llama-swap. It's
-easy to get started in llama-swap with just a few lines
+Here you will find the knowledge base for FancyLM. It's
+easy to get started in FancyLM with just a few lines
 of YAML. However, the real power comes from the dozens
 of configuration options to control routing and resource
 loading exactly as you want it.
 
-llama-swap doesn't come with traditional documentation.
+FancyLM doesn't come with traditional documentation.
 Instead, it includes a documentation agent that reads from
 the knowledge base to answer your questions directly.
 
@@ -14,7 +14,7 @@ Three steps to get started:
 
 1. Download gemma-4-12B
 2. Install llama-server
-3. Write your first configuration file and start llama-swap
+3. Write your first configuration file and start FancyLM
 
 ## Downloading gemma-4-12B
 
@@ -37,9 +37,16 @@ If you have a smaller GPU or none at all, use the lighter
 
 (find instructions for your os) - to be written.
 
-## Installing llama-swap
+## Installing FancyLM
 
-(to be written)
+From the FancyLM checkout, run `make native` with Go, Node.js 24 and npm installed.
+On Linux, install the resulting binary and systemd unit with:
+
+```sh
+sh scripts/install.sh "./build/fancylm-linux-$(go env GOARCH)"
+```
+
+The service reads `/etc/fancylm/config.yaml`.
 
 ## config.yaml
 
@@ -68,10 +75,10 @@ models:
       stripParams: "temperature, top_k, top_p, repeat_penalty, min_p, presence_penalty"
 ```
 
-## Run llama-swap
+## Run FancyLM
 
-Start up llama-swap and visit http://localhost:8080
+Start up FancyLM and visit http://localhost:8080
 
 ```bash
-llama-swap -config config.yaml -listen localhost:8080
+fancylm -config config.yaml -listen localhost:8080
 ```

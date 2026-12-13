@@ -11,8 +11,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/mostlygeek/llama-swap/internal/perf"
-	"github.com/mostlygeek/llama-swap/internal/swaputil"
+	"github.com/TheFancyRobot/FancyLM/internal/perf"
+	"github.com/TheFancyRobot/FancyLM/internal/swaputil"
 )
 
 // perfSource is what the server reads performance metrics from. It is
@@ -245,21 +245,21 @@ var promFamilies = []struct {
 	metric string
 	family promFamily
 }{
-	{perf.MetricCPUUtil, promFamily{"llamaswap_cpu_util_percent", "CPU utilization per core (0-100)", "gauge", cpuLabels}},
-	{perf.MetricMemTotal, promFamily{"llamaswap_memory_total_bytes", "Total memory in bytes", "gauge", noLabels}},
-	{perf.MetricMemUsed, promFamily{"llamaswap_memory_used_bytes", "Used memory in bytes", "gauge", noLabels}},
-	{perf.MetricMemFree, promFamily{"llamaswap_memory_free_bytes", "Free memory in bytes", "gauge", noLabels}},
-	{perf.MetricMemAvailable, promFamily{"llamaswap_memory_available_bytes", "Memory available without swapping, including reclaimable cache, in bytes", "gauge", noLabels}},
-	{perf.MetricSwapTotal, promFamily{"llamaswap_swap_total_bytes", "Total swap in bytes", "gauge", noLabels}},
-	{perf.MetricSwapUsed, promFamily{"llamaswap_swap_used_bytes", "Used swap in bytes", "gauge", noLabels}},
-	{perf.MetricGPUTemp, promFamily{"llamaswap_gpu_temperature_celsius", "GPU temperature in Celsius", "gauge", gpuLabels}},
-	{perf.MetricGPUMemTemp, promFamily{"llamaswap_gpu_vram_temperature_celsius", "GPU VRAM temperature in Celsius", "gauge", gpuLabels}},
-	{perf.MetricGPUUtil, promFamily{"llamaswap_gpu_util_percent", "GPU utilization percent (0-100)", "gauge", gpuLabels}},
-	{perf.MetricGPUMemUsed, promFamily{"llamaswap_gpu_memory_used_bytes", "GPU memory used in bytes", "gauge", gpuLabels}},
-	{perf.MetricGPUMemTotal, promFamily{"llamaswap_gpu_memory_total_bytes", "GPU memory total in bytes", "gauge", gpuLabels}},
-	{perf.MetricGPUFan, promFamily{"llamaswap_gpu_fan_speed_percent", "GPU fan speed percent (0-100)", "gauge", gpuLabels}},
-	{perf.MetricGPUPower, promFamily{"llamaswap_gpu_power_draw_watts", "GPU power draw in watts", "gauge", gpuLabels}},
-	{perf.MetricGPUPowerLimit, promFamily{"llamaswap_gpu_power_limit_watts", "GPU power limit in watts", "gauge", gpuLabels}},
+	{perf.MetricCPUUtil, promFamily{"fancylm_cpu_util_percent", "CPU utilization per core (0-100)", "gauge", cpuLabels}},
+	{perf.MetricMemTotal, promFamily{"fancylm_memory_total_bytes", "Total memory in bytes", "gauge", noLabels}},
+	{perf.MetricMemUsed, promFamily{"fancylm_memory_used_bytes", "Used memory in bytes", "gauge", noLabels}},
+	{perf.MetricMemFree, promFamily{"fancylm_memory_free_bytes", "Free memory in bytes", "gauge", noLabels}},
+	{perf.MetricMemAvailable, promFamily{"fancylm_memory_available_bytes", "Memory available without swapping, including reclaimable cache, in bytes", "gauge", noLabels}},
+	{perf.MetricSwapTotal, promFamily{"fancylm_swap_total_bytes", "Total swap in bytes", "gauge", noLabels}},
+	{perf.MetricSwapUsed, promFamily{"fancylm_swap_used_bytes", "Used swap in bytes", "gauge", noLabels}},
+	{perf.MetricGPUTemp, promFamily{"fancylm_gpu_temperature_celsius", "GPU temperature in Celsius", "gauge", gpuLabels}},
+	{perf.MetricGPUMemTemp, promFamily{"fancylm_gpu_vram_temperature_celsius", "GPU VRAM temperature in Celsius", "gauge", gpuLabels}},
+	{perf.MetricGPUUtil, promFamily{"fancylm_gpu_util_percent", "GPU utilization percent (0-100)", "gauge", gpuLabels}},
+	{perf.MetricGPUMemUsed, promFamily{"fancylm_gpu_memory_used_bytes", "GPU memory used in bytes", "gauge", gpuLabels}},
+	{perf.MetricGPUMemTotal, promFamily{"fancylm_gpu_memory_total_bytes", "GPU memory total in bytes", "gauge", gpuLabels}},
+	{perf.MetricGPUFan, promFamily{"fancylm_gpu_fan_speed_percent", "GPU fan speed percent (0-100)", "gauge", gpuLabels}},
+	{perf.MetricGPUPower, promFamily{"fancylm_gpu_power_draw_watts", "GPU power draw in watts", "gauge", gpuLabels}},
+	{perf.MetricGPUPowerLimit, promFamily{"fancylm_gpu_power_limit_watts", "GPU power limit in watts", "gauge", gpuLabels}},
 }
 
 // writePrometheus writes metrics in the Prometheus text format. Metrics that
@@ -312,10 +312,10 @@ func writePrometheus(w io.Writer, metrics []perf.Metric) {
 			continue
 		}
 		if !wroteHeader {
-			writeFamilyHeader(w, "llamaswap_gpu_memory_util_percent", "GPU memory used as a percent of total (0-100)", "gauge")
+			writeFamilyHeader(w, "fancylm_gpu_memory_util_percent", "GPU memory used as a percent of total (0-100)", "gauge")
 			wroteHeader = true
 		}
-		writeSample(w, "llamaswap_gpu_memory_util_percent", gpuLabels(g.dev), g.used/g.total*100)
+		writeSample(w, "fancylm_gpu_memory_util_percent", gpuLabels(g.dev), g.used/g.total*100)
 	}
 
 	var loads []string
@@ -327,9 +327,9 @@ func writePrometheus(w io.Writer, metrics []perf.Metric) {
 		}
 	}
 	if len(loads) > 0 {
-		writeFamilyHeader(w, "llamaswap_load_average", "Load average", "gauge")
+		writeFamilyHeader(w, "fancylm_load_average", "Load average", "gauge")
 		for i := 0; i < len(loads); i += 2 {
-			fmt.Fprintf(w, "llamaswap_load_average{%s} %s\n", loads[i], loads[i+1])
+			fmt.Fprintf(w, "fancylm_load_average{%s} %s\n", loads[i], loads[i+1])
 		}
 	}
 
@@ -359,14 +359,14 @@ func writePrometheus(w io.Writer, metrics []perf.Metric) {
 		}
 	}
 	if len(ifaces) > 0 {
-		writeFamilyHeader(w, "llamaswap_network_bytes_total", "Total network bytes transferred", "counter")
+		writeFamilyHeader(w, "fancylm_network_bytes_total", "Total network bytes transferred", "counter")
 		for _, n := range ifaces {
 			iface := sanitizeLabel(n.name)
 			if n.recv != nil {
-				writeSample(w, "llamaswap_network_bytes_total", fmt.Sprintf(`interface="%s",direction="recv"`, iface), *n.recv)
+				writeSample(w, "fancylm_network_bytes_total", fmt.Sprintf(`interface="%s",direction="recv"`, iface), *n.recv)
 			}
 			if n.sent != nil {
-				writeSample(w, "llamaswap_network_bytes_total", fmt.Sprintf(`interface="%s",direction="sent"`, iface), *n.sent)
+				writeSample(w, "fancylm_network_bytes_total", fmt.Sprintf(`interface="%s",direction="sent"`, iface), *n.sent)
 			}
 		}
 	}

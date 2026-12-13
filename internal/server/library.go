@@ -10,10 +10,10 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/mostlygeek/llama-swap/internal/event"
-	"github.com/mostlygeek/llama-swap/internal/modellibrary"
-	"github.com/mostlygeek/llama-swap/internal/store"
-	"github.com/mostlygeek/llama-swap/internal/swaputil"
+	"github.com/TheFancyRobot/FancyLM/internal/event"
+	"github.com/TheFancyRobot/FancyLM/internal/modellibrary"
+	"github.com/TheFancyRobot/FancyLM/internal/store"
+	"github.com/TheFancyRobot/FancyLM/internal/swaputil"
 )
 
 type LibraryEditor func(context.Context, *Server, *modellibrary.Library) error

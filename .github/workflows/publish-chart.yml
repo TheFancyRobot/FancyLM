@@ -1,33 +1,6 @@
 name: Publish Helm chart
 
-# Publishes the kubeswap chart for a llama-swap release tag. Everything
-# this workflow does is chart publication:
-#
-#   * the chart is published at oci://ghcr.io/mostlygeek/charts as
-#     version NNN.0.0 with the app version overridden to NNN (the release
-#     number, the local vNNN convention). helm appends the chart name to
-#     the push target, so it lands at .../charts/llama-swap:NNN.0.0
-#   * its image.tag is left UNSET in the published values; the chart's
-#     image helper then derives the tag as unified-vulkan-<appVersion>, so
-#     the version lives in the app version field rather than being
-#     codified into the tag string
-#   * before publishing, the versioned docker tags unified-<variant>-NNN
-#     that the chart defaults to are cut as manifest aliases of the
-#     current floating unified-<variant> tags (the unified pipeline is
-#     unchanged: it builds on schedule / dispatch as before; this only
-#     mints the release-numbered names the chart references, and logs
-#     the digest each alias lands on)
-#
-# The checked-in Chart.yaml (0.1.0) and values.yaml (floating tag, for
-# dev use) stay as they are; both are overridden at publish time only.
-#
-# A tag push publishes the chart as of that tag, with the release number
-# taken from the tag. A manual run publishes the chart as of the ref
-# input -- a tag, a branch or a commit -- and takes the release number
-# from the version input (or from the ref when it is a vNNN tag). That
-# split is what lets a release tagged before the chart existed get a
-# chart, and lets a chart change be published from a branch or a single
-# commit without tagging a release first.
+# Build the versioned engine-free router and package the chart from the same commit.
 
 on:
   push:
@@ -50,7 +23,11 @@ permissions:
   packages: write
 
 jobs:
-  publish:
+  prepare:
+    outputs:
+      sha: ${{ steps.version.outputs.sha }}
+      version: ${{ steps.version.outputs.version }}
+      chart-version: ${{ steps.version.outputs.chart-version }}
     runs-on: blacksmith-4vcpu-ubuntu-2604
     steps:
       # Full history and tags: the ref input may name a tag, a branch or a
@@ -87,8 +64,8 @@ jobs:
           git --no-pager log -1 --format='publishing the chart from %H (%s)'
 
       # The release number drives everything version-shaped here: the
-      # chart version NNN.0.0, the app version NNN, and the docker aliases
-      # unified-<variant>-NNN. The version input wins; otherwise it is
+      # chart version NNN.0.0, the app version vNNN, and the image tag
+      # vNNN. The version input wins; otherwise it is
       # taken from a vNNN ref. A branch or commit carries no release
       # number, so publishing from one requires the version input rather
       # than a guess -- guessing would quietly republish over an existing
@@ -119,38 +96,26 @@ jobs:
               exit 1
             fi
           fi
-          echo "publishing chart ${VER}.0.0 with app version ${VER}"
+          echo "publishing chart ${VER}.0.0 with app version v${VER}"
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           echo "version=${VER}" >> "$GITHUB_OUTPUT"
           echo "chart-version=${VER}.0.0" >> "$GITHUB_OUTPUT"
 
-      - name: Log in to GitHub Container Registry
-        uses: docker/login-action@4907a6ddec9925e35a0a9e82d7399ccc52663121 #v4.1.0
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ github.token }}
+  images:
+    needs: prepare
+    uses: ./.github/workflows/containers.yml
+    with:
+      source_sha: ${{ needs.prepare.outputs.sha }}
+      release_number: ${{ needs.prepare.outputs.version }}
 
-      # Mint the release-numbered image names the published chart
-      # references, as aliases of the current floating manifests. A
-      # re-run re-points the tags at whatever the floating manifest is
-      # then, and the digest each alias lands on is logged so the alias
-      # is auditable. Note imagetools create has no force flag: -f is
-      # --file (read a source descriptor), and re-tagging an existing
-      # name needs no flag.
-      - name: Cut versioned docker tags
-        env:
-          VER: ${{ steps.version.outputs.version }}
-        run: |
-          for variant in vulkan cuda cuda13; do
-            docker buildx imagetools create \
-              -t "ghcr.io/mostlygeek/llama-swap:unified-${variant}-${VER}" \
-              "ghcr.io/mostlygeek/llama-swap:unified-${variant}"
-            digest="$(docker buildx imagetools inspect \
-              --format '{{json .Manifest}}' \
-              "ghcr.io/mostlygeek/llama-swap:unified-${variant}-${VER}" \
-              | jq -r .digest)"
-            echo "unified-${variant}-${VER} -> ${digest}"
-          done
+  publish:
+    needs: [prepare, images]
+    runs-on: blacksmith-4vcpu-ubuntu-2604
+    steps:
+      - name: Checkout chart
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # 6.0.2
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
 
       # helm ships on the runner; the fallback keeps the step working if a
       # future image drops it (same pin as go-ci's Test chart step).
@@ -162,10 +127,6 @@ jobs:
           fi
           helm version --short
 
-      # helm keeps its own credential store (HELM_REGISTRY_CONFIG,
-      # ~/.config/helm/registry/config.json) and does not read
-      # ~/.docker/config.json, so the docker login above does not cover
-      # `helm push`. Log in again for helm, or the push 401s.
       - name: Log in to GitHub Container Registry for helm
         env:
           GHCR_TOKEN: ${{ github.token }}
@@ -173,37 +134,13 @@ jobs:
           printf '%s' "$GHCR_TOKEN" | helm registry login ghcr.io \
             --username "${{ github.actor }}" --password-stdin
 
-      # Leave the published chart's image.tag unset: the image helper then
-      # derives unified-vulkan-<appVersion>, so the release number comes
-      # from the app version field instead of being codified into the tag
-      # string. The checked-in default (floating tag) stays for dev use.
-      # The edit is asserted rather than assumed: a silent sed no-op would
-      # otherwise publish a chart pinned to the floating tag.
-      - name: Unset the default image tag for the published chart
-        env:
-          VALUES: cmd/kubeswap/chart/values.yaml
-        run: |
-          if [[ ! -f "$VALUES" ]]; then
-            echo "$VALUES is missing from the checked-out tree; the chart" \
-              "cannot be published from this ref" >&2
-            exit 1
-          fi
-          sed -i 's/^  tag: unified-vulkan$/  tag: ""/' "$VALUES"
-          if ! grep -q '^  tag: ""$' "$VALUES"; then
-            echo "failed to unset image.tag in $VALUES; the default tag line" \
-              "no longer matches what this step edits" >&2
-            grep -n 'tag:' "$VALUES" >&2
-            exit 1
-          fi
-          grep -n '  tag:' "$VALUES" | head -1
-
       - name: Package and push the chart
         run: |
           helm package cmd/kubeswap/chart \
             -d dist \
-            --version ${{ steps.version.outputs.chart-version }} \
-            --app-version ${{ steps.version.outputs.version }}
-          helm push dist/llama-swap-*.tgz oci://ghcr.io/mostlygeek/charts
+            --version ${{ needs.prepare.outputs.chart-version }} \
+            --app-version v${{ needs.prepare.outputs.version }}
+          helm push dist/fancylm-*.tgz oci://ghcr.io/thefancyrobot/charts
 
       # Prove the end result: pull the chart back and render it, so the
       # default image resolves to the versioned docker release tag via
@@ -213,15 +150,13 @@ jobs:
       # fresh one keeps the glob below matching exactly one chart.
       - name: Verify the published chart
         env:
-          CHART: oci://ghcr.io/mostlygeek/charts/llama-swap
-          CHART_VERSION: ${{ steps.version.outputs.chart-version }}
-          VER: ${{ steps.version.outputs.version }}
+          CHART: oci://ghcr.io/thefancyrobot/charts/fancylm
+          CHART_VERSION: ${{ needs.prepare.outputs.chart-version }}
+          VER: ${{ needs.prepare.outputs.version }}
         run: |
           helm show chart "$CHART" --version "$CHART_VERSION"
           dest="$(mktemp -d)"
           helm pull "$CHART" --version "$CHART_VERSION" -d "$dest"
-          helm template llama-swap "$dest"/llama-swap-*.tgz -n llama-swap \
-            | grep -m1 "image: ghcr.io" \
-            | grep -q "unified-vulkan-${VER}$" \
-            || { echo "published chart does not default to the versioned image tag" >&2; exit 1; }
-          echo "published chart defaults to unified-vulkan-${VER}"
+          helm template fancylm "$dest"/fancylm-*.tgz -n fancylm \
+            --show-only templates/deployment.yaml > "$dest/deployment.yaml"
+          grep -Fx "          image: ghcr.io/thefancyrobot/fancylm:v${VER}" "$dest/deployment.yaml"

@@ -1,11 +1,5 @@
-# Default values for llama-swap.
-#
-# The chart installs the llama-swap head-end (the router + lifecycle manager)
-# and lets it manage inference backends in the same namespace through
-# kubeswap: each model in config.inline gets a pod on demand. The head-end
-# image must ship /usr/local/bin/llama-swap and /usr/local/bin/kubeswap —
-# the unified llama-swap images do (they also ship every backend server,
-# which the models in config.inline use as their backend image).
+# Default values for FancyLM.
+# The router and kubeswap share this image. Each configured model selects its own backend image.
 
 nameOverride: ""
 fullnameOverride: ""
@@ -13,18 +7,10 @@ fullnameOverride: ""
 # ---------------------------------------------------------------------------
 # Head-end image
 # ---------------------------------------------------------------------------
-# Variant tags: unified-vulkan (AMD/other Vulkan), unified-cuda13
-# (NVIDIA Ampere-Blackwell), unified-cuda (NVIDIA Pascal-Ada, CUDA 12).
-#
-# The floating tag below is the dev default. A published release chart
-# ships image.tag unset, in which case the image helper derives
-# unified-vulkan-<appVersion> — the versioned docker release tag the
-# publish workflow mints for the chart's release number (overridden at
-# package time). Override with any variant, date tag, or local build to
-# pin otherwise.
+# An empty tag uses Chart.appVersion (latest in a checkout, vNNN in a release).
 image:
-  repository: ghcr.io/mostlygeek/llama-swap
-  tag: unified-vulkan
+  repository: ghcr.io/thefancyrobot/fancylm
+  tag: ""
   pullPolicy: IfNotPresent
 
 imagePullSecrets: []
@@ -44,53 +30,12 @@ strategy:
 config:
   # The head-end's config.yaml, rendered into the chart's ConfigMap. It is
   # processed as a Go template, so {{ .Release.Namespace }} works inside
-  # model commands. llama-swap's own ${PORT} macro is unaffected.
+  # model commands. FancyLM's own ${PORT} macro is unaffected.
   #
-  # The default below is a demo: one tiny model, downloaded on demand from
-  # Hugging Face into a per-pod emptyDir (no PVC required). Point it at your
-  # own models and a pre-staged model-cache PVC for real use (see
-  # extraResources for the PVC, and the README for a multi-engine config).
-  #
-  # Note the explicit --host 0.0.0.0 in the model args: llama-server (and
-  # other engines) bind to 127.0.0.1 by default, and a backend reachable
-  # only from inside its own pod can never pass the readiness probe — the
-  # model would sit in loading forever.
+  # The default catalog is empty. See examples/smollm2.yaml for an on-demand
+  # backend pod using an independently supplied llama.cpp image.
   inline: |
-    healthCheckTimeout: 300
-    unloadTimeout: 60
-
-    routing:
-      router:
-        use: group
-        settings:
-          groups:
-            demo:
-              swap: true
-              exclusive: true
-              members: [smollm2]
-
-    models:
-      smollm2:
-        # No proxy: llama-swap defaults it to http://localhost:${PORT},
-        # where the wrapper listens.
-        cmd: >-
-          kubeswap serve
-          --listen 127.0.0.1:${PORT}
-          --model smollm2
-          --namespace {{ .Release.Namespace }}
-          --image ghcr.io/mostlygeek/llama-swap:unified-vulkan
-          --command llama-server
-          --volume emptydir:model-cache:/models
-          --volume emptydir:slots:/slots
-          --
-          --host 0.0.0.0
-          --model /models/SmolLM2-135M-Instruct-Q4_0.gguf
-          -hf QuantFactory/SmolLM2-135M-Instruct-GGUF:Q4_0
-          --port 8080
-          --cache-ram 4
-          --slot-save-path /slots
-        cmdStop: kubeswap delete --model smollm2 --namespace {{ .Release.Namespace }} --wait 60s
-        ttl: 1800
+    models: {}
   # ---------------------------------------------------------------------------
   # Structured configuration (alternative to inline).
   # ---------------------------------------------------------------------------
@@ -98,14 +43,14 @@ config:
   # from these three parts. This keeps large multi-model configs DRY: the
   # kubeswap serve boilerplate (listen/model/namespace/image/command/gpu/
   # volumes, the "--" separator and cmdStop) is generated per model; you only
-  # write the model ID, the backend args, and any llama-swap model fields.
-  # llama-swap's own ${...} macros keep working — define shared server flags
+  # write the model ID, the backend args, and any FancyLM model fields.
+  # FancyLM's own ${...} macros keep working — define shared server flags
   # in top.macros and reference them from each model's args.
   #
   #   top:      everything in config.yaml except models: (scalars, macros,
   #             routing, peers, ...). Templated like inline.
   #   defaults: per-model defaults for the kubeswap fields below, plus any
-  #             llama-swap model fields (ttl, checkEndpoint, ...) that most
+  #             FancyLM model fields (ttl, checkEndpoint, ...) that most
   #             models share. A model's own entry always wins.
   #   models:   list of model entries. Kubeswap fields (consumed by the
   #             chart, not rendered into the model record): id (required,
@@ -117,7 +62,7 @@ config:
   #             "--", e.g. "--node-selector k=v" or "--request cpu=4"),
   #             startupTimeout, healthPath, livenessPath, checkPath,
   #             args (backend command line after "--"), proxy, cmdStop.
-  #             Every other key is rendered verbatim as a llama-swap model
+  #             Every other key is rendered verbatim as a FancyLM model
   #             field (name, ttl, capabilities, macros, filters, aliases,
   #             unlisted, ...).
   #             args is rendered verbatim and is NOT Go-templated (unlike
@@ -127,7 +72,7 @@ config:
   #             for a CPU-only model).
   #
   #             Note: model maps are rendered with sorted keys, and
-  #             llama-swap expands macros in reverse declaration order,
+  #             FancyLM expands macros in reverse declaration order,
   #             so a model macro must not reference another model macro of
   #             the same model — only global macros (top.macros) and
   #             literals. (config.inline has no such limit.)
@@ -188,7 +133,7 @@ config:
   # chart renders no ConfigMap of its own and mounts this one.
   existing: ""
   # Additional ConfigMap keys, mounted alongside config.yaml under
-  # /etc/llama-swap/config/ (e.g. an audio.cpp server JSON). Values are
+  # /etc/fancylm/config/ (e.g. an audio.cpp server JSON). Values are
   # templated like inline.
   extraFiles: {}
 
@@ -239,7 +184,7 @@ ingress:
   className: ""
   annotations: {}
   hosts:
-    - host: llama-swap.local
+    - host: fancylm.local
       paths:
         - path: /
           pathType: Prefix
@@ -259,7 +204,7 @@ gateway:
       - name: http
         protocol: HTTP
         port: 80
-        # Add the singular `hostname: llama-swap.local` to restrict the
+        # Add the singular `hostname: fancylm.local` to restrict the
         # listener; omitted, it matches all hostnames. (The plural
         # `hostnames` array belongs to HTTPRoute, not Gateway listeners.)
   route:
@@ -275,12 +220,8 @@ gcInitContainer:
   # whose models are no longer in the config (leftovers from removed or
   # renamed models).
   enabled: true
-  # Security posture for the gc container. runAsNonRoot is deliberately NOT
-  # defaulted: the stock image runs as root (as the head-end container
-  # does); set it (and a user) only for non-root image builds. Override
-  # fields individually, or drop the whole context with
-  # --set-json gcInitContainer.securityContext=null.
   securityContext:
+    runAsNonRoot: true
     allowPrivilegeEscalation: false
     readOnlyRootFilesystem: true
     capabilities:
@@ -334,7 +275,7 @@ extraResources: []
 #  - apiVersion: v1
 #    kind: PersistentVolumeClaim
 #    metadata:
-#      name: llama-swap-models
+#      name: fancylm-models
 #    spec:
 #      accessModes: [ReadWriteMany]
 #      storageClassName: longhorn

@@ -5,7 +5,7 @@
   require_tools: true
 
 - id: loading-feedback
-  question: What setting lets a compatible client see that llama-swap is still loading a model?
+  question: What setting lets a compatible client see that FancyLM is still loading a model?
   expect_regex: ["sendLoadingState", "true"]
   expect_tools_any: [docs__search_docs, docs__get_doc]
   require_tools: true
@@ -16,7 +16,7 @@
   expect_any: ["automatic", "discover", "detect"]
   expect_tools: [docs__search_docs]
   reference: |
-    No. llama-swap asks the server what it supports through automatic discovery
+    No. FancyLM asks the server what it supports through automatic discovery
     the first time the model becomes ready, and reports context length and
     image input in /v1/models on its own.
   rubric:

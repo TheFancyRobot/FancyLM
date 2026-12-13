@@ -1,0 +1,23 @@
+name: fancylm
+services:
+  router:
+    image: ghcr.io/thefancyrobot/fancylm:latest
+    pull_policy: never
+    ports:
+      - "${FANCYLM_PUBLISH:-127.0.0.1:8080}:8080"
+    group_add:
+      - "${FANCYLM_DOCKER_GID:?Set FANCYLM_DOCKER_GID to the Docker socket group ID}"
+    environment:
+      - FANCYLM_MODEL_FILE
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - type: bind
+        source: ${FANCYLM_CONFIG_FILE:-./placement.rocm.yaml}
+        target: /etc/fancylm/config/config.yaml
+        read_only: true
+        bind:
+          create_host_path: false
+      - state:/app
+
+volumes:
+  state:

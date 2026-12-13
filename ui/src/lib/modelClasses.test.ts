@@ -9,7 +9,7 @@ import {
 import type { Model } from "./types";
 
 // Minimal fixtures shaped like /v1/models records. Every case mirrors a real
-// model from a live llama-swap instance, so the matrix below is the regression
+// model from a live FancyLM instance, so the matrix below is the regression
 // net for classification changes.
 function fixture(
   capabilities?: Record<string, boolean>,

@@ -15,13 +15,13 @@ import (
 	"sync"
 	"time"
 
-	"github.com/mostlygeek/llama-swap/internal/event"
-	"github.com/mostlygeek/llama-swap/internal/hint"
-	"github.com/mostlygeek/llama-swap/internal/logmon"
-	"github.com/mostlygeek/llama-swap/internal/server/usage"
-	"github.com/mostlygeek/llama-swap/internal/store"
-	"github.com/mostlygeek/llama-swap/internal/swaputil"
-	"github.com/mostlygeek/llama-swap/internal/tailcat"
+	"github.com/TheFancyRobot/FancyLM/internal/event"
+	"github.com/TheFancyRobot/FancyLM/internal/hint"
+	"github.com/TheFancyRobot/FancyLM/internal/logmon"
+	"github.com/TheFancyRobot/FancyLM/internal/server/usage"
+	"github.com/TheFancyRobot/FancyLM/internal/store"
+	"github.com/TheFancyRobot/FancyLM/internal/swaputil"
+	"github.com/TheFancyRobot/FancyLM/internal/tailcat"
 	"github.com/tidwall/gjson"
 )
 

@@ -2,11 +2,11 @@ package process
 
 import (
 	"context"
-	"github.com/mostlygeek/llama-swap/internal/hint"
+	"github.com/TheFancyRobot/FancyLM/internal/hint"
 	"net/http"
 	"time"
 
-	"github.com/mostlygeek/llama-swap/internal/logmon"
+	"github.com/TheFancyRobot/FancyLM/internal/logmon"
 )
 
 type ProcessState string
@@ -83,7 +83,7 @@ type Process interface {
 
 	// ServeHTTP forwards requests to the underlying process
 	// Calling it when the process is not ready will result in a
-	// 503 response with an error body identifying llama-swap as the source
+	// 503 response with an error body identifying FancyLM as the source
 	ServeHTTP(http.ResponseWriter, *http.Request)
 
 	// Logger returns the monitor that captures this process's stdout/stderr.

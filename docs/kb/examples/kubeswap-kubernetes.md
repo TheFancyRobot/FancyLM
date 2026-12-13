@@ -1,6 +1,6 @@
 ---
 title: "kubeswap: a complete multi-engine Kubernetes configuration"
-summary: A verified llama-swap config that runs llama-server, sd-server, whisper-server and audiocpp_server as Kubernetes workloads through the kubeswap wrapper.
+summary: A verified FancyLM config that runs llama-server, sd-server, whisper-server and audiocpp_server as Kubernetes workloads through the kubeswap wrapper.
 category: examples
 tags: [kubeswap, kubernetes, multi-backend, sd-server, whisper-server, audiocpp_server, llama-server, pvc, gpu, exclusive-group, helm]
 config_keys: [models.*.cmd, models.*.cmdStop, models.*.proxy, models.*.capabilities, healthCheckTimeout, unloadTimeout, routing]
@@ -10,14 +10,13 @@ updated: 2026-11-04
 # kubeswap: a complete multi-engine Kubernetes configuration
 
 A copy-pasteable `config.yaml` that serves four engine families behind one
-llama-swap endpoint: chat (llama-server), image generation (sd-server),
+FancyLM endpoint: chat (llama-server), image generation (sd-server),
 speech recognition (whisper-server) and text-to-speech (audiocpp_server).
 Every model is a Kubernetes workload managed through the `kubeswap`
-wrapper — no special backend keyword, just `cmd`/`cmdStop`. All four
-servers ship in **one image** (the unified llama-swap image), so every
-model below uses the same `--image` and only `--command` selects the
-server. This exact shape was verified end to end on a k3s cluster
-(request in, generated artifact out, `cmdStop` teardown).
+wrapper — no special backend keyword, just `cmd`/`cmdStop`. The examples use a locally built
+multi-engine backend image. Run `./docker/unified/build-image.sh --vulkan`
+and import `fancylm:unified-vulkan` onto each eligible node, or supply a
+separate image for each engine. The head-end uses the engine-free router.
 
 To have the chart generate the routing section instead of writing the matrix
 DSL by hand, see "Matrix router builder" in `guides/tools/kubeswap`.
@@ -31,7 +30,7 @@ tracked by helm) and point the models' `--volume` flags at it.
 
 ## Model cache layout
 
-All weights live on the shared ReadWriteMany PVC (`llama-swap-models`),
+All weights live on the shared ReadWriteMany PVC (`fancylm-models`),
 mounted read-only at `/models` in every backend pod. The layout is your
 choice — the container args just point at paths:
 
@@ -83,7 +82,7 @@ routing:
 
 models:
   # --- chat (llama.cpp) --------------------------------------------------
-  # The unified image's entrypoint runs llama-swap (the head-end); --command
+  # The unified image's entrypoint runs FancyLM (the head-end); --command
   # overrides it to run a backend server instead. llama-server lives at
   # /usr/local/bin/llama-server in the image.
   lfm25-230m:
@@ -93,11 +92,11 @@ models:
       --listen 127.0.0.1:${PORT}
       --model lfm25-230m
       --namespace {{ .Release.Namespace }}
-      --image ghcr.io/mostlygeek/llama-swap:unified-vulkan
+      --image fancylm:unified-vulkan
       --command llama-server
       --gpu amd.com/gpu=1
       --node-selector feature.node.kubernetes.io/amd-gpu=true
-      --volume pvc:llama-swap-models:/models:ro
+      --volume pvc:fancylm-models:/models:ro
       --volume emptydir:slots:/slots
       --
       --model /models/LFM2.5-230M-Q4_0.gguf
@@ -122,13 +121,13 @@ models:
       --listen 127.0.0.1:${PORT}
       --model krea2-turbo
       --namespace {{ .Release.Namespace }}
-      --image ghcr.io/mostlygeek/llama-swap:unified-vulkan
+      --image fancylm:unified-vulkan
       --command sd-server
       --health-path /v1/models
       --gpu amd.com/gpu=1
       --node-selector feature.node.kubernetes.io/amd-gpu=true
       --request cpu=4
-      --volume pvc:llama-swap-models:/models:ro
+      --volume pvc:fancylm-models:/models:ro
       --
       --diffusion-model /models/krea-2-turbo-Q4_K_M.gguf
       --llm /models/Qwen3VL-4B-Instruct-Q4_K_M.gguf
@@ -150,13 +149,13 @@ models:
       --listen 127.0.0.1:${PORT}
       --model ideogram4
       --namespace {{ .Release.Namespace }}
-      --image ghcr.io/mostlygeek/llama-swap:unified-vulkan
+      --image fancylm:unified-vulkan
       --command sd-server
       --health-path /v1/models
       --gpu amd.com/gpu=1
       --node-selector feature.node.kubernetes.io/amd-gpu=true
       --request cpu=4
-      --volume pvc:llama-swap-models:/models:ro
+      --volume pvc:fancylm-models:/models:ro
       --
       --diffusion-model /models/ideogram4-Q4_0.gguf
       --uncond-diffusion-model /models/ideogram4_uncond-Q4_0.gguf
@@ -183,9 +182,9 @@ models:
       --listen 127.0.0.1:${PORT}
       --model distil-whisper-lgv3
       --namespace {{ .Release.Namespace }}
-      --image ghcr.io/mostlygeek/llama-swap:unified-vulkan
+      --image fancylm:unified-vulkan
       --command whisper-server
-      --volume pvc:llama-swap-models:/models:ro
+      --volume pvc:fancylm-models:/models:ro
       --
       --host 0.0.0.0
       --port 8080
@@ -196,7 +195,7 @@ models:
 
   # --- text to speech (audio.cpp) ----------------------------------------
   # audiocpp_server reads a JSON config (below); its models[].id MUST equal
-  # the llama-swap model id — the server rejects unknown `model` request
+  # the FancyLM model id — the server rejects unknown `model` request
   # fields. CPU backend keeps it off the GPU.
   qwen3-tts-06b:
     proxy: "http://127.0.0.1:${PORT}"
@@ -206,9 +205,9 @@ models:
       --listen 127.0.0.1:${PORT}
       --model qwen3-tts-06b
       --namespace {{ .Release.Namespace }}
-      --image ghcr.io/mostlygeek/llama-swap:unified-vulkan
+      --image fancylm:unified-vulkan
       --command audiocpp_server
-      --volume pvc:llama-swap-models:/models:ro
+      --volume pvc:fancylm-models:/models:ro
       --
       server
       --config /models/qwen3-tts-server.json
@@ -266,8 +265,8 @@ tokens — the chart templates the inline config) and install the chart from a
 checkout with it inlined:
 
 ```bash
-helm install llama-swap ./cmd/kubeswap/chart \
-  -n llama-swap --create-namespace \
+helm install fancylm ./cmd/kubeswap/chart \
+  -n fancylm --create-namespace \
   --set-file config.inline=./config.yaml
 ```
 
@@ -279,13 +278,13 @@ ingress:            # or gateway.enabled for Gateway API
   enabled: true
   className: traefik
   hosts:
-    - host: llama-swap.example.com
+    - host: fancylm.example.com
       paths:
         - path: /
           pathType: Prefix
   tls:              # ingress-level list (k8s has no per-host tls)
-    - secretName: llama-swap-tls
-      hosts: [llama-swap.example.com]
+    - secretName: fancylm-tls
+      hosts: [fancylm.example.com]
 service:
   type: LoadBalancer      # ClusterIP is the default
   loadBalancerSourceRanges: ["203.0.113.0/24"]
@@ -293,7 +292,7 @@ extraResources:      # full manifests, rendered verbatim
   - apiVersion: v1
     kind: PersistentVolumeClaim
     metadata:
-      name: llama-swap-models
+      name: fancylm-models
     spec:
       accessModes: [ReadWriteMany]
       storageClassName: longhorn
@@ -339,10 +338,10 @@ config:
             image:  { swap: true, exclusive: true, members: [krea2-turbo, ideogram4] }
             audio:  { swap: true, exclusive: true, members: [distil-whisper-lgv3, qwen3-tts-06b] }
   defaults:
-    image: ghcr.io/mostlygeek/llama-swap:unified-vulkan
+    image: fancylm:unified-vulkan
     command: llama-server
     gpu: [amd.com/gpu=1]
-    volumes: ["pvc:llama-swap-models:/models:ro", "emptydir:slots:/slots"]
+    volumes: ["pvc:fancylm-models:/models:ro", "emptydir:slots:/slots"]
     extraKubeArgs: ["--node-selector feature.node.kubernetes.io/amd-gpu=true"]
     ttl: 1800
   models:
@@ -383,13 +382,13 @@ config:
 
 Every key on a model entry that is not a kubeswap field (`command`,
 `healthPath`, `gpu`, `extraKubeArgs`, ...) renders verbatim as a
-llama-swap model field — so `capabilities`, `ttl`, `macros`, `filters`
+FancyLM model field — so `capabilities`, `ttl`, `macros`, `filters`
 and `aliases` all pass straight through. Install with the values file
 instead of `--set-file config.inline`:
 
 ```bash
-helm install llama-swap ./cmd/kubeswap/chart \
-  -n llama-swap --create-namespace \
+helm install fancylm ./cmd/kubeswap/chart \
+  -n fancylm --create-namespace \
   -f values.yaml
 ```
 
@@ -485,15 +484,13 @@ curl -s $LS/v1/audio/speech -H 'Content-Type: application/json' \
   `--listen-ip 0.0.0.0` / `--host 0.0.0.0` or nothing outside the pod can
   reach them (symptom: pod Running, never Ready).
 - sd-server has no `/health` route — readiness uses `--health-path
-  /v1/models`. llama-swap's own health check stays at the wrapper's
+  /v1/models`. fancylm's own health check stays at the wrapper's
   self-answered `/health` regardless.
-- audio.cpp: config model id == llama-swap model id; `voice` must name a
+- audio.cpp: config model id == FancyLM model id; `voice` must name a
   declared preset.
-- The unified image's entrypoint runs **llama-swap** (the head-end), not a
-  backend server — `--command` overrides it to run the chosen server
-  binary (`llama-server`, `sd-server`, `whisper-server`,
-  `audiocpp_server`). Every server ships in `/usr/local/bin` of one image,
-  so the same `--image` works for every engine.
+- The local multi-engine image needs `--command` to select a server.
+  For an engine image whose entrypoint launches the server, pass its
+  arguments after `--`.
 - First request to an image model loads 10-16GB of weights — expect
   minutes, not seconds, before the first PNG.
 

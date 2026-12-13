@@ -2,7 +2,7 @@
 # only exist when the server is built with -tags embed_src. run.sh does that.
 # The answer names a file, so a move in the tree means updating the regex here.
 - id: code-paused-error
-  question: Where in llama-swap's source code is the "all inference is paused" error defined?
+  question: Where in FancyLM's source code is the "all inference is paused" error defined?
   tags: [code]
   expect_regex: ["internal/swaputil/http\\.go"]
   expect_tools: [code__grep]

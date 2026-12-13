@@ -1,39 +1,29 @@
-# llama-swap Helm chart
+# FancyLM Helm chart
 
-Installs the llama-swap head-end (router + lifecycle manager) into a
+Installs the FancyLM head-end (router + lifecycle manager) into a
 namespace, with the ServiceAccount and RBAC it needs, a ConfigMap holding
 `config.yaml`, a Service, and optional Ingress / Gateway API exposure.
 Because the head-end runs `kubeswap` as its `cmd`/`cmdStop` for every
 model, the whole inference fleet — backend pods, their PVCs, teardown —
 stays inside the same namespace the chart manages.
 
-The head-end image must ship `/usr/local/bin/llama-swap` and
-`/usr/local/bin/kubeswap`. The unified llama-swap images do, and also
-ship every backend server (`llama-server`, `sd-server`,
-`whisper-server`, `audiocpp_server`), so one image covers the head-end
-and all backend pods.
+The engine-free router image supplies both `fancylm` and `kubeswap`. Each
+managed model names its own engine image. A peer can route to an already
+running service.
 
 ## Install
 
-From the published OCI registry (one chart version per llama-swap
-release):
+After a FancyLM release publishes its chart, install it from GHCR:
 
 ```bash
-helm install llama-swap oci://ghcr.io/mostlygeek/charts/llama-swap \
-  -n llama-swap --create-namespace \
-  --version 256.0.0    # the chart version for release v256; omit for latest
+helm install fancylm oci://ghcr.io/thefancyrobot/charts/fancylm \
+  -n fancylm --create-namespace
 ```
 
-Versioning follows the llama-swap release convention: tag `vNNN` publishes
-chart version `NNN.0.0` with appVersion `NNN`. The published chart ships
-`image.tag` unset, so its default image is derived from the app version
-(`unified-vulkan-<appVersion>`) rather than codified into the tag string.
-The publish workflow (`.github/workflows/publish-chart.yml`) mints the
-versioned docker tags `unified-<variant>-NNN` as manifest aliases of the
-current floating `unified-<variant>` tags before publishing, so the names
-the chart references exist (each alias's digest is logged). Override
-`image.tag` per variant (`unified-cuda-NNN`, `unified-cuda13-NNN`) or to a
-floating tag.
+A release tag `vNNN` publishes chart `NNN.0.0` with appVersion `vNNN`.
+The head-end and garbage-collection init container both use the matching
+router image from the same commit. Set `image.repository` and `image.tag`
+to use a locally built router available to the cluster.
 
 The workflow also runs on manual dispatch, which takes the ref to publish
 from (a tag, a branch or a commit) and the release number separately. That
@@ -45,40 +35,41 @@ For development, install from a checkout instead (the chart lives in
 `cmd/kubeswap/chart/`, with the floating image tag by default):
 
 ```bash
-helm install llama-swap ./cmd/kubeswap/chart \
-  -n llama-swap --create-namespace
+helm install fancylm ./cmd/kubeswap/chart \
+  -n fancylm --create-namespace
 ```
 
 The chart never renders a Namespace object — create the release
 namespace yourself (`--create-namespace` above) or point the install
 at one that already exists.
 
-The default `values.yaml` is a demo config: one tiny model (SmolLM2,
-~135MB) that llama-server downloads from Hugging Face on demand into a
-per-pod emptyDir — no PVC required. For real use, override
-`config.inline` with your models and point them at a model cache (see
-"Model cache PVC" below).
+The default install serves the dashboard and an empty model catalog. To try
+SmolLM2, install with the example values. On first request, kubeswap starts
+a separate upstream llama.cpp CPU pod that downloads the model.
 
 ```bash
-helm install llama-swap cmd/kubeswap/chart -n llama-swap --create-namespace \
-  --set-file config.inline=/path/to/your-config.yaml
+helm upgrade --install fancylm ./cmd/kubeswap/chart -n fancylm --create-namespace \
+  -f cmd/kubeswap/chart/examples/smollm2.yaml
 ```
+
+For your own models, pass `--set-file config.inline=/path/to/your-config.yaml`
+or set `config.models` with an engine image per model or in `config.defaults.image`.
 
 `config.inline` is processed as a Go template, so `{{ .Release.Namespace }}`
 works inside model commands (it is how the default config keeps
-`--namespace` correct). llama-swap's own `${PORT}` macro is unaffected.
+`--namespace` correct). FancyLM's own `${PORT}` macro is unaffected.
 
 ## Values
 
 | key | default | meaning |
 | --- | --- | --- |
-| `image.repository` | `ghcr.io/mostlygeek/llama-swap` | head-end image |
-| `image.tag` | `unified-vulkan` (dev); published release charts ship it unset and derive `unified-vulkan-<appVersion>` | `unified-cuda13` / `unified-cuda` for NVIDIA |
+| `image.repository` | `ghcr.io/thefancyrobot/fancylm` | head-end image |
+| `image.tag` | empty | uses `appVersion` (`latest` in a checkout, `vNNN` in a release) |
 | `image.pullPolicy` | `IfNotPresent` | |
 | `imagePullSecrets` | `[]` | list of secret names |
 | `replicas` | `1` | must be 1 (the chart fails on more) — never two head-ends per namespace |
 | `strategy.type` | `Recreate` | deliberate (see replicas) |
-| `config.inline` | demo config | `config.yaml`, templated, into the chart's ConfigMap |
+| `config.inline` | `models: {}` | `config.yaml`, templated, into the chart's ConfigMap |
 | `config.top` | `{}` | structured: everything except `models:` (scalars, macros, routing); templated |
 | `config.defaults` | `{}` | structured: per-model defaults (see "Structured config") |
 | `config.models` | `[]` | structured: list of model entries; non-empty ⇒ `config.inline` is ignored |
@@ -98,7 +89,7 @@ works inside model commands (it is how the default config keeps
 | `ingress.enabled` | `false` | networking.k8s.io/v1 Ingress |
 | `ingress.className` | `""` | |
 | `ingress.annotations` | `{}` | |
-| `ingress.hosts` | `llama-swap.local` | list of `{host, paths: [{path, pathType}]}` |
+| `ingress.hosts` | `fancylm.local` | list of `{host, paths: [{path, pathType}]}` |
 | `ingress.tls` | `[]` | standard ingress TLS blocks |
 | `gateway.enabled` | `false` | Gateway API; with `name` and `parentRefs` both empty, rendering fails |
 | `gateway.gateway.name` | `""` | set to have the chart create a Gateway |
@@ -107,8 +98,8 @@ works inside model commands (it is how the default config keeps
 | `gateway.route.name` | fullname | HTTPRoute name |
 | `gateway.route.parentRefs` | the chart's Gateway | required when `name` is empty (attach to an existing Gateway) |
 | `gateway.route.hostnames` | `[]` | |
-| `gcInitContainer.enabled` | `true` | one-shot `kubeswap gc` per head-end start |
-| `gcInitContainer.securityContext` | no-escalation, read-only root FS, drop ALL | for the gc init container; `runAsNonRoot` is not defaulted (stock image runs as root) |
+| `gcInitContainer.enabled` | `true` | one-shot `kubeswap gc` per head-end start, skipped for an empty catalog |
+| `gcInitContainer.securityContext` | no-escalation, read-only root FS, drop ALL | includes `runAsNonRoot: true` |
 | `podAnnotations` / `podLabels` | `{}` | |
 | `priorityClassName` | `""` | |
 | `nodeSelector` / `tolerations` / `affinity` | standard | schedule the head-end (it needs no GPU) |
@@ -132,7 +123,7 @@ extraResources:
   - apiVersion: v1
     kind: PersistentVolumeClaim
     metadata:
-      name: llama-swap-models
+      name: fancylm-models
     spec:
       accessModes: [ReadWriteMany]
       storageClassName: longhorn
@@ -150,7 +141,7 @@ Any of the four engine families works in `config.inline`; a complete
 verified config (llama-server, sd-server, whisper-server,
 audiocpp_server, six models across exclusive swap groups) is
 [the kubeswap examples article](../../../../docs/kb/examples/kubeswap-kubernetes.md).
-Replace the demo `smollm2` model with entries like:
+For this multi-engine example, build `fancylm:unified-vulkan` locally and load it onto the backend nodes, or substitute images containing the indicated servers. Add entries like:
 
 ```yaml
 models:
@@ -162,12 +153,12 @@ models:
       --listen 127.0.0.1:${PORT}
       --model krea2-turbo
       --namespace {{ .Release.Namespace }}
-      --image ghcr.io/mostlygeek/llama-swap:unified-vulkan
+      --image fancylm:unified-vulkan
       --command sd-server
       --health-path /v1/models
       --gpu amd.com/gpu=1
       --node-selector feature.node.kubernetes.io/amd-gpu=true
-      --volume pvc:llama-swap-models:/models:ro
+      --volume pvc:fancylm-models:/models:ro
       --
       --diffusion-model /models/krea-2-turbo-Q4_K_M.gguf
       --llm /models/Qwen3VL-4B-Instruct-Q4_K_M.gguf
@@ -184,7 +175,7 @@ models:
 For fleets, `config.models` replaces writing the `kubeswap serve`
 boilerplate per model: the chart generates each model's `proxy`,
 `cmd` (the whole `kubeswap serve ... -- <args>` line) and `cmdStop`.
-`config.top` carries everything else (scalars, llama-swap `macros`;
+`config.top` carries everything else (scalars, FancyLM `macros`;
 routing comes from `config.matrix` instead, see below) and
 `config.defaults` holds what most models share. A key on a
 model entry overrides the matching default — an empty list clears it
@@ -197,7 +188,7 @@ and share one Deployment), `image`,
 `kubeswap serve` flags before `--`, e.g. `"--node-selector k=v"`,
 `"--request cpu=4"`), `startupTimeout`, `healthPath`, `livenessPath`,
 `checkPath`, `args` (backend command line after `--`), `proxy`,
-`cmdStop`. Every other key renders verbatim as a llama-swap model field
+`cmdStop`. Every other key renders verbatim as a FancyLM model field
 (`name`, `ttl`, `capabilities`, `macros`, `filters`, `aliases`, ...).
 
 `args` is rendered verbatim and is **not** Go-templated (unlike
@@ -209,14 +200,14 @@ rendered config is templated.
 config:
   top:                        # templated like config.inline
     healthCheckTimeout: 600
-    macros:                   # llama-swap macros keep the args DRY
+    macros:                   # fancylm macros keep the args DRY
       server_base: --port 8080 -ngl 99
       sd_base: --listen-ip 0.0.0.0 --listen-port 8080 --diffusion-fa --offload-to-cpu
   defaults:
-    image: ghcr.io/mostlygeek/llama-swap:unified-vulkan
+    image: fancylm:unified-vulkan
     command: llama-server
     gpu: [amd.com/gpu=1]
-    volumes: [pvc:llama-swap-models:/models:ro]
+    volumes: [pvc:fancylm-models:/models:ro]
     extraKubeArgs: ["--node-selector feature.node.kubernetes.io/amd-gpu=true"]
     ttl: 1800
   models:
@@ -233,15 +224,15 @@ config:
       args: --host 0.0.0.0 --port 8080 --model /models/whisper.bin
 ```
 
-`args` still composes with llama-swap's `${...}` macros from
+`args` still composes with FancyLM's `${...}` macros from
 `top.macros`. One limit: model maps render with sorted keys and
-llama-swap expands macros in reverse declaration order, so a model
+FancyLM expands macros in reverse declaration order, so a model
 macro must not reference another model macro of the same model (global
 macros and literals are fine).
 
 ### Matrix router builder
 
-`config.matrix` generates the llama-swap `routing` section from the
+`config.matrix` generates the FancyLM `routing` section from the
 `config.models` roster instead of writing matrix DSL by hand. It
 replaces a `routing:` block under `config.top` (defining both fails
 rendering).
@@ -319,13 +310,13 @@ ingress:
   enabled: true
   className: traefik
   hosts:
-    - host: llama-swap.example.com
+    - host: fancylm.example.com
       paths:
         - path: /
           pathType: Prefix
   tls:
-    - hosts: [llama-swap.example.com]
-      secretName: llama-swap-tls
+    - hosts: [fancylm.example.com]
+      secretName: fancylm-tls
 ```
 
 ### LoadBalancer service
@@ -348,16 +339,16 @@ gateway:
       - name: http
         protocol: HTTP
         port: 80
-        hostname: llama-swap.example.com # singular: a Gateway listener field
+        hostname: fancylm.example.com # singular: a Gateway listener field
   route:
-    hostnames: ["llama-swap.example.com"] # plural: the HTTPRoute field
+    hostnames: ["fancylm.example.com"] # plural: the HTTPRoute field
 ```
 
 ### Existing ConfigMap
 
 ```yaml
 config:
-  existing: my-llama-swap-config   # must contain a config.yaml key
+  existing: my-fancylm-config   # must contain a config.yaml key
 ```
 
 ## Notes
@@ -379,4 +370,4 @@ config:
   `extraResources`, but **not** backend workloads created at runtime —
   stop the head-end first (or run
   `kubeswap gc --namespace <ns> --config <path>` /
-  `kubectl -n <ns> delete deploy -l llama-swap.io/managed-by=llama-swap`).
+  `kubectl -n <ns> delete deploy -l fancylm.io/managed-by=fancylm`).

@@ -1,0 +1,19 @@
+# FANCYLM_MODEL_FILE is an absolute GGUF path on the Docker daemon's host.
+store:
+  path: /app/catalog.sqlite
+
+gpuPlacement:
+  docker:
+    llama.cpp:
+      image: ghcr.io/ggml-org/llama.cpp:server-rocm
+      devices: [/dev/kfd, /dev/dri]
+      volumes: ["${env.FANCYLM_MODEL_FILE}:/models/chat.gguf:ro"]
+
+models:
+  local-chat:
+    ttl: 300
+    placement:
+      engine: llama.cpp
+      executable: /app/llama-server
+      path: /models/chat.gguf
+      context: 4096

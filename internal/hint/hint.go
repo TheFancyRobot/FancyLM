@@ -5,7 +5,7 @@ package hint
 
 import "context"
 
-// Route says which side of llama-swap served a request.
+// Route says which side of FancyLM served a request.
 type Route string
 
 const (

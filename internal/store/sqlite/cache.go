@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/mostlygeek/llama-swap/internal/store"
+	"github.com/TheFancyRobot/FancyLM/internal/store"
 )
 
 // cacheRepository implements store.CacheRepository over the cache table.

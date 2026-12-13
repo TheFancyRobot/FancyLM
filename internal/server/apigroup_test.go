@@ -12,10 +12,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mostlygeek/llama-swap/internal/config"
-	"github.com/mostlygeek/llama-swap/internal/hw"
-	"github.com/mostlygeek/llama-swap/internal/store"
-	"github.com/mostlygeek/llama-swap/internal/swaputil"
+	"github.com/TheFancyRobot/FancyLM/internal/config"
+	"github.com/TheFancyRobot/FancyLM/internal/hw"
+	"github.com/TheFancyRobot/FancyLM/internal/store"
+	"github.com/TheFancyRobot/FancyLM/internal/swaputil"
 )
 
 func TestServer_InflightMiddleware_AddsAndRemovesEntriesAroundRequestHandling(t *testing.T) {
@@ -324,7 +324,7 @@ func TestServer_APIHardware(t *testing.T) {
 		Capture: hw.HardwareCapture{
 			Scope:    hw.CaptureScopeInferenceHost,
 			Method:   hw.CaptureMethodDetected,
-			Detector: &hw.DetectorInfo{Name: "llama-swap", Version: "246"},
+			Detector: &hw.DetectorInfo{Name: "fancylm", Version: "246"},
 		},
 		Architecture:    hw.Architecture{Name: "x86_64"},
 		OperatingSystem: hw.OperatingSystem{Family: "linux"},

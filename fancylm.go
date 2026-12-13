@@ -19,22 +19,22 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/mostlygeek/llama-swap/docs"
-	"github.com/mostlygeek/llama-swap/internal/config"
-	"github.com/mostlygeek/llama-swap/internal/docagent"
-	"github.com/mostlygeek/llama-swap/internal/event"
-	"github.com/mostlygeek/llama-swap/internal/hw"
-	"github.com/mostlygeek/llama-swap/internal/logmon"
-	"github.com/mostlygeek/llama-swap/internal/mcptools/sourcecode"
-	"github.com/mostlygeek/llama-swap/internal/modellibrary"
-	"github.com/mostlygeek/llama-swap/internal/perf"
-	"github.com/mostlygeek/llama-swap/internal/perf/monitor"
-	"github.com/mostlygeek/llama-swap/internal/process"
-	"github.com/mostlygeek/llama-swap/internal/server"
-	"github.com/mostlygeek/llama-swap/internal/store/sqlite"
-	"github.com/mostlygeek/llama-swap/internal/swaputil"
-	"github.com/mostlygeek/llama-swap/internal/tailcat"
-	"github.com/mostlygeek/llama-swap/internal/watcher"
+	"github.com/TheFancyRobot/FancyLM/docs"
+	"github.com/TheFancyRobot/FancyLM/internal/config"
+	"github.com/TheFancyRobot/FancyLM/internal/docagent"
+	"github.com/TheFancyRobot/FancyLM/internal/event"
+	"github.com/TheFancyRobot/FancyLM/internal/hw"
+	"github.com/TheFancyRobot/FancyLM/internal/logmon"
+	"github.com/TheFancyRobot/FancyLM/internal/mcptools/sourcecode"
+	"github.com/TheFancyRobot/FancyLM/internal/modellibrary"
+	"github.com/TheFancyRobot/FancyLM/internal/perf"
+	"github.com/TheFancyRobot/FancyLM/internal/perf/monitor"
+	"github.com/TheFancyRobot/FancyLM/internal/process"
+	"github.com/TheFancyRobot/FancyLM/internal/server"
+	"github.com/TheFancyRobot/FancyLM/internal/store/sqlite"
+	"github.com/TheFancyRobot/FancyLM/internal/swaputil"
+	"github.com/TheFancyRobot/FancyLM/internal/tailcat"
+	"github.com/TheFancyRobot/FancyLM/internal/watcher"
 )
 
 var (
@@ -274,7 +274,7 @@ func main() {
 
 	// Hardware describes the inference host and remains stable for the life of
 	// this process, including config reloads. Detection is best effort so an
-	// unavailable platform probe never prevents llama-swap from starting.
+	// unavailable platform probe never prevents FancyLM from starting.
 	var hardwareSnapshot *hw.HardwareSnapshot
 	if len(cfg.GPUPlacement.SimulatedGPUs) == 0 {
 		detectCtx, detectCancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -289,7 +289,7 @@ func main() {
 	}
 
 	// On Windows, bind the process tree to a Job Object so every upstream
-	// process is reaped when llama-swap exits — even on a forced kill. No-op
+	// process is reaped when FancyLM exits — even on a forced kill. No-op
 	// elsewhere. Non-fatal: a failure just falls back to per-process teardown.
 	if err := process.SetupTreeCleanup(); err != nil {
 		proxyLog.Warnf("failed to set up process tree cleanup: %v", err)

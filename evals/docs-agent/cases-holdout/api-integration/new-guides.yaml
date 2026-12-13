@@ -1,5 +1,5 @@
 - id: holdout-cors-lan-address
-  question: An HTTPS dashboard can't reach llama-swap on 192.168.1.50 in Chrome, even with its origin allowed. Which setting do I need?
+  question: An HTTPS dashboard can't reach FancyLM on 192.168.1.50 in Chrome, even with its origin allowed. Which setting do I need?
   tags: [cors, holdout]
   expect_regex: ["allowPrivateNetwork"]
   expect_tools: [docs__search_docs]
@@ -16,9 +16,9 @@
   expect_any: ["refuse", "fail", "error", "not start", "won't start"]
   expect_tools: [docs__search_docs]
   reference: |
-    llama-swap refuses to start. The Fetch spec forbids that pairing.
+    FancyLM refuses to start. The Fetch spec forbids that pairing.
   rubric:
-    - Says llama-swap refuses to start
+    - Says FancyLM refuses to start
     - Does not say one setting is silently ignored
 
 - id: holdout-realtime-holds-slot

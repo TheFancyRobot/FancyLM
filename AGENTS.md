@@ -28,7 +28,7 @@
 
 - `docs/config-schema.json` and `docs/docs-agent-prompt.md` are copies of
   `config-schema.json` and the prompt in `ui/src/lib/prompts/docsAgent.ts`,
-  embedded by the `docs` package for llama-swap and the public `docbot`
+  embedded by the `docs` package for FancyLM and the public `docbot`
   package. After changing either original run `go generate ./docs`;
   `TestDocs_GeneratedFilesAreCurrent` fails until you do.
 

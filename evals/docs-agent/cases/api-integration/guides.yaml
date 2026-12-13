@@ -1,7 +1,7 @@
 # Grounded in docs/kb/guides/api-integration/cors.md, set-if-undefined.md,
 # filters-and-request-rewriting.md, v1-realtime.md and mcp-endpoint.md
 - id: cors-allow-one-origin
-  question: How do I make llama-swap send CORS headers only to https://dashboard.example.com?
+  question: How do I make FancyLM send CORS headers only to https://dashboard.example.com?
   tags: [cors]
   expect_regex: ["allowedOrigins", "dashboard\\.example\\.com"]
   expect_tools: [docs__search_docs]
@@ -17,7 +17,7 @@
     - Says other origins get no CORS headers
 
 - id: cors-curl-no-headers
-  question: curl shows no Access-Control headers in llama-swap's responses. Is CORS broken?
+  question: curl shows no Access-Control headers in FancyLM's responses. Is CORS broken?
   tags: [cors, troubleshooting]
   expect_regex: ["origin"]
   expect_any: ["\\bno\\b", "not", "expected"]
@@ -55,13 +55,13 @@
     - Says each key becomes an alias of the same running process
 
 - id: realtime-endpoint
-  question: Which endpoint gives me speech to speech voice chat with a model through llama-swap?
+  question: Which endpoint gives me speech to speech voice chat with a model through FancyLM?
   tags: [realtime]
   expect_regex: ["/v1/realtime"]
   expect_tools: [docs__search_docs]
   reference: |
     `/v1/realtime?model=<id>`, a websocket in the style of OpenAI's Realtime
-    API. llama-swap starts or swaps the model and passes the websocket through.
+    API. FancyLM starts or swaps the model and passes the websocket through.
   rubric:
     - Gives /v1/realtime with the model in the query
     - Says it is a websocket
@@ -107,13 +107,13 @@
     - Says it covers both the Help page and /api/mcp
 
 - id: mcp-protocol-version
-  question: My MCP client gets an "unsupported protocol version" error from llama-swap. What do I change?
+  question: My MCP client gets an "unsupported protocol version" error from FancyLM. What do I change?
   tags: [mcp, troubleshooting]
   expect_regex: ["2026-07-28"]
   expect_tools: [docs__search_docs]
   reference: |
     Update the client. The endpoint speaks MCP revision 2026-07-28 only, and
-    there is nothing to configure on the llama-swap side.
+    there is nothing to configure on the FancyLM side.
   rubric:
     - Names revision 2026-07-28
-    - Says the client needs updating, not llama-swap
+    - Says the client needs updating, not fancylm

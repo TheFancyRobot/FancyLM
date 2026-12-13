@@ -45,7 +45,7 @@ export default defineConfig({
     }),
   ],
   // Relative base so the build works behind reverse proxies that serve
-  // llama-swap under a path prefix (see lib/apiPath.ts); the server mounts
+  // FancyLM under a path prefix (see lib/apiPath.ts); the server mounts
   // the UI at <prefix>/ui/ and the app uses hash routing, so the document
   // path is stable and relative asset URLs resolve correctly everywhere.
   base: "./",
@@ -76,7 +76,7 @@ export default defineConfig({
       ["/api", "/logs", "/upstream", "/unload", "/v1", "/sdapi"].map((path) => [
         path,
         // ws: forwards websocket upgrades too, for /v1/realtime
-        { target: process.env.LLAMA_SWAP_URL ?? "http://localhost:8080", ws: true },
+        { target: process.env.FANCYLM_URL ?? "http://localhost:8080", ws: true },
       ]),
     ),
   },

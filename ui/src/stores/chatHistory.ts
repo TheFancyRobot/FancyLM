@@ -1,4 +1,4 @@
-import { openDB, type IDBPDatabase } from "idb";
+import { openDB, wrap, type IDBPDatabase } from "idb";
 import { get, writable, type Readable, type Writable } from "svelte/store";
 import { persistentStore } from "./persistent";
 import type { ChatMessage, ContentPart } from "../lib/types";
@@ -17,7 +17,7 @@ import type { ChatMessage, ContentPart } from "../lib/types";
  * conversation in any namespace refers to it.
  */
 
-const DB_NAME = "llama-swap-chat";
+const DB_NAME = "fancylm-chat";
 const MAX_LIMIT = 100;
 const IMAGE_REF = "idb:";
 
@@ -161,17 +161,75 @@ type Db = IDBPDatabase;
 let dbPromise: Promise<Db | null> | null = null;
 let persistRequested = false;
 
+async function importLegacyHistory(db: Db): Promise<void> {
+  const marker = "imported-history";
+  if (await db.get("metadata", marker)) return;
+
+  // Abort creation on fresh installs, including browsers without IDBFactory.databases().
+  const request = indexedDB.open("llama-swap-chat");
+  let missing = false;
+  request.onupgradeneeded = () => {
+    missing = true;
+    request.transaction?.abort();
+  };
+  const legacy = await wrap(request).catch((error) => {
+    if (!missing) throw error;
+  });
+  if (!legacy) {
+    await db.put("metadata", true, marker);
+    return;
+  }
+
+  try {
+    const stores = ["conversations", "blobs"];
+    const source = legacy.transaction(stores);
+    const [conversations, blobs] = await Promise.all([
+      source.objectStore("conversations").getAll(),
+      source.objectStore("blobs").getAll(),
+      source.done,
+    ]);
+
+    // Commit both stores and the marker together. A second tab may have
+    // finished importing (and the user may have cleared history) meanwhile.
+    const tx = db.transaction([...stores, "metadata"], "readwrite");
+    const metadata = tx.objectStore("metadata");
+    if (await metadata.get(marker)) return;
+    const copyMissing = async (name: string, records: { id: string }[]) => {
+      const store = tx.objectStore(name);
+      const existing = new Set(await store.getAllKeys());
+      await Promise.all(records.filter((r) => !existing.has(r.id)).map((r) => store.add(r)));
+    };
+    await Promise.all([
+      copyMissing("conversations", conversations),
+      copyMissing("blobs", blobs),
+      metadata.put(true, marker),
+      tx.done,
+    ]);
+  } finally {
+    legacy.close();
+  }
+}
+
 function getDb(): Promise<Db | null> {
   dbPromise ??= (async () => {
     if (typeof indexedDB === "undefined") return null;
     try {
-      return await openDB(DB_NAME, 1, {
-        upgrade(db) {
-          const conversations = db.createObjectStore("conversations", { keyPath: "id" });
-          conversations.createIndex("byNamespace", ["namespace", "updatedAt"]);
-          db.createObjectStore("blobs", { keyPath: "id" });
+      const db = await openDB(DB_NAME, 2, {
+        upgrade(db, oldVersion) {
+          if (oldVersion === 0) {
+            const conversations = db.createObjectStore("conversations", { keyPath: "id" });
+            conversations.createIndex("byNamespace", ["namespace", "updatedAt"]);
+            db.createObjectStore("blobs", { keyPath: "id" });
+          }
+          db.createObjectStore("metadata");
         },
       });
+      try {
+        await importLegacyHistory(db);
+      } catch (e) {
+        console.error("chat history: import failed, will retry on next load", e);
+      }
+      return db;
     } catch (e) {
       console.error("chat history: IndexedDB is unavailable", e);
       return null;
@@ -212,7 +270,7 @@ export function createChatHistory<S extends object>(options: ChatHistoryOptions)
   const { namespace, sanitize } = options;
   for (const key of options.legacyKeys ?? []) {
     try {
-      localStorage.removeItem(key);
+      localStorage.removeItem(`fancylm:${key}`);
     } catch {
       // no localStorage; nothing to free
     }

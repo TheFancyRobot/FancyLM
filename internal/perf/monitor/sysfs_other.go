@@ -6,8 +6,8 @@ import (
 	"context"
 	"errors"
 
-	"github.com/mostlygeek/llama-swap/internal/config"
-	"github.com/mostlygeek/llama-swap/internal/perf"
+	"github.com/TheFancyRobot/FancyLM/internal/config"
+	"github.com/TheFancyRobot/FancyLM/internal/perf"
 )
 
 // Sysfs reads GPU stats from Linux kernel interfaces. It fails on other

@@ -1,6 +1,6 @@
 #!/bin/sh
-# This script uninstalls llama-swap on Linux.
-# It removes the binary, systemd service, config.yaml (optional), and llama-swap user and group.
+# This script uninstalls FancyLM on Linux.
+# It removes the binary, systemd service, config.yaml (optional), and FancyLM user and group.
 
 set -eu
 
@@ -11,7 +11,7 @@ status() { echo ">>> $*" >&2; }
 error() { echo "${red}ERROR:${plain} $*"; exit 1; }
 warning() { echo "${red}WARNING:${plain} $*"; }
 
-available() { command -v $1 >/dev/null; }
+available() { command -v "$1" >/dev/null; }
 
 SUDO=
 if [ "$(id -u)" -ne 0 ]; then
@@ -23,28 +23,35 @@ if [ "$(id -u)" -ne 0 ]; then
 fi
 
 configure_systemd() {
-    status "Stopping llama-swap service..."
-    $SUDO systemctl stop llama-swap
+    if [ -d /run/systemd/system ]; then
+        status "Stopping fancylm service..."
+        $SUDO systemctl stop fancylm
+    fi
 
-    status "Disabling llama-swap service..."
-    $SUDO systemctl disable llama-swap
+    status "Disabling fancylm service..."
+    $SUDO systemctl disable fancylm
+    $SUDO rm -f /etc/systemd/system/fancylm.service
+    if [ -d /run/systemd/system ]; then
+        $SUDO systemctl daemon-reload
+    fi
 }
-if available systemctl; then
+if available systemctl && [ -f /etc/systemd/system/fancylm.service ]; then
     configure_systemd
 fi
 
-if available llama-swap; then
-    status "Removing llama-swap binary..."
-    $SUDO rm $(which llama-swap)
+if [ -f /usr/local/bin/fancylm ]; then
+    status "Removing fancylm binary..."
+    $SUDO rm /usr/local/bin/fancylm
 fi
 
-if [ -f "/usr/share/llama-swap/config.yaml" ]; then
+if [ -f "/etc/fancylm/config.yaml" ]; then
     while true; do
-        printf "Delete config.yaml (/usr/share/llama-swap/config.yaml)? [y/N] " >&2
-        read answer
+        printf "Delete config.yaml (/etc/fancylm/config.yaml)? [y/N] " >&2
+        read -r answer || answer=
         case "$answer" in
             [Yy]* ) 
-                $SUDO rm -r /usr/share/llama-swap
+                $SUDO rm /etc/fancylm/config.yaml
+                $SUDO rmdir /etc/fancylm 2>/dev/null || true
                 break
                 ;;
             [Nn]* | "" ) 
@@ -57,12 +64,12 @@ if [ -f "/usr/share/llama-swap/config.yaml" ]; then
     done
 fi
 
-if id llama-swap >/dev/null 2>&1; then
-    status "Removing llama-swap user..."
-    $SUDO userdel llama-swap
+if id fancylm >/dev/null 2>&1; then
+    status "Removing fancylm user..."
+    $SUDO userdel fancylm
 fi
 
-if getent group llama-swap >/dev/null 2>&1; then
-    status "Removing llama-swap group..."
-    $SUDO groupdel llama-swap
+if getent group fancylm >/dev/null 2>&1; then
+    status "Removing fancylm group..."
+    $SUDO groupdel fancylm
 fi

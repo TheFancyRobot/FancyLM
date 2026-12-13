@@ -139,7 +139,7 @@
     };
   }
 
-  // Detect and split the llama-swap loading block (wrapped in ━━━━━ markers,
+  // Detect and split the FancyLM loading block (wrapped in ━━━━━ markers,
   // delivered as reasoning_content) from the model's own reasoning tokens.
   function ingestReasoning(
     prev: RunState,

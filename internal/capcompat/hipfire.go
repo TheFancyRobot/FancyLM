@@ -4,8 +4,8 @@ import (
 	"context"
 	"strings"
 
-	"github.com/mostlygeek/llama-swap/internal/config"
-	"github.com/mostlygeek/llama-swap/internal/hint"
+	"github.com/TheFancyRobot/FancyLM/internal/config"
+	"github.com/TheFancyRobot/FancyLM/internal/hint"
 )
 
 // Hipfire identifies itself in /v1/models but does not report a context

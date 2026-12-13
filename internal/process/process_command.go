@@ -14,12 +14,12 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/mostlygeek/llama-swap/internal/capcompat"
-	"github.com/mostlygeek/llama-swap/internal/config"
-	"github.com/mostlygeek/llama-swap/internal/event"
-	"github.com/mostlygeek/llama-swap/internal/logmon"
-	"github.com/mostlygeek/llama-swap/internal/placement"
-	"github.com/mostlygeek/llama-swap/internal/swaputil"
+	"github.com/TheFancyRobot/FancyLM/internal/capcompat"
+	"github.com/TheFancyRobot/FancyLM/internal/config"
+	"github.com/TheFancyRobot/FancyLM/internal/event"
+	"github.com/TheFancyRobot/FancyLM/internal/logmon"
+	"github.com/TheFancyRobot/FancyLM/internal/placement"
+	"github.com/TheFancyRobot/FancyLM/internal/swaputil"
 )
 
 var ErrStartAborted = fmt.Errorf("aborted")
@@ -497,16 +497,13 @@ func (p *ProcessCommand) doStart(startCtx context.Context, healthCheckTimeout ti
 	}
 
 	var args []string
-	var extraEnv []string
+	var launch *placement.Launch
 	if p.config.Placement != nil {
-		launch := p.launch.Load()
+		launch = p.launch.Load()
 		if launch == nil {
 			return startResult{err: errors.New("managed worker requires a GPU reservation")}
 		}
 		args = launch.Argv
-		for k, v := range launch.Env {
-			extraEnv = append(extraEnv, k+"="+v)
-		}
 	} else {
 		var err error
 		args, err = p.config.SanitizedCommand()
@@ -539,7 +536,7 @@ func (p *ProcessCommand) doStart(startCtx context.Context, healthCheckTimeout ti
 	reverseProxy.ErrorHandler = newProxyErrorHandler(p.id, p.proxyLogger)
 	reverseProxy.ModifyResponse = func(resp *http.Response) error {
 		// Upstreams such as llama-server set their own CORS headers, and
-		// ReverseProxy adds rather than replaces them, so both llama-swap's
+		// ReverseProxy adds rather than replaces them, so both FancyLM's
 		// and the upstream's would be sent. Keep only ours; see issue #85.
 		swaputil.StripUpstreamCORSHeaders(resp.Header)
 
@@ -572,10 +569,20 @@ func (p *ProcessCommand) doStart(startCtx context.Context, healthCheckTimeout ti
 	// cmd.WaitDelay only acts as the inherited-pipe backstop measured from
 	// process exit (see killProcess).
 	cmdCtx, cmdCancel := context.WithCancel(context.Background())
-	cmd := exec.CommandContext(cmdCtx, args[0], args[1:]...)
+	var cmd *exec.Cmd
+	var cleanup func()
+	if launch != nil {
+		cmd, cleanup, err = launch.WorkerCommand(cmdCtx, p.config.Env)
+		if err != nil {
+			cmdCancel()
+			return startResult{err: fmt.Errorf("preparing worker: %w", err)}
+		}
+	} else {
+		cmd = exec.CommandContext(cmdCtx, args[0], args[1:]...)
+		cmd.Env = append(cmd.Environ(), p.config.Env...)
+	}
 	cmd.Stderr = p.processLogger
 	cmd.Stdout = p.processLogger
-	cmd.Env = append(append(cmd.Environ(), p.config.Env...), extraEnv...)
 	cmd.Cancel = func() error { return p.sendStopSignal(cmd) }
 	cmd.WaitDelay = p.waitDelay
 	setProcAttributes(cmd)
@@ -585,11 +592,17 @@ func (p *ProcessCommand) doStart(startCtx context.Context, healthCheckTimeout ti
 	cmdDone := make(chan struct{})
 	if err := cmd.Start(); err != nil {
 		cmdCancel()
+		if cleanup != nil {
+			cleanup()
+		}
 		return startResult{err: fmt.Errorf("failed to start command '%s': %w", strings.Join(args, " "), err)}
 	}
 
 	go func() {
 		waitErr := cmd.Wait()
+		if cleanup != nil {
+			cleanup()
+		}
 		switch st := p.State(); {
 		case waitErr == nil:
 			p.proxyLogger.Debugf("<%s> process exited cleanly", p.id)
@@ -597,7 +610,7 @@ func (p *ProcessCommand) doStart(startCtx context.Context, healthCheckTimeout ti
 			// Expected: we force-terminated the process. A forced kill exits
 			// the child with a non-zero code (e.g. taskkill /f on Windows
 			// yields exit status 1), so this is not an error.
-			p.proxyLogger.Debugf("<%s> process stopped by llama-swap: %v", p.id, waitErr)
+			p.proxyLogger.Debugf("<%s> process stopped by fancylm: %v", p.id, waitErr)
 		default:
 			if exitErr, ok := waitErr.(*exec.ExitError); ok {
 				p.proxyLogger.Debugf("<%s> process exited: code=%d, err=%v", p.id, exitErr.ExitCode(), waitErr)

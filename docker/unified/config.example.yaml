@@ -1,9 +1,9 @@
-# Starter configuration for the llama-swap container.
+# Starter configuration for the FancyLM container.
 #
 # Mount your models at /models, download a GGUF into it, and this runs as-is.
 # It is deliberately small: one model, so there is something working to edit.
 # Every available option is documented in docs/config.example.yaml in the
-# llama-swap repository -- that file is reference material and is not meant to
+# FancyLM repository -- that file is reference material and is not meant to
 # be run.
 #
 # The image also ships whisper-server, sd-server, audiocpp_server and

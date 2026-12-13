@@ -8,7 +8,7 @@ load an adapter without merging it first.
 It handles one request at a time, and "streams" by sending the finished response
 as SSE chunks. That is enough for the eval, not for interactive use.
 
-Run it from llama-swap so the eval can reach it:
+Run it from FancyLM so the eval can reach it:
 
     models:
       lfm3-stock-bf16:

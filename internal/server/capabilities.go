@@ -4,11 +4,11 @@ import (
 	"context"
 	"reflect"
 
-	"github.com/mostlygeek/llama-swap/internal/capcompat"
-	"github.com/mostlygeek/llama-swap/internal/config"
-	"github.com/mostlygeek/llama-swap/internal/event"
-	"github.com/mostlygeek/llama-swap/internal/hint"
-	"github.com/mostlygeek/llama-swap/internal/swaputil"
+	"github.com/TheFancyRobot/FancyLM/internal/capcompat"
+	"github.com/TheFancyRobot/FancyLM/internal/config"
+	"github.com/TheFancyRobot/FancyLM/internal/event"
+	"github.com/TheFancyRobot/FancyLM/internal/hint"
+	"github.com/TheFancyRobot/FancyLM/internal/swaputil"
 )
 
 // onUpstreamDetected stores what a local process found when it detected its
@@ -41,7 +41,7 @@ func (s *Server) recordDetection(e capcompat.DetectedEvent, mc config.ModelConfi
 	beforeUpstream := s.capcompat.Upstream(s.shutdownCtx, e.Key)
 
 	if err := s.capcompat.Record(s.shutdownCtx, e.Key, e.Info, e.Err); err != nil {
-		// Debug, not warn. llama-swap also fronts image, speech and
+		// Debug, not warn. FancyLM also fronts image, speech and
 		// transcription servers with no capability surface, and a model that
 		// stopped again mid-probe is normal. Neither is worth a warning on
 		// every model start.
