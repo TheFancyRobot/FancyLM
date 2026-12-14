@@ -22,19 +22,31 @@ def wait_until(check):
     raise AssertionError(f"timed out waiting for {check.__name__}")
 
 
-def verify_vulkan_worker(worker, device, pci_id):
-    # Vulkan indices need not follow the host's PCI enumeration order.
+def verify_worker_offload(worker, device, pci_id, backend):
     log = subprocess.check_output(["docker", "logs", worker], stderr=subprocess.STDOUT,
                                   text=True, timeout=10)
-    assert re.fullmatch(r"Vulkan[0-9]+", device), device
+    assert re.fullmatch(rf"{backend}[0-9]+", device), device
     address = pci_id.removeprefix("pci:")
-    assert any(f"using device {device} " in line and "RADV " in line and f"({address})" in line
+    assert any(f"using device {device} " in line and f"({address})" in line
+               and (backend != "Vulkan" or "RADV " in line)
                for line in log.splitlines()), log
     assert re.search(r"offloaded [1-9][0-9]*/[0-9]+ layers to GPU", log), log
 
 
+def cuda_worker_memory_mib(worker, pci_id):
+    pids = set(docker("top", worker, "-eo", "pid").split()[1:])
+    output = subprocess.check_output(
+        ["nvidia-smi", "--id=" + pci_id.removeprefix("pci:"),
+         "--query-compute-apps=pid,used_gpu_memory", "--format=csv,noheader,nounits"],
+        text=True, timeout=10)
+    rows = (line.split(",", 1) for line in output.splitlines() if line.strip())
+    memory = sum(int(used) for pid, used in rows if pid.strip() in pids)
+    assert memory > 0, f"No CUDA memory reported for worker PIDs {pids} on {pci_id}: {output}"
+    return memory
+
+
 def exercise(image, engine_image, model_file, mode):
-    if mode not in ("simulated", "rocm-gpu", "vulkan-gpu"):
+    if mode not in ("simulated", "cuda-gpu", "rocm-gpu", "vulkan-gpu"):
         raise ValueError(f"unknown placement test mode: {mode}")
     hardware = mode != "simulated"
     with tempfile.TemporaryDirectory() as temp:
@@ -58,7 +70,10 @@ fi
         spec = {"image": engine_image, "volumes": [f"{model_file}:/models/stories.gguf:ro"]}
         settings = {"waitSeconds": 60, "docker": {}}
         if hardware:
-            spec["devices"] = ["/dev/dri"] if mode == "vulkan-gpu" else ["/dev/kfd", "/dev/dri"]
+            if mode == "cuda-gpu":
+                spec["gpus"] = "all"
+            else:
+                spec["devices"] = ["/dev/dri"] if mode == "vulkan-gpu" else ["/dev/kfd", "/dev/dri"]
             profile = {"engine": "llama.cpp", "path": "/models/stories.gguf",
                        "executable": "/app/llama-server", "context": 256}
         else:
@@ -67,9 +82,10 @@ fi
             profile = {"engine": "simulated", "executable": "/fixture/serve", "simulatedMiB": 6000}
         settings["docker"][profile["engine"]] = spec
         models = {"stories": {"placement": profile, "env": ["WORKER_TEST=value with spaces"]}}
+        if mode in ("cuda-gpu", "vulkan-gpu"):
+            models["stories"]["env"].append("LLAMA_ARG_LOG_VERBOSITY=4")
         if mode == "vulkan-gpu":
-            models["stories"]["env"] += ["VK_DRIVER_FILES=/usr/share/vulkan/icd.d/radeon_icd.json",
-                                         "LLAMA_ARG_LOG_VERBOSITY=4"]
+            models["stories"]["env"].append("VK_DRIVER_FILES=/usr/share/vulkan/icd.d/radeon_icd.json")
         if not hardware:
             models["wide"] = {**models["stories"], "placement": {**profile, "simulatedMiB": 13000}}
             models["stubborn"] = {**models["stories"], "env": models["stories"]["env"] + ["IGNORE_TERM=1"]}
@@ -78,7 +94,8 @@ fi
         cfg.write_text(json.dumps({"globalTTL": 0, "unloadTimeout": 2, "gpuPlacement": settings, "models": models}))
         cfg.chmod(0o644)
         sock = Path("/var/run/docker.sock")
-        router = docker("run", "-d", "--pull=never", "--network", "none",
+        telemetry = ["--gpus", "all", "-e", "NVIDIA_DRIVER_CAPABILITIES=utility"] if mode == "cuda-gpu" else []
+        router = docker("run", "-d", "--pull=never", "--network", "none", *telemetry,
                         "--group-add", str(sock.stat().st_gid), "-v", f"{sock}:{sock}",
                         "-v", f"{cfg}:/etc/fancylm/config/config.yaml:ro", image)
         label = f"label=io.fancylm.router={router}"
@@ -111,12 +128,20 @@ fi
             assignment = state["models"]["stories"]["cards"]
             assert len(assignment) == 1 and all(v > 0 for v in assignment.values()), state
             if hardware:
-                assert not state["simulated"] and next(iter(assignment)).startswith("pci:"), state
+                (pci_id, estimate), = assignment.items()
+                assert not state["simulated"] and pci_id.startswith("pci:"), state
                 args = json.loads(docker("inspect", "--format", "{{json .Args}}", initial))
                 device = args[args.index("--device") + 1]
                 print("Physical placement:", assignment, "engine device:", device)
-                if mode == "vulkan-gpu":
-                    verify_vulkan_worker(initial, device, next(iter(assignment)))
+                if mode == "cuda-gpu":
+                    verify_worker_offload(initial, device, pci_id, "CUDA")
+                    startup = state["models"]["stories"].get("startupVramMiB", {}).get(pci_id, 0)
+                    assert startup > 0, state
+                    memory = cuda_worker_memory_mib(initial, pci_id)
+                    print(f"CUDA VRAM on {pci_id}: estimated {estimate} MiB, "
+                          f"{startup} MiB at load, {memory} MiB after inference")
+                elif mode == "vulkan-gpu":
+                    verify_worker_offload(initial, device, pci_id, "Vulkan")
                 current = "stories"
             else:
                 complete("wide")

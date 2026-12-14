@@ -257,6 +257,7 @@ var promFamilies = []struct {
 	{perf.MetricGPUUtil, promFamily{"fancylm_gpu_util_percent", "GPU utilization percent (0-100)", "gauge", gpuLabels}},
 	{perf.MetricGPUMemUsed, promFamily{"fancylm_gpu_memory_used_bytes", "GPU memory used in bytes", "gauge", gpuLabels}},
 	{perf.MetricGPUMemTotal, promFamily{"fancylm_gpu_memory_total_bytes", "GPU memory total in bytes", "gauge", gpuLabels}},
+	{perf.MetricGPUMemFree, promFamily{"fancylm_gpu_memory_free_bytes", "GPU memory available for allocations in bytes", "gauge", gpuLabels}},
 	{perf.MetricGPUFan, promFamily{"fancylm_gpu_fan_speed_percent", "GPU fan speed percent (0-100)", "gauge", gpuLabels}},
 	{perf.MetricGPUPower, promFamily{"fancylm_gpu_power_draw_watts", "GPU power draw in watts", "gauge", gpuLabels}},
 	{perf.MetricGPUPowerLimit, promFamily{"fancylm_gpu_power_limit_watts", "GPU power limit in watts", "gauge", gpuLabels}},

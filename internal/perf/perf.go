@@ -146,6 +146,7 @@ const (
 	MetricGPUUtil       = "gpu.util"        // percent
 	MetricGPUMemUsed    = "gpu.mem.used"    // bytes of dedicated VRAM, or unified memory used by the GPU
 	MetricGPUMemTotal   = "gpu.mem.total"   // bytes
+	MetricGPUMemFree    = "gpu.mem.free"    // bytes available for GPU allocations
 	MetricGPUTemp       = "gpu.temp"        // celsius, core / edge
 	MetricGPUMemTemp    = "gpu.mem.temp"    // celsius, VRAM
 	MetricGPUFan        = "gpu.fan"         // percent of max speed

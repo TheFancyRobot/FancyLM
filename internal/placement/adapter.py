@@ -12,6 +12,7 @@ import subprocess
 import sys
 
 MIB = 1024 ** 2
+CUDA_RUNTIME_MIB = 128
 
 
 def pci(value):
@@ -19,6 +20,10 @@ def pci(value):
     if match:
         return f"pci:{int(match[1], 16):04x}:{match[2].lower()}"
     return ""
+
+
+def cuda_device(name):
+    return re.fullmatch(r"CUDA[0-9]+", name) is not None
 
 
 def ggml_devices(executable):
@@ -122,7 +127,9 @@ def engine_plan(req):
             result = subprocess.run([*fit, *args, "--fit-print", "on"], capture_output=True, text=True)
             if result.returncode:
                 raise ValueError(f"{fit} failed: {result.stderr[-800:].strip()}")
-            estimates = {key: int(w) + int(kv) + int(work) + 3 for key, w, kv, work in
+            # The fitter reports buffers without the CUDA runtime's allocations.
+            estimates = {key: int(w) + int(kv) + int(work) + 3 + (CUDA_RUNTIME_MIB if cuda_device(key) else 0)
+                         for key, w, kv, work in
                          re.findall(r"^(\S+)\s+(\d+)\s+(\d+)\s+(\d+)\s*$", result.stdout, re.M)}
             if any(d not in estimates for d in devices):
                 raise ValueError("llama-fit-params omitted a selected device")
@@ -216,7 +223,10 @@ def propose(req):
                     selected = {d["id"]: n for d, n in zip(group, needs)}
                     relevant = [r["model"] for r in req.get("idle") or []
                                 if r["model"] in victims and selected.keys() & r["needs"].keys()]
-                    return {"needs": selected, "argv": argv, "env": env, "evict": relevant}
+                    launch = {"needs": selected, "argv": argv, "env": env, "evict": relevant}
+                    if req["model"]["engine"] == "llama.cpp":
+                        launch["cudaCards"] = [card for card in selected if cuda_device(mapping[card])]
+                    return launch
     return {}
 
 

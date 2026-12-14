@@ -31,11 +31,12 @@ var nvidiaSmiFields = []string{
 	"fan.speed",
 	"power.draw",
 	"enforced.power.limit",
+	"memory.free",
 }
 
-// Older captures omit the trailing power limit.
+// Older captures omit free memory and sometimes the power limit.
 func validNvidiaFieldCount(n int) bool {
-	return n == len(nvidiaSmiFields) || n == len(nvidiaSmiFields)-1
+	return n >= len(nvidiaSmiFields)-2 && n <= len(nvidiaSmiFields)
 }
 
 // NvidiaSmi streams NVIDIA GPU stats from `nvidia-smi --loop`.
@@ -200,9 +201,13 @@ func ParseNvidiaSmiLine(line string, busIDs map[string]string) (index int, metri
 	g.add(perf.MetricGPUFan, fan, fanOK, perf.UnitPercent)
 	power, powerOK := perf.ParseFloat(fields[8])
 	g.add(perf.MetricGPUPower, power, powerOK, perf.UnitWatts)
-	if len(fields) == len(nvidiaSmiFields) {
+	if len(fields) > 9 {
 		limit, _ := perf.ParseFloat(fields[9])
 		g.addPowerLimit(limit)
+	}
+	if len(fields) > 10 {
+		free, freeOK := perf.ParseFloat(fields[10])
+		g.add(perf.MetricGPUMemFree, free*mib, freeOK && free >= 0, perf.UnitBytes)
 	}
 
 	return index, g.out, true

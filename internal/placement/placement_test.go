@@ -51,7 +51,7 @@ esac
 	require.NotNil(t, launch)
 	require.Equal(t, "vk", launch.Engine)
 	require.Equal(t, "vk", model.Placement.Engine)
-	cmd, cleanup, err := launch.WorkerCommand(t.Context(), model.Env)
+	cmd, cleanup, _, err := launch.WorkerCommand(t.Context(), model.Env)
 	require.NoError(t, err)
 	defer cleanup()
 	require.NoError(t, cmd.Run())
@@ -90,6 +90,24 @@ func TestPlacement_Inventory(t *testing.T) {
 	require.False(t, got[0].Stale)
 	require.True(t, Inventory(samples[:1], time.Minute)[0].Stale)
 	require.True(t, Inventory(samples, -time.Second)[0].Stale)
+}
+
+func TestPlacement_InventoryPrefersReportedFree(t *testing.T) {
+	now := time.Now()
+	card := perf.Device{ID: "pci:0000:02:00.0", Kind: perf.DeviceGPU}
+	samples := []perf.Metric{
+		perf.NewMetricAt(perf.MetricGPUMemTotal, card, 16380<<20, perf.UnitBytes, now),
+		perf.NewMetricAt(perf.MetricGPUMemUsed, card, 0, perf.UnitBytes, now),
+	}
+	free := perf.NewMetricAt(perf.MetricGPUMemFree, card, 15999<<20, perf.UnitBytes, now.Add(-time.Second))
+	got := Inventory(append(samples, free), time.Minute)
+	require.Len(t, got, 1)
+	require.Equal(t, 15999, got[0].Free)
+	require.Equal(t, free.Time(), got[0].Sampled)
+	require.False(t, got[0].Stale)
+	require.True(t, Inventory(append(samples, free), 500*time.Millisecond)[0].Stale)
+	full := perf.NewMetricAt(perf.MetricGPUMemFree, card, 0, perf.UnitBytes, now)
+	require.Zero(t, Inventory(append(samples, full), time.Minute)[0].Free)
 }
 
 func TestPlacement_RebalancesLayerSplit(t *testing.T) {
@@ -207,12 +225,30 @@ func TestPlacement_EngineContracts(t *testing.T) {
 			require.Contains(t, launch.Argv, "18100")
 			require.Contains(t, launch.Argv, "chat")
 			if engine == "llama.cpp" {
-				require.Equal(t, 153, launch.Needs["pci:a"])
+				require.Equal(t, 281, launch.Needs["pci:a"])
+				require.Equal(t, []string{"pci:a"}, launch.CUDACards)
 				require.Contains(t, launch.Argv, "CUDA0")
 				require.Contains(t, strings.Join(launch.Argv, " "), "-b 2048 -ub 1024")
+				limited := []Card{{ID: "pci:a", Total: 8192, Free: 700}}
+				launch, err = planner.Propose(t.Context(), cfg, "chat", mc, limited, nil)
+				require.NoError(t, err)
+				require.Nil(t, launch)
 			} else {
+				require.Empty(t, launch.CUDACards)
 				require.Equal(t, "3", launch.Env["CUDA_VISIBLE_DEVICES"])
 			}
 		})
 	}
+}
+
+func TestPlacement_CUDAProcessMemory(t *testing.T) {
+	output := `12, 00000000:02:00.0, 110
+34, 00000000:02:00.0, 4
+34, 00000000:03:00.0, 16
+56, 00000000:02:00.0, 512
+12, 00000000:04:00.0, 256
+12, 00000000:03:00.0, [N/A]
+malformed`
+	usage := cudaProcessMemory(output, []string{"12", "34"}, []string{"pci:0000:02:00.0", "pci:0000:03:00.0"})
+	require.Equal(t, map[string]int{"pci:0000:02:00.0": 114, "pci:0000:03:00.0": 16}, usage)
 }

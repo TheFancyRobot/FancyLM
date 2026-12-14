@@ -14,6 +14,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/TheFancyRobot/FancyLM/internal/config"
@@ -36,13 +37,18 @@ type Card struct {
 func Inventory(metrics []perf.Metric, freshness time.Duration) []Card {
 	type memory struct {
 		Card
-		used            int64
-		usedAt, totalAt time.Time
+		used, free              int64
+		usedAt, freeAt, totalAt time.Time
 	}
 	cards := map[string]*memory{}
 	for _, m := range metrics {
 		d := m.Device()
-		if m.Source() == config.MonitorTestdataSmi || d.Kind != perf.DeviceGPU || (m.Name() != perf.MetricGPUMemUsed && m.Name() != perf.MetricGPUMemTotal) {
+		if m.Source() == config.MonitorTestdataSmi || d.Kind != perf.DeviceGPU {
+			continue
+		}
+		switch m.Name() {
+		case perf.MetricGPUMemUsed, perf.MetricGPUMemFree, perf.MetricGPUMemTotal:
+		default:
 			continue
 		}
 		c := cards[d.ID]
@@ -50,10 +56,14 @@ func Inventory(metrics []perf.Metric, freshness time.Duration) []Card {
 			c = &memory{Card: Card{ID: d.ID, Name: d.Name, Index: d.Index}}
 			cards[d.ID] = c
 		}
-		if m.Name() == perf.MetricGPUMemUsed {
+		switch m.Name() {
+		case perf.MetricGPUMemUsed:
 			c.used = int64(m.Value())
 			c.usedAt = m.Time()
-		} else {
+		case perf.MetricGPUMemFree:
+			c.free = int64(m.Value())
+			c.freeAt = m.Time()
+		case perf.MetricGPUMemTotal:
 			c.Total = int(m.Value() / (1 << 20))
 			c.totalAt = m.Time()
 		}
@@ -61,8 +71,15 @@ func Inventory(metrics []perf.Metric, freshness time.Duration) []Card {
 	out := make([]Card, 0, len(cards))
 	for _, c := range cards {
 		c.Sampled = c.usedAt
-		c.Free = max(0, c.Total-int((c.used+(1<<20)-1)/(1<<20)))
-		c.Stale = c.Total <= 0 || c.used < 0 || time.Since(c.totalAt) > freshness || time.Since(c.usedAt) > freshness
+		free := int64(c.Total)<<20 - c.used
+		invalid := c.used < 0
+		if !c.freeAt.IsZero() {
+			// Reported free memory already accounts for driver reservations.
+			c.Sampled = c.freeAt
+			free, invalid = c.free, c.free < 0
+		}
+		c.Free = max(0, min(c.Total, int(free>>20)))
+		c.Stale = c.Total <= 0 || invalid || time.Since(c.totalAt) > freshness || time.Since(c.Sampled) > freshness
 		out = append(out, c.Card)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
@@ -75,17 +92,19 @@ type Resident struct {
 	LastUse time.Time      `json:"-"`
 }
 type Launch struct {
-	Engine    string `json:"-"`
-	engineEnv []string
-	docker    *dockerRuntime
-	Argv      []string          `json:"argv"`
-	Env       map[string]string `json:"env"`
-	Needs     map[string]int    `json:"needs"`
-	Evict     []string          `json:"evict"`
+	Engine          string `json:"-"`
+	engineEnv       []string
+	docker          *dockerRuntime
+	cudaStartupVRAM atomic.Pointer[map[string]int]
+	Argv            []string          `json:"argv"`
+	Env             map[string]string `json:"env"`
+	Needs           map[string]int    `json:"needs"`
+	Evict           []string          `json:"evict"`
+	CUDACards       []string          `json:"cudaCards"`
 }
 
 // WorkerCommand applies the plan in the same environment that produced it.
-func (l *Launch) WorkerCommand(ctx context.Context, modelEnv []string) (*exec.Cmd, func(), error) {
+func (l *Launch) WorkerCommand(ctx context.Context, modelEnv []string) (cmd *exec.Cmd, cleanup func(), container string, err error) {
 	env := slices.Concat(l.engineEnv, modelEnv)
 	for key, value := range l.Env {
 		env = append(env, key+"="+value)
@@ -93,9 +112,9 @@ func (l *Launch) WorkerCommand(ctx context.Context, modelEnv []string) (*exec.Cm
 	if l.docker != nil {
 		return l.docker.command(ctx, "worker", l.Argv, env, nil)
 	}
-	cmd := exec.CommandContext(ctx, l.Argv[0], l.Argv[1:]...)
+	cmd = exec.CommandContext(ctx, l.Argv[0], l.Argv[1:]...)
 	cmd.Env = append(cmd.Environ(), env...)
-	return cmd, func() {}, nil
+	return cmd, func() {}, "", nil
 }
 
 // Planner remembers an unsuccessful fit for the duration of one model's cold start.
@@ -150,7 +169,7 @@ func (p *Planner) Propose(ctx context.Context, cfg config.GPUPlacement, id strin
 			}
 		}
 		var cleanup func()
-		cmd, cleanup, err = p.docker.command(ctx, "probe", []string{python, "-c", adapter}, slices.Concat(named.Env, m.Env), payload)
+		cmd, cleanup, _, err = p.docker.command(ctx, "probe", []string{python, "-c", adapter}, slices.Concat(named.Env, m.Env), payload)
 		if err != nil {
 			return nil, err
 		}

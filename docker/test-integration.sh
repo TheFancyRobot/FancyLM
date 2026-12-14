@@ -18,8 +18,15 @@ case "$target" in
         fi ;;
     cuda)
         engine="$repo:server-cuda@sha256:1bee19406ea656879348cc0ac02cc5292d76a25e9d73afcc8c26e15871cca979"
-        # Load the CUDA backend with NVIDIA's compatibility libraries on CPU runners.
-        runtime=(-e LD_LIBRARY_PATH=/usr/local/cuda/compat:/usr/local/cuda/lib64) ;;
+        case ${CUDA_GPU:-0} in
+            # Load the CUDA backend with NVIDIA's compatibility libraries on CPU runners.
+            0) runtime=(-e LD_LIBRARY_PATH=/usr/local/cuda/compat:/usr/local/cuda/lib64) ;;
+            1)
+                runtime=(--gpus all)
+                offload=CUDA0
+                mode=cuda-gpu ;;
+            *) echo "CUDA_GPU must be 0 or 1" >&2; exit 2 ;;
+        esac ;;
     vulkan)
         engine="$repo:server-vulkan@sha256:26e167b6805863311ee5b5c37f53dc6c9a6d65d52d992f6c73efaa644a4d0025"
         case ${VULKAN_GPU:-0} in
