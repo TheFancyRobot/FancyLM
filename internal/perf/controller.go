@@ -266,7 +266,7 @@ func (c *Controller) Snapshot(ctx context.Context) ([]Metric, error) {
 // GPUMemorySnapshot prefers each card's direct free and total readings from
 // the same monitor sample. Placement can use them while another monitor's
 // independently polled usage reading remains visible in Snapshot.
-func (c *Controller) GPUMemorySnapshot(ctx context.Context) ([]Metric, error) {
+func (c *Controller) GPUMemorySnapshot(ctx context.Context, freshness time.Duration) ([]Metric, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -276,6 +276,7 @@ func (c *Controller) GPUMemorySnapshot(ctx context.Context) ([]Metric, error) {
 		return nil, ErrDisabled
 	}
 	now := time.Now()
+	cutoff := now.Add(-freshness)
 	type memory struct{ total, free Metric }
 	direct := map[string]memory{}
 	for _, r := range c.runners {
@@ -301,6 +302,7 @@ func (c *Controller) GPUMemorySnapshot(ctx context.Context) ([]Metric, error) {
 		}
 		for id, reading := range readings {
 			if reading.free != nil && reading.total != nil && reading.free.Time().Equal(reading.total.Time()) &&
+				!reading.free.Time().Before(cutoff) &&
 				(!c.prune.auto || direct[id].free == nil) {
 				direct[id] = reading
 			}

@@ -172,7 +172,7 @@ func TestController_GPUMemorySnapshotKeepsDirectReadingTogether(t *testing.T) {
 	c.report(nvidia, nvidia.gen, []Metric{nvidiaTotal, nvidiaFree})
 	c.report(other, other.gen, []Metric{otherTotal, otherUsed})
 
-	metrics, err := c.GPUMemorySnapshot(t.Context())
+	metrics, err := c.GPUMemorySnapshot(t.Context(), 15*time.Second)
 	require.NoError(t, err)
 	require.ElementsMatch(t, []Metric{
 		stamp(nvidiaTotal, nvidia.name, now), stamp(nvidiaFree, nvidia.name, now),
@@ -183,8 +183,12 @@ func TestController_GPUMemorySnapshotKeepsDirectReadingTogether(t *testing.T) {
 		stamp(otherTotal, other.name, now), stamp(otherUsed, other.name, now), stamp(nvidiaFree, nvidia.name, now),
 	}, metrics)
 
-	c.clear(nvidia, nvidia.gen)
-	metrics, err = c.GPUMemorySnapshot(t.Context())
+	old := now.Add(-20 * time.Second)
+	c.report(nvidia, nvidia.gen, []Metric{
+		NewMetricAt(MetricGPUMemTotal, gpu0, 16380<<20, UnitBytes, old),
+		NewMetricAt(MetricGPUMemFree, gpu0, 15999<<20, UnitBytes, old),
+	})
+	metrics, err = c.GPUMemorySnapshot(t.Context(), 15*time.Second)
 	require.NoError(t, err)
 	require.ElementsMatch(t, []Metric{
 		stamp(otherTotal, other.name, now), stamp(otherUsed, other.name, now),
