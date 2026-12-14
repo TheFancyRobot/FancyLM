@@ -50,6 +50,7 @@
   import { gib, type Placement } from "../lib/placement";
   import ModelSettings from "../components/ModelSettings.svelte";
   import ModelDirectories from "../components/ModelDirectories.svelte";
+  import EngineManager from "../components/EngineManager.svelte";
 
   let placement = $state<Placement>();
   let disconnected = $state(false);
@@ -253,8 +254,8 @@
       {#if runtime || badges.length > 0 || model.unlisted}
         <div class="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm leading-snug text-muted-foreground">
           {#if runtime?.engine}
-            {@const nextEngine = runtime.engineOverride ?? runtime.defaultEngine}
-            <span class="wrap-anywhere">{runtime.engine}</span>
+            {@const nextEngine = runtime.engineOverride ?? (runtime.automatic ? undefined : runtime.defaultEngine)}
+            <span class="wrap-anywhere">{runtime.automatic && !runtime.engineOverride ? (runtime.state === "stopped" ? "Automatic" : "Automatic · " + runtime.engine) : runtime.engine}</span>
             {#if nextEngine && nextEngine !== runtime.engine}
               <span class="wrap-anywhere font-medium text-foreground">Next load: {nextEngine}</span>
             {/if}
@@ -263,6 +264,11 @@
             <span title={`${runtime.seconds} seconds (${runtime.source})`}>
               Idle timeout <span class="font-medium text-foreground">{runtime.seconds === 0 ? "Disabled" : formatUptime(runtime.seconds * 1000)}</span>
             </span>
+          {/if}
+          {#if runtime?.hybrid}
+            {@const plan = runtime.hybrid}
+            <span>Hybrid · {plan.cpuLayers} {plan.moe ? "expert" : "FFN"} layers in RAM · {gib(plan.hostMiB)} GiB host estimate</span>
+            {#if plan.moe}<span>{plan.cacheMiB ? gib(plan.cacheMiB) + " GiB expert cache" : "Static expert offload"}</span>{/if}
           {/if}
           {#each Object.entries(runtime?.cards ?? {}) as [id, mib] (id)}
             {@const measured = runtime?.startupVramMiB?.[id]}
@@ -638,6 +644,7 @@
       </div>
     </Card.Header>
     <ModelDirectories />
+    <EngineManager {placement} onSaved={() => { void refreshPlacement(); void fetchPlaygroundModels(); }} />
   </Card.Root>
 
   <Tabs value={$currentModelsDashTab} onValueChange={(v) => v && modelsDashTab.set(v as ModelsDashTab)} class="gap-3">

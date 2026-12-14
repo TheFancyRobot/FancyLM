@@ -4,7 +4,7 @@ summary: Match local models to median market prices, override token rates and re
 category: guides
 tags: [pricing, cost, usage, cache, litellm, streaming]
 config_keys: [pricing, priceSync, store.path]
-updated: 2026-12-13
+updated: 2026-12-14
 ---
 
 # Track token costs per model
@@ -104,6 +104,23 @@ With the example above, 70 ordinary input tokens, 20 cache reads, 10 cache
 writes and 5 output tokens cost $0.00022. Reasoning is part of output.
 These estimates exclude tiers, discounts, tools, non-token fees and
 different cache lifetimes.
+
+## Client model discovery
+
+`GET /v1/models` and `GET /models` publish resolved rates as decimal strings
+in USD **per token** under `pricing.prompt`, `pricing.completion`,
+`pricing.input_cache_read` and `pricing.input_cache_write`. For example, an
+input rate of $2 per million appears as `"0.000002"`. Unpriced models omit
+`pricing`. Aliases inherit the model's rates. Selectors and profile pins
+omit pricing because the target can change.
+
+In Oh My Pi, use `discovery.type: openai-models-list` for a direct FancyLM
+connection. If you connect through LiteLLM, use `discovery.type: litellm`
+to read that gateway's own rates. Run `omp models refresh <provider>`
+after changing prices. If the client shows free, check the provider's
+catalog for missing rates before assuming the cost is zero.
+
+## Response costs
 
 Successful JSON chat, completion, Responses, Messages, embedding and rerank
 requests with sufficient usage include `usage.cost` in USD and the

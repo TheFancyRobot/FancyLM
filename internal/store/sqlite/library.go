@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 
+	"github.com/TheFancyRobot/FancyLM/internal/config"
 	"github.com/TheFancyRobot/FancyLM/internal/modellibrary"
 	"github.com/TheFancyRobot/FancyLM/internal/pricing"
 	"github.com/TheFancyRobot/FancyLM/internal/store"
@@ -32,6 +33,24 @@ func (s *Store) ModelPricing(ctx context.Context) (map[string]pricing.Rates, err
 		result[id] = rates
 	}
 	return result, nil
+}
+
+func (s *Store) PolyStrataOverrides(ctx context.Context) (map[string]config.PolyStrataSplit, error) {
+	rows, err := s.idleDB.QueryContext(ctx, "SELECT model_id,gpu_count,min_gpu_count,vram_mib FROM polystrata_overrides")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	overrides := map[string]config.PolyStrataSplit{}
+	for rows.Next() {
+		var id string
+		var split config.PolyStrataSplit
+		if err := rows.Scan(&id, &split.GPUCount, &split.MinGPUCount, &split.VRAMMiB); err != nil {
+			return nil, err
+		}
+		overrides[id] = split
+	}
+	return overrides, rows.Err()
 }
 
 func (s *Store) ModelEngines(ctx context.Context) (map[string]string, error) {
@@ -94,6 +113,16 @@ func (s *Store) SaveModelSettings(ctx context.Context, id string, settings store
 				return errMarshal
 			}
 			_, err = tx.ExecContext(ctx, "INSERT INTO model_pricing(model_id,rates) VALUES(?,?) ON CONFLICT(model_id) DO UPDATE SET rates=excluded.rates", id, string(raw))
+		}
+		if err != nil {
+			return err
+		}
+	}
+	if settings.UpdatePolyStrata {
+		if split := settings.PolyStrata; split == nil {
+			_, err = tx.ExecContext(ctx, "DELETE FROM polystrata_overrides WHERE model_id=?", id)
+		} else {
+			_, err = tx.ExecContext(ctx, "INSERT OR REPLACE INTO polystrata_overrides(model_id,gpu_count,min_gpu_count,vram_mib) VALUES(?,?,?,?)", id, split.GPUCount, split.MinGPUCount, split.VRAMMiB)
 		}
 		if err != nil {
 			return err

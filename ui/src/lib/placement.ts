@@ -7,7 +7,18 @@ export type GPUCard = {
   stale: boolean;
 };
 
+export type PolyStrataSplit = {
+  gpuCount?: number;
+  minGpuCount?: number;
+  vramMiB?: number;
+};
+
 export type ModelRuntime = {
+  hybrid?: { cpuLayers: number; hostMiB: number; cacheMiB: number; moe: boolean };
+  polystrataDefault?: PolyStrataSplit;
+  polystrataOverride?: PolyStrataSplit;
+  state?: string;
+  automatic?: boolean;
   engine?: string;
   engineOptions?: string[];
   engineOverride?: string;

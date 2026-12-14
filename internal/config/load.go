@@ -20,6 +20,10 @@ func LoadConfigFromReader(r io.Reader) (Config, error) {
 }
 
 func loadConfigFromReader(r io.Reader, library []modellibrary.Model) (Config, error) {
+	return loadCatalog(r, modellibrary.Library{Models: library})
+}
+
+func loadCatalog(r io.Reader, library modellibrary.Library) (Config, error) {
 	data, err := io.ReadAll(r)
 	if err != nil {
 		return Config{}, err
@@ -76,10 +80,19 @@ func loadConfigFromReader(r io.Reader, library []modellibrary.Model) (Config, er
 		config.HealthCheckTimeout = 15
 	}
 
-	if err := config.addLibraryModels(library); err != nil {
+	if library.PolyStrata != nil && library.PolyStrata.Bindings[PolyStrataDownload.ID()] == PolyStrataDownload.Path {
+		library.Models = append(library.Models, PolyStrataDownload)
+	}
+	if err := config.addLibraryModels(library.Models); err != nil {
+		return Config{}, err
+	}
+	if err := config.applyModelEdits(library.Edits, macroConfig.Models); err != nil {
 		return Config{}, err
 	}
 
+	if err := config.applyPolyStrata(library); err != nil {
+		return Config{}, err
+	}
 	if err := config.PriceSync.Validate(); err != nil {
 		return Config{}, err
 	}

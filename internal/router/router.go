@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/TheFancyRobot/FancyLM/internal/config"
 	"github.com/TheFancyRobot/FancyLM/internal/logmon"
 	"github.com/TheFancyRobot/FancyLM/internal/perf"
 	"github.com/TheFancyRobot/FancyLM/internal/placement"
@@ -61,6 +62,7 @@ type LocalRouter interface {
 	SetPerformance(*perf.Controller)
 	SetIdleTimeout(string, int)
 	SetEngineOverride(string, string)
+	SetPolyStrataOverride(string, *config.PolyStrataSplit)
 	ModelRuntime(string) ModelRuntime
 	GPUCards(context.Context) []placement.Card
 	Router

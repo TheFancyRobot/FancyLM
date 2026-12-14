@@ -13,6 +13,7 @@ import (
 	"github.com/TheFancyRobot/FancyLM/internal/hint"
 	"github.com/TheFancyRobot/FancyLM/internal/logmon"
 	"github.com/TheFancyRobot/FancyLM/internal/perf"
+	"github.com/TheFancyRobot/FancyLM/internal/placement"
 	"github.com/TheFancyRobot/FancyLM/internal/process"
 	"github.com/TheFancyRobot/FancyLM/internal/router/scheduler"
 	"github.com/TheFancyRobot/FancyLM/internal/swaputil"
@@ -34,11 +35,13 @@ type unloadReq struct {
 // scheduler.Swapper describing how eviction sets are decided. baseRouter
 // implements scheduler.Effects so the scheduler can call back for side-effects.
 type baseRouter struct {
-	performance     atomic.Pointer[perf.Controller]
-	engineOverrides sync.Map // model ID -> named engine for the next cold start
-	startGPU        chan struct{}
-	idleCh          chan idleEviction
-	gpuFreshAfter   time.Time // accessed only while holding startGPU
+	performance         atomic.Pointer[perf.Controller]
+	polyStrataOverrides sync.Map // model ID -> config.PolyStrataSplit
+	engineOverrides     sync.Map // model ID -> named engine for the next cold start
+	gpuQueue            placementQueue
+	idleCh              chan idleEviction
+	inventoryCh         chan chan []placement.Resident
+	gpuFreshAfter       time.Time // accessed only by the placement queue owner
 
 	name      string
 	config    config.Config
@@ -94,7 +97,8 @@ func newBaseRouter(
 	shutdownCtx, shutdownFn := context.WithCancel(context.Background())
 	procCtx, procCancel := context.WithCancel(context.Background())
 	b := &baseRouter{
-		startGPU: make(chan struct{}, 1), idleCh: make(chan idleEviction),
+		idleCh:      make(chan idleEviction),
+		inventoryCh: make(chan chan []placement.Resident),
 		name:        name,
 		config:      conf,
 		processes:   processes,
@@ -135,8 +139,10 @@ func (b *baseRouter) run() {
 		select {
 		case <-tick.C:
 			b.unloadExpired()
+		case reply := <-b.inventoryCh:
+			reply <- b.idleResidents()
 		case check := <-b.idleCh:
-			check.done <- b.tryEvict(check.id, false)
+			check.done <- b.reclaimIdle(check)
 		case req := <-b.shutdownCh:
 			b.handleShutdown(req)
 			return
@@ -163,6 +169,9 @@ func (b *baseRouter) run() {
 
 		case ev := <-b.serveDoneCh:
 			b.schedule.OnServeDone(ev)
+			if b.schedule.Idle(ev.ModelID) {
+				b.gpuQueue.wake()
+			}
 		}
 	}
 }
@@ -218,15 +227,22 @@ func (b *baseRouter) SetStartGate(gate func() error) {
 func (b *baseRouter) StartSwap(modelID string, generation uint64, evict []string) func() {
 	ctx, cancel := context.WithCancel(b.shutdownCtx)
 	done := make(chan struct{})
+	var ticket *placementTicket
+	if b.config.Models[modelID].Placement != nil {
+		ticket = b.gpuQueue.join(modelID, b.config.Routing.Scheduler.Settings.Fifo.Priority[modelID])
+	}
 	go func() {
 		defer close(done)
+		if ticket != nil {
+			defer b.gpuQueue.leave(ticket)
+		}
 		if gate := b.startGate.Load(); gate != nil {
 			if err := (*gate)(); err != nil {
 				b.reportSwapDone(ctx, modelID, generation, err)
 				return
 			}
 		}
-		b.doSwap(ctx, modelID, generation, evict)
+		b.doSwap(ctx, modelID, generation, evict, ticket)
 	}()
 	return func() {
 		cancel()
@@ -304,7 +320,7 @@ func setLocalHint(r *http.Request, p process.Process) {
 	}
 }
 
-func (b *baseRouter) doSwap(ctx context.Context, modelID string, generation uint64, toStop []string) {
+func (b *baseRouter) doSwap(ctx context.Context, modelID string, generation uint64, toStop []string, ticket *placementTicket) {
 	timeout := b.healthCheckTimeout()
 
 	var wg sync.WaitGroup
@@ -331,7 +347,10 @@ func (b *baseRouter) doSwap(ctx context.Context, modelID string, generation uint
 	target := b.processes[modelID]
 	var err error
 	if b.config.Models[modelID].Placement != nil {
-		err = b.startPlaced(ctx, modelID, timeout)
+		if b.config.Models[modelID].Placement.ManagedDocker != nil {
+			timeout = max(timeout, 30*time.Minute)
+		}
+		err = b.startPlaced(ctx, modelID, timeout, ticket)
 	} else {
 		err = target.EnsureReady(ctx, timeout)
 	}
@@ -588,6 +607,7 @@ func (b *baseRouter) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	// immediately after this readiness check; dropping that websocket is the
 	// intended tradeoff of opting out of lifecycle tracking.
 	if swaputil.ShouldIgnoreWebsocket(req, b.config) {
+		swaputil.ReleaseIgnoredWebsocket(req)
 		p, ok := b.processes[data.ModelID]
 		if !ok {
 			swaputil.SendError(w, req, scheduler.ErrModelNotFound)

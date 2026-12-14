@@ -64,6 +64,16 @@ func (c Config) RedactedYAML(path string) (out string, found bool, err error) {
 		return "", false, fmt.Errorf("re-parsing config: %w", err)
 	}
 
+	// Advanced YAML can interpolate private values into arbitrary fields.
+	// Keep the ID discoverable without exposing the effective model to MCP.
+	root, _ := tree.(map[string]any)
+	models, _ := root["models"].(map[string]any)
+	for id, model := range c.Models {
+		if model.advancedEdit && models != nil {
+			models[id] = "[protected model configuration]"
+		}
+	}
+
 	node := tree
 	if path != "" {
 		node, found = navigateConfig(tree, strings.Split(path, "."))

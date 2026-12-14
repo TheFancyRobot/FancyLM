@@ -4,7 +4,7 @@ summary: Register a local model from the dashboard or YAML, verify the first req
 category: tutorials
 tags: [configuration, models, dashboard, gguf, llama.cpp, gpu, verification, troubleshooting]
 config_keys: [models.*.placement, models.*.name, models.*.env, models.*.ttl, models.*.cmd, models.*.checkEndpoint, healthCheckTimeout, gpuPlacement]
-updated: 2026-12-07
+updated: 2026-12-14
 ---
 
 # Configure a local model in FancyLM
@@ -29,7 +29,7 @@ Start with the model files and a compatible inference engine on the host running
 
 1. Open **Models → Model directories** and add the absolute path to the directory containing the model files.
 2. Select the engine for that directory and choose **Save and scan**. FancyLM registers what it finds. Weights load on the first request.
-3. Find the model in **Models → Local**. Use **Configure** to set its display label or idle timeout. A blank override restores the configured value.
+3. Find the model in **Models → Local**. Use **Configure** to set its label, idle timeout, prices and engine choice. To change context, open **Context and model configuration** and save with local workers unloaded. A blank override restores the configured value.
 
 If the catalog is busy, wait for requests to finish and resident workers to unload, then scan again. Once a scan succeeds, the catalog persists across restarts. When scanned and YAML entries refer to the same file and engine, FancyLM uses the YAML entry.
 

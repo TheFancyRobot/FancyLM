@@ -4,23 +4,26 @@ summary: Choosing between group, matrix and capacity routers, and how each decid
 category: guides
 tags: [routing, groups, matrix, capacity, concurrency, swap, vram, memory]
 config_keys: [routing, routing.router.use, routing.router.settings.groups, routing.router.settings.matrix, routing.router.settings.capacity.pools, models.*.capacities, models.*.evict_cost]
-updated: 2026-10-22
+updated: 2026-12-14
 ---
 
 # Running several models at once: groups, matrix and capacity
 
-Out of the box FancyLM runs one model at a time. The `routing` section
-changes that. There are three engines and you pick one:
+For command-based models, the default group policy runs one model at
+a time. Choose `group`, `matrix` or `capacity` to declare which combinations
+may coexist. For managed workers, `gpu` uses engine probes and current
+memory readings. It is the default with placement when no explicit
+router, groups or matrix are configured. See [GPU placement](gpu-placement.md).
 
 ```yaml
 routing:
   router:
-    use: group     # or: matrix, capacity
+    use: group     # or: matrix, capacity, gpu
 ```
 
 ## `group` — the default, simpler
 
-You define named groups of models and set two flags per group.
+You define named groups of models and set three flags per group.
 
 ```yaml
 routing:

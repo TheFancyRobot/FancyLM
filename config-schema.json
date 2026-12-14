@@ -220,14 +220,14 @@
             "description": "Named Docker runtimes for managed models. Choose a name in placement.engine or in the dashboard.",
             "propertyNames": {
                 "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.-]*$",
-                "not": {"enum": ["llama.cpp", "vllm", "sglang", "simulated"]}
+                "not": {"enum": ["auto", "llama.cpp", "vllm", "sglang", "polystrata", "simulated"]}
             },
             "additionalProperties": {
                 "type": "object",
                 "additionalProperties": false,
                 "required": ["type", "image"],
                 "properties": {
-                    "type": {"enum": ["llama.cpp", "vllm", "sglang"]},
+                    "type": {"enum": ["llama.cpp", "ik_llama.cpp", "openvino", "vllm", "sglang"]},
                     "image": {"type": "string", "minLength": 1},
                     "volumes": {"type": "array", "items": {"type": "string"}},
                     "devices": {"type": "array", "items": {"type": "string"}},
@@ -267,7 +267,7 @@
                 "docker": {
                     "type": "object",
                     "description": "Launch placement probes and workers as sibling containers for the configured engines.",
-                    "propertyNames": {"enum": ["llama.cpp", "vllm", "sglang", "simulated"]},
+                    "propertyNames": {"enum": ["llama.cpp", "vllm", "sglang", "polystrata", "simulated"]},
                     "additionalProperties": {
                         "type": "object",
                         "additionalProperties": false,
@@ -1019,14 +1019,19 @@
                     },
                     "placement": {
                         "type": "object",
-                        "description": "Start an engine worker on GPUs with enough free memory.",
+                        "description": "Start a compatible worker with enough available memory.",
                         "additionalProperties": false,
                         "properties": {
                             "engine": {
                                 "type": "string",
-                                "description": "A name from engines or a built-in adapter (llama.cpp, vllm, sglang or simulated).",
+                                "description": "Automatic GGUF or OpenVINO IR placement (auto), a name from engines or a built-in adapter (llama.cpp, vllm, sglang, polystrata or simulated).",
                                 "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.-]*$",
-                                "default": "llama.cpp"
+                                "default": "auto"
+                            },
+                            "openvinoPath": {
+                                "type": "string",
+                                "pattern": "^/.*openvino_language_model\\.xml$",
+                                "description": "Optional matching Gemma 4 E2B IT QAT INT4 OpenVINO IR for a single-slot llama.cpp GGUF."
                             },
                             "path": {
                                 "type": "string"
@@ -1054,6 +1059,45 @@
                             },
                             "embedding": {
                                 "type": "boolean"
+                            },
+                            "hybrid": {
+                                "type": "string",
+                                "enum": ["auto", "gpu", "hybrid"],
+                                "default": "auto",
+                                "description": "llama.cpp generation placement. Try GPU then hybrid, keep GPU placement only, or require host offload."
+                            },
+                            "ramMiB": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 2147483647,
+                                "description": "Maximum estimated host memory for a hybrid llama.cpp worker in MiB. Zero uses available RAM with headroom."
+                            },
+                            "gguf": {"type": "string", "description": "Original GGUF for automatic selection alongside a manual PolyStrata profile."},
+                            "draftModel": {"type": "string", "description": "Absolute GGUF draft path in the llama.cpp probe and worker mounts."},
+                            "mtp": {"enum": ["auto", "on", "off"], "description": "llama.cpp multi-token prediction."},
+                            "ikMtp": {"enum": ["auto", "on", "off"], "description": "ik_llama.cpp multi-token prediction."},
+                            "polystrataMtp": {"enum": ["auto", "on", "off"], "description": "PolyStrata multi-token prediction."},
+                            "expertCacheMiB": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 2147483647,
+                                "description": "Maximum dynamic GPU cache for host MoE experts across all cards. Omit for automatic sizing or use zero for static offload."
+                            },
+                            "gpuCount": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "description": "Override automatic PolyStrata placement with a fixed GPU count, or a maximum when minGpuCount is positive."
+                            },
+                            "minGpuCount": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "default": 0,
+                                "description": "Minimum GPU count for PolyStrata. With a configured gpuCount, a positive minimum selects the widest available split in the range."
+                            },
+                            "vramMiB": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "description": "Override the automatic per-card PolyStrata reservation in MiB, excluding gpuPlacement.reserveMiB."
                             },
                             "simulatedMiB": {
                                 "type": "integer",
@@ -1678,7 +1722,7 @@
                                 "gpu"
                             ],
                             "default": "group",
-                            "description": "Router to use. 'group' uses static groups, 'matrix' uses allowed combinations, 'capacity' uses declared resource pools."
+                            "description": "Router to use. 'group' uses static groups, 'matrix' uses allowed combinations, 'capacity' uses declared resource pools and 'gpu' probes available memory. Managed placement defaults to 'gpu' when no router, groups or matrix are configured."
                         },
                         "settings": {
                             "type": "object",

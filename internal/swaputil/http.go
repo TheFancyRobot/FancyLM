@@ -66,6 +66,18 @@ func headerContainsToken(values []string, token string) bool {
 	return false
 }
 
+type websocketReleaseKey struct{}
+
+func WithWebsocketRelease(r *http.Request, release func()) *http.Request {
+	return r.WithContext(context.WithValue(r.Context(), websocketReleaseKey{}, release))
+}
+
+func ReleaseIgnoredWebsocket(r *http.Request) {
+	if release, ok := r.Context().Value(websocketReleaseKey{}).(func()); ok {
+		release()
+	}
+}
+
 // ShouldIgnoreWebsocket reports whether r is a websocket request whose local
 // model configuration opts out of websocket lifecycle activity.
 func ShouldIgnoreWebsocket(r *http.Request, cfg config.Config) bool {

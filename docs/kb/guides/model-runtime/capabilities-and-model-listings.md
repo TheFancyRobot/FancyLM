@@ -4,10 +4,17 @@ summary: Advertise images, tools and context length in /v1/models, automatically
 category: guides
 tags: [capabilities, voices, speech, models, tools, vision, context, autodetect, embeddings, reranker, llama-server, vllm, halogen, playground, decisions]
 config_keys: [models.*.capabilities, models.*.capabilities.disableAuto, models.*.capabilities.voices, models.*.capabilities.embeddings, models.*.capabilities.reranker, models.*.metadata, store.path]
-updated: 2026-11-10
+updated: 2026-12-14
 ---
 
 # Model capabilities and model listings
+
+Use the stable `id` for inference even when a dashboard label changes
+`name`. Both `GET /v1/models` and `GET /models` publish available
+[per-token pricing](../operations/token-pricing.md#client-model-discovery).
+An absent price means unknown. Refresh cached client catalogs after a
+pricing change. Check `/api/placement` for the selected runtime and
+current hardware assignment.
 
 `capabilities` describes what a model can accept or produce. FancyLM reports
 it through `/v1/models` so clients can pick a compatible model. This is listing

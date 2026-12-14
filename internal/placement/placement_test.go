@@ -183,12 +183,22 @@ func TestPlacement_RechecksMissWhenCapacityOrIdleWorkersChange(t *testing.T) {
 	require.Equal(t, "called\n", string(calls))
 	cards[0].Free++
 	require.Nil(t, plan(nil))
-	launch := plan([]Resident{{Model: "idle", Needs: map[string]int{"a": 30}}})
+	idle := []Resident{{Model: "idle", Needs: map[string]int{"a": 30}}}
+	launch := plan(idle)
 	require.NotNil(t, launch)
 	require.Equal(t, []string{"idle"}, launch.Evict)
+
+	// A request arrived during the probe and finished before the next
+	// idle snapshot. Neither transition should require another probe.
+	require.Nil(t, plan(nil))
+	idle[0].LastUse = time.Now()
+	cards[0].Sampled = time.Now()
+	require.Equal(t, launch, plan(idle))
 	calls, err = os.ReadFile(log)
 	require.NoError(t, err)
 	require.Equal(t, 3, strings.Count(string(calls), "called\n"))
+	idle[0].Needs["a"] = 10
+	require.Nil(t, plan(idle))
 }
 
 func TestPlacement_EngineContracts(t *testing.T) {
@@ -254,6 +264,66 @@ malformed`
 	require.Equal(t, map[string]int{"pci:0000:02:00.0": 114, "pci:0000:03:00.0": 16}, usage)
 }
 
+func TestPlacement_SmallestWholeIdleWorkersFirst(t *testing.T) {
+	cfg := config.GPUPlacement{}
+	model := config.ModelConfig{Proxy: "http://localhost:18100", Placement: &config.ModelPlacement{Engine: "simulated", SimulatedMiB: 5000}}
+	var planner Planner
+	plan := func(cards []Card, idle ...Resident) []string {
+		t.Helper()
+		l, err := planner.Propose(t.Context(), cfg, "target", model, cards, idle)
+		require.NoError(t, err)
+		require.NotNil(t, l)
+		return l.Evict
+	}
+	cards := []Card{{ID: "a", Total: 10000}, {ID: "b", Total: 10000}, {ID: "c", Total: 10000}}
+	require.Equal(t, []string{"small"}, plan(cards,
+		Resident{Model: "large", Needs: map[string]int{"a": 4000, "b": 4000}},
+		Resident{Model: "small", Needs: map[string]int{"c": 5500}}))
+	require.Equal(t, []string{"tiny", "small"}, plan(cards,
+		Resident{Model: "large", Needs: map[string]int{"a": 7000}},
+		Resident{Model: "small", Needs: map[string]int{"b": 3500}},
+		Resident{Model: "tiny", Needs: map[string]int{"c": 2000}}))
+	require.Equal(t, []string{"enough"}, plan(cards,
+		Resident{Model: "redundant", Needs: map[string]int{"a": 100}},
+		Resident{Model: "enough", Needs: map[string]int{"a": 6000}}))
+	require.Equal(t, []string{"older"}, plan(cards,
+		Resident{Model: "older", Needs: map[string]int{"a": 6000}},
+		Resident{Model: "newer", Needs: map[string]int{"b": 6000}}))
+}
+
+func TestPlacement_ROCmFitIsolation(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("fit probe uses a POSIX executable")
+	}
+	fit := filepath.Join(t.TempDir(), "fit")
+	require.NoError(t, os.WriteFile(fit, []byte(`#!/usr/bin/env python3
+import os,sys
+mask=os.environ["HIP_VISIBLE_DEVICES"]
+devices=sys.argv[sys.argv.index("--device")+1]
+assert (mask, devices) in [("3","ROCm0"),("1","ROCm0"),("1,3","ROCm1,ROCm0")], (mask,devices)
+for device in devices.split(","):
+    print(device, 35000 if mask=="3" or (mask=="1" and os.getenv("SPLIT")) else 14000, 0, 0)
+`), 0700))
+	cfg := config.GPUPlacement{Devices: map[string]map[string]string{"llama.cpp": {"a": "ROCm2", "b": "ROCm1", "held": "ROCm0"}}}
+	model := config.ModelConfig{Proxy: "http://localhost:18100", Env: []string{"HIP_VISIBLE_DEVICES=0,1,3"}, Placement: &config.ModelPlacement{
+		Engine: "llama.cpp", FitExecutable: fit, Path: "test.gguf", Context: 131072, Parallel: 1,
+	}}
+	cards := []Card{{ID: "a", Free: 30000}, {ID: "b", Free: 30000}, {ID: "held", HeldBy: "qwen38", Free: 30704}}
+	var planner Planner
+	l, err := planner.Propose(t.Context(), cfg, "chat", model, cards, nil)
+	require.NoError(t, err)
+	require.NotNil(t, l)
+	require.Equal(t, map[string]int{"b": 14003}, l.Needs)
+	require.Equal(t, "1", l.Env["HIP_VISIBLE_DEVICES"])
+	require.Contains(t, l.Argv, "ROCm0")
+	model.Env = append(model.Env, "SPLIT=1")
+	l, err = planner.Propose(t.Context(), cfg, "chat", model, cards, nil)
+	require.NoError(t, err)
+	require.NotNil(t, l)
+	require.Equal(t, "1,3", l.Env["HIP_VISIBLE_DEVICES"])
+	require.Contains(t, l.Argv, "ROCm1,ROCm0")
+}
+
 func TestPlacement_ServerFitAdmission(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("fit probe uses a POSIX executable")
@@ -306,4 +376,27 @@ printf 'CUDA0 373 48 615\n'
 			require.Nil(t, propose(1500))
 		})
 	}
+}
+
+func TestPlacement_RecheckRAMBeforeEviction(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses POSIX shell")
+	}
+	dir := t.TempDir()
+	python := filepath.Join(dir, "python")
+	t.Setenv("PROBE_LOG", filepath.Join(dir, "calls"))
+	require.NoError(t, os.WriteFile(python, []byte(`#!/bin/sh
+echo called >> "$PROBE_LOG"
+echo '{"needs":{"a":1},"argv":["x"],"evict":["idle"]}'
+`), 0700))
+	mc := config.ModelConfig{Proxy: "http://localhost:18100", Placement: &config.ModelPlacement{Engine: "llama.cpp", Python: python, Path: "/chat.gguf"}}
+	var p Planner
+	for range 2 {
+		l, err := p.Propose(t.Context(), config.GPUPlacement{}, "chat", mc, []Card{{ID: "a", Total: 100, Free: 50}}, nil)
+		require.NoError(t, err)
+		require.NotNil(t, l)
+	}
+	calls, err := os.ReadFile(os.Getenv("PROBE_LOG"))
+	require.NoError(t, err)
+	require.Equal(t, "called\ncalled\n", string(calls))
 }

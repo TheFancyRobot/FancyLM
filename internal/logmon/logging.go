@@ -255,7 +255,12 @@ func (w *Monitor) SetLogTimeFormat(timeFormat string) {
 	w.timeFormat = timeFormat
 }
 
-func (w *Monitor) formatMessage(level string, msg string) []byte {
+func (w *Monitor) formatMessage(level Level, msg string) []byte {
+	w.mu.RLock()
+	defer w.mu.RUnlock()
+	if level < w.level {
+		return nil
+	}
 	prefix := ""
 	if w.prefix != "" {
 		prefix = fmt.Sprintf("[%s] ", w.prefix)
@@ -264,14 +269,13 @@ func (w *Monitor) formatMessage(level string, msg string) []byte {
 	if w.timeFormat != "" {
 		timestamp = fmt.Sprintf("%s ", time.Now().Format(w.timeFormat))
 	}
-	return fmt.Appendf(nil, "%s%s[%s] %s\n", timestamp, prefix, level, msg)
+	return fmt.Appendf(nil, "%s%s[%s] %s\n", timestamp, prefix, level.String(), msg)
 }
 
 func (w *Monitor) log(level Level, msg string) {
-	if level < w.level {
-		return
+	if line := w.formatMessage(level, msg); line != nil {
+		w.Write(line)
 	}
-	w.Write(w.formatMessage(level.String(), msg))
 }
 
 func (w *Monitor) Debug(msg string) { w.log(LevelDebug, msg) }

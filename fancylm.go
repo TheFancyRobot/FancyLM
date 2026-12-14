@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -172,6 +173,9 @@ func runValidate(configPath, configDir string, out io.Writer) int {
 }
 
 func main() {
+	// Keep the editor credential out of workers and configuration macros.
+	editorKey := os.Getenv("FANCYLM_MODEL_EDITOR_KEY")
+	os.Unsetenv("FANCYLM_MODEL_EDITOR_KEY")
 	flagConfig := flag.String("config", "", "path to config file")
 	flagConfigDir := flag.String("config-dir", "", "directory of *.yml/*.yaml config files (additive to -config)")
 	flagListen := flag.String("listen", "", "listen address (default :8080 or :8443 for TLS)")
@@ -226,8 +230,8 @@ func main() {
 	}
 
 	initialLibrary, err := initialStore.ModelLibrary(context.Background())
-	if err == nil && len(initialLibrary.Models) != 0 {
-		cfg, err = config.LoadConfigSources(*flagConfig, *flagConfigDir, initialLibrary.Models...)
+	if err == nil && (initialLibrary.PolyStrata != nil || len(initialLibrary.Models) != 0 || len(initialLibrary.Edits) != 0) {
+		cfg, err = config.LoadCatalog(*flagConfig, *flagConfigDir, initialLibrary)
 	}
 	if err != nil {
 		slog.Error("failed to load model library", "error", err)
@@ -339,7 +343,10 @@ func main() {
 	activeStore := initialStore
 	activeStorePaths := initialStorePaths
 
-	tailcatHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	watcherCtx, watcherCancel := context.WithCancel(context.Background())
+	defer watcherCancel()
+	gate := newReloadGate()
+	tailcatHandler := gate.wrap(func(w http.ResponseWriter, r *http.Request) {
 		activeMu.RLock()
 		srv := activeSrv
 		activeMu.RUnlock()
@@ -365,10 +372,15 @@ func main() {
 	var reloadMu sync.Mutex
 	var rebuild server.LibraryEditor
 	rebuild = func(ctx context.Context, origin *server.Server, candidate *modellibrary.Library) (rebuildErr error) {
-		if !reloadMu.TryLock() {
+		if candidate == nil {
+			reloadMu.Lock()
+		} else if !reloadMu.TryLock() {
 			return server.ErrCatalogBusy
 		}
 		defer reloadMu.Unlock()
+		if err := watcherCtx.Err(); err != nil {
+			return err
+		}
 
 		activeMu.RLock()
 		current := activeSrv
@@ -406,13 +418,24 @@ func main() {
 			return err
 		}
 		if candidate != nil {
-			if slices.Equal(library.Models, candidate.Models) {
+			if candidate.PolyStrata == nil {
+				candidate.PolyStrata = library.PolyStrata
+			}
+			if candidate.Edits == nil {
+				// Directory scans replace only the discovered artifacts.
+				candidate.Edits = library.Edits
+			}
+			// Runtime installation alone does not change the serving catalog.
+			runtimeUnchanged := reflect.DeepEqual(library.PolyStrata, candidate.PolyStrata) ||
+				((library.PolyStrata == nil || len(library.PolyStrata.Bindings) == 0) &&
+					(candidate.PolyStrata == nil || len(candidate.PolyStrata.Bindings) == 0))
+			if runtimeUnchanged && slices.Equal(library.Models, candidate.Models) && reflect.DeepEqual(library.Edits, candidate.Edits) {
 				return newStore.SaveModelLibrary(ctx, *candidate)
 			}
 			library = *candidate
 		}
-		if len(library.Models) > 0 {
-			newCfg, err = config.LoadConfigSources(*flagConfig, *flagConfigDir, library.Models...)
+		if library.PolyStrata != nil || len(library.Models) > 0 || len(library.Edits) > 0 {
+			newCfg, err = config.LoadCatalog(*flagConfig, *flagConfigDir, library)
 			if err != nil {
 				return err
 			}
@@ -428,12 +451,21 @@ func main() {
 			defer unlock()
 			newCfg.Hooks.OnStartup.Preload = nil
 			newCfg.Hooks.OnStartup.Profile = current.ActiveProfile()
+		} else {
+			// Library edits already hold a request permit and use LockIdleCatalog.
+			proxyLog.Info("configuration reload waiting for admitted requests")
+			resume, err := gate.drain(ctx)
+			if err != nil {
+				return err
+			}
+			defer resume()
 		}
-		newSrv, err := server.New(newCfg, logs, perfMon, newStore, buildInfo, hardwareSnapshot, referenceDocs, sourceCode, pauseState)
+		newSrv, err := server.Prepare(newCfg, logs, newStore, buildInfo, hardwareSnapshot, referenceDocs, sourceCode, pauseState)
 		if err != nil {
 			return err
 		}
 		newSrv.EditLibrary = rebuild
+		newSrv.ModelEditorKey = editorKey
 		if candidate != nil {
 			if err := newStore.SaveModelLibrary(ctx, *candidate); err != nil {
 				newSrv.Shutdown(shutdownTimeout)
@@ -448,22 +480,21 @@ func main() {
 			currentTailcat.SetLogger(tailcatLogger(newCfg))
 		}
 
+		if err := current.Shutdown(shutdownTimeout); err != nil {
+			proxyLog.Warnf("error shutting down old server during reload: %v", err)
+		}
+		applyLogSettings(newCfg)
+		perfMon.UpdateConfig(newCfg.Performance)
+		newSrv.Start(perfMon)
+
 		activeMu.Lock()
-		old := activeSrv
-		oldStore := activeStore
 		activeSrv = newSrv
 		activeStore = newStore
 		activeStorePaths = newStorePaths
 		activeMu.Unlock()
 
-		applyLogSettings(newCfg)
-		perfMon.UpdateConfig(newCfg.Performance)
-
-		if err := old.Shutdown(shutdownTimeout); err != nil {
-			proxyLog.Warnf("error shutting down old server during reload: %v", err)
-		}
 		if storeChanged {
-			if err := oldStore.Close(); err != nil {
+			if err := currentStore.Close(); err != nil {
 				proxyLog.Warnf("error closing old store during reload: %v", err)
 			}
 		}
@@ -477,8 +508,9 @@ func main() {
 		return nil
 	}
 	initialSrv.EditLibrary = rebuild
+	initialSrv.ModelEditorKey = editorKey
 	reload := func() {
-		if err := rebuild(context.Background(), nil, nil); err != nil {
+		if err := rebuild(watcherCtx, nil, nil); err != nil {
 			proxyLog.Warnf("failed to reload config: %v", err)
 		}
 	}
@@ -499,16 +531,13 @@ func main() {
 
 	httpServer := &http.Server{
 		Addr: listenAddr,
-		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		Handler: gate.wrap(func(w http.ResponseWriter, r *http.Request) {
 			activeMu.RLock()
 			srv := activeSrv
 			activeMu.RUnlock()
 			srv.ServeHTTP(w, r)
 		}),
 	}
-
-	watcherCtx, watcherCancel := context.WithCancel(context.Background())
-	defer watcherCancel()
 
 	if *flagWatchConfig {
 		proxyLog.Info("watching configuration for changes (poll-based, 2s interval)")
@@ -590,11 +619,13 @@ func main() {
 					os.Exit(1)
 				}()
 
+				reloadMu.Lock()
 				activeMu.RLock()
 				srv := activeSrv
 				st := activeStore
 				tailcatRuntime := activeTailcat
 				activeMu.RUnlock()
+				reloadMu.Unlock()
 
 				// Close long-lived SSE streams first so httpServer.Shutdown can
 				// drain without blocking on them for the full timeout.

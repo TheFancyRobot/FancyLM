@@ -29,6 +29,7 @@ type modelRecord struct {
 	ContextLength       int            `json:"context_length,omitempty"`
 	ContextWindow       int            `json:"context_window,omitempty"`
 	Meta                map[string]any `json:"meta,omitempty"`
+	Pricing             map[string]any `json:"pricing,omitempty"`
 	// Status is the lifecycle state of a process FancyLM manages. Peer
 	// models have none, so it is omitted for them.
 	Status map[string]any `json:"status,omitempty"`
@@ -196,7 +197,9 @@ func (s *Server) handleListModels(w http.ResponseWriter, r *http.Request) {
 			internalMetadata["upstream"] = string(upstream)
 		}
 		name := s.modelName(id, mc.Name)
-		data = append(data, newRecord(id, name, mc.Description, mc.Metadata, caps, status, internalMetadata))
+		rec := newRecord(id, name, mc.Description, mc.Metadata, caps, status, internalMetadata)
+		rec.Pricing = s.catalogPricing(id)
+		data = append(data, rec)
 
 		if s.cfg.IncludeAliasesInList {
 			for _, alias := range mc.Aliases {
@@ -205,7 +208,7 @@ func (s *Server) handleListModels(w http.ResponseWriter, r *http.Request) {
 					if upstream != hint.Unknown {
 						aliasMetadata["upstream"] = string(upstream)
 					}
-					data = append(data, newRecord(
+					aliasRec := newRecord(
 						alias,
 						name,
 						mc.Description,
@@ -213,7 +216,9 @@ func (s *Server) handleListModels(w http.ResponseWriter, r *http.Request) {
 						caps,
 						status,
 						aliasMetadata,
-					))
+					)
+					aliasRec.Pricing = rec.Pricing
+					data = append(data, aliasRec)
 				}
 			}
 		}
@@ -227,21 +232,16 @@ func (s *Server) handleListModels(w http.ResponseWriter, r *http.Request) {
 				resolvedPeer == peerID && resolvedModel == modelID {
 				modelIDs[modelID] = struct{}{}
 			}
-			if record, ok := s.cfg.PeerModelRecord(peerID, modelID); ok {
-				if rec, ok := peerCatalogRecord(fqn, peerID, modelID, record, created); ok {
-					data = append(data, rec)
-					continue
-				}
+			record, found := s.cfg.PeerModelRecord(peerID, modelID)
+			var rec modelRecord
+			if found {
+				rec, found = peerCatalogRecord(fqn, peerID, modelID, record, created)
 			}
-			data = append(data, newRecord(
-				fqn,
-				peerID+": "+modelID,
-				"",
-				nil,
-				config.ModelCapConfig{},
-				"",
-				map[string]any{"type": "peer", "peerID": peerID},
-			))
+			if !found {
+				rec = newRecord(fqn, peerID+": "+modelID, "", nil, config.ModelCapConfig{}, "", map[string]any{"type": "peer", "peerID": peerID})
+			}
+			rec.Pricing = s.catalogPricing(fqn)
+			data = append(data, rec)
 		}
 	}
 

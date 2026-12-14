@@ -30,7 +30,7 @@ func (c *Config) addLibraryModels(files []modellibrary.Model) error {
 		}
 		if p := m.Placement; p != nil && p.Path != "" {
 			engine := c.engineType(p.Engine)
-			if engine == "" {
+			if engine == "" || engine == "auto" || engine == "ik_llama.cpp" {
 				engine = "llama.cpp"
 			}
 			known[modellibrary.Model{Path: modellibrary.Canonical(p.Path), Engine: engine}] = true

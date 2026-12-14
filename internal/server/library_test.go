@@ -345,3 +345,58 @@ models:
 	request("POST", "/api/models/unload/chat", "", 200)
 	infer("hip", "rocm-image")
 }
+
+func TestServer_PolyStrataSettings(t *testing.T) {
+	cfg, err := config.LoadConfigFromReader(strings.NewReader(`
+startPort: 18100
+gpuPlacement:
+  devices:
+    polystrata: {a: "0", b: "1", c: "2"}
+models:
+  chat:
+    placement:
+      engine: polystrata
+      executable: /opt/server.py
+      path: /opt/profile.json
+      context: 16384
+      gpuCount: 3
+  other:
+    cmd: fake --port ${PORT}
+`))
+	require.NoError(t, err)
+	st, err := sqlite.New("", "")
+	require.NoError(t, err)
+	defer st.Close()
+	start := func() *Server {
+		s, err := New(cfg, logmon.NewGroup(io.Discard, true, true, true), nil, st, BuildInfo{}, nil, nil, nil, nil)
+		require.NoError(t, err)
+		return s
+	}
+	s := start()
+	defer func() { s.Shutdown(time.Second) }()
+	save := func(id, extra string, code int) {
+		t.Helper()
+		w := httptest.NewRecorder()
+		s.ServeHTTP(w, httptest.NewRequest(http.MethodPut, "/api/models/settings/"+id, strings.NewReader(`{"label":"","seconds":null`+extra+"}")))
+		require.Equal(t, code, w.Code, w.Body.String())
+	}
+	require.Equal(t, 3, s.local.ModelRuntime("chat").PolyStrataDefault.GPUCount)
+	require.Nil(t, s.local.ModelRuntime("other").PolyStrataDefault)
+	save("other", `,"polystrata":{}`, 400)
+	save("chat", `,"polystrata":{"gpuCount":3,"minGpuCount":2,"vramMiB":29000}`, 204)
+	for _, bad := range []string{`{"gpuCount":4}`, `{"gpuCount":1,"minGpuCount":2}`, `{"vramMiB":-1}`, `{"gpuCount":1.5}`, `{"unknown":1}`} {
+		save("chat", `,"polystrata":`+bad, 400)
+	}
+	save("chat", "", 204)
+	require.NoError(t, s.Shutdown(time.Second))
+	s = start()
+	require.Equal(t, &config.PolyStrataSplit{GPUCount: 3, MinGPUCount: 2, VRAMMiB: 29000}, s.local.ModelRuntime("chat").PolyStrataOverride)
+	save("chat", `,"polystrata":{}`, 204)
+	require.Equal(t, &config.PolyStrataSplit{}, s.local.ModelRuntime("chat").PolyStrataOverride)
+	save("chat", `,"polystrata":null`, 204)
+	require.Nil(t, s.local.ModelRuntime("chat").PolyStrataOverride)
+	require.Equal(t, 3, cfg.Models["chat"].Placement.GPUCount)
+	saved, err := st.PolyStrataOverrides(t.Context())
+	require.NoError(t, err)
+	require.Empty(t, saved)
+}

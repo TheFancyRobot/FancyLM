@@ -37,6 +37,7 @@ type NamedEngine struct {
 }
 
 var engineName = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]*$`)
+var gpuOrdinal = regexp.MustCompile(`^(0|[1-9][0-9]*)$`)
 var engineEnv = regexp.MustCompile(`^[a-zA-Z_][a-zA-Z0-9_]*=`)
 
 func (c *Config) engineType(name string) string {
@@ -55,7 +56,21 @@ func (c *Config) EngineOptions(id string) []string {
 	}
 	family := c.engineType(p.Engine)
 	var names []string
+	if family == "ik_llama.cpp" {
+		family = "llama.cpp"
+		names = append(names, "llama.cpp")
+	}
+	if p.GGUF != "" {
+		names = append(names, "polystrata", "llama.cpp")
+		family = "llama.cpp"
+	}
 	for name, engine := range c.Engines {
+		if engine.Type == "openvino" && p.OpenVINOPath != "" && !p.CPUOnly {
+			names = append(names, name)
+		}
+		if engine.Type == "ik_llama.cpp" && family == "llama.cpp" && !p.Embedding && p.Parallel == 1 {
+			names = append(names, name)
+		}
 		if engine.Type == family || ((family == "vllm" || family == "sglang") && (engine.Type == "vllm" || engine.Type == "sglang")) {
 			names = append(names, name)
 		}
@@ -64,15 +79,23 @@ func (c *Config) EngineOptions(id string) []string {
 	return names
 }
 
+func (c *Config) AllowsEngine(id, name string) bool {
+	p := c.Models[id].Placement
+	return p != nil && ((name == "auto" && (c.SupportsHybrid(id) || p.CPUOnly)) || slices.Contains(c.EngineOptions(id), name) || (name == "llama.cpp" && p.Engine == "llama.cpp"))
+}
+
 func (c *Config) validateEngines() error {
 	for name, e := range c.Engines {
-		if !engineName.MatchString(name) || name == "llama.cpp" || name == "vllm" || name == "sglang" || name == "simulated" {
+		if !engineName.MatchString(name) || name == "auto" || name == "llama.cpp" || name == "vllm" || name == "sglang" || name == "simulated" || name == "polystrata" {
 			return fmt.Errorf("invalid or reserved engine name %q", name)
 		}
 		switch e.Type {
-		case "llama.cpp", "vllm", "sglang":
+		case "llama.cpp", "ik_llama.cpp", "openvino", "vllm", "sglang":
 		default:
 			return fmt.Errorf("engines.%s: unknown engine type %q", name, e.Type)
+		}
+		if e.Type == "openvino" && (e.GPUs != "" || len(e.Devices) > 0) {
+			return fmt.Errorf("engines.%s: OpenVINO CPU must not request GPUs or devices", name)
 		}
 		if e.Image == "" || strings.TrimSpace(e.Image) != e.Image || strings.HasPrefix(e.Image, "-") {
 			return fmt.Errorf("engines.%s.image requires a Docker image reference", name)
@@ -86,16 +109,66 @@ func (c *Config) validateEngines() error {
 	return nil
 }
 
+func (c *Config) SupportsHybrid(id string) bool {
+	p := c.Models[id].Placement
+	return p != nil && !p.Embedding && (p.Engine == "" || p.GGUF != "" || c.engineType(p.Engine) == "llama.cpp" || c.engineType(p.Engine) == "ik_llama.cpp")
+}
+
 type ModelPlacement struct {
-	Engine        string `yaml:"engine" json:"engine"`
-	Path          string `yaml:"path" json:"path"`
-	Context       int    `yaml:"context" json:"context"`
-	Parallel      int    `yaml:"parallel" json:"parallel"`
-	Executable    string `yaml:"executable" json:"executable"`
-	FitExecutable string `yaml:"fitExecutable" json:"fitExecutable"`
-	Python        string `yaml:"python" json:"python"`
-	Embedding     bool   `yaml:"embedding" json:"embedding"`
-	SimulatedMiB  int    `yaml:"simulatedMiB" json:"simulatedMiB"`
+	OpenVINOPath  string   `yaml:"openvinoPath" json:"-"`
+	CPUOnly       bool     `yaml:"-" json:"-"`
+	GGUF          string   `yaml:"gguf" json:"-"`
+	DraftModel    string   `yaml:"draftModel" json:"draftModel,omitempty"`
+	MTP           string   `yaml:"mtp" json:"mtp,omitempty"`
+	IKMTP         string   `yaml:"ikMtp" json:"-"`
+	PolyStrataMTP string   `yaml:"polystrataMtp" json:"-"`
+	SourceVolume  string   `yaml:"-" json:"-"`
+	GGUFEnv       []string `yaml:"-" json:"-"`
+	GGUFEngine    string   `yaml:"-" json:"-"`
+	Auto          bool     `yaml:"-" json:"-"`
+
+	Hybrid          string        `yaml:"hybrid" json:"hybrid,omitempty"`
+	RAMMiB          int           `yaml:"ramMiB" json:"ramMiB,omitempty"`
+	ExpertCacheMiB  *int          `yaml:"expertCacheMiB" json:"expertCacheMiB,omitempty"`
+	ManagedDocker   *DockerEngine `yaml:"-" json:"-"`
+	OverrideContext bool          `yaml:"-" json:"overrideContext,omitempty"`
+	Engine          string        `yaml:"engine" json:"engine"`
+	Path            string        `yaml:"path" json:"path"`
+	Context         int           `yaml:"context" json:"context"`
+	Parallel        int           `yaml:"parallel" json:"parallel"`
+	Executable      string        `yaml:"executable" json:"executable"`
+	FitExecutable   string        `yaml:"fitExecutable" json:"fitExecutable"`
+	Python          string        `yaml:"python" json:"python"`
+	Embedding       bool          `yaml:"embedding" json:"embedding"`
+	GPUCount        int           `yaml:"gpuCount" json:"gpuCount,omitempty"`
+	MinGPUCount     int           `yaml:"minGpuCount" json:"minGpuCount,omitempty"`
+	VRAMMiB         int           `yaml:"vramMiB" json:"vramMiB,omitempty"`
+	SimulatedMiB    int           `yaml:"simulatedMiB" json:"simulatedMiB"`
+}
+
+// PolyStrataSplit is the complete set of per-model scheduling overrides.
+// A zero value requests automatic sizing even when YAML pins a count.
+type PolyStrataSplit struct {
+	GPUCount    int `json:"gpuCount,omitempty"`
+	MinGPUCount int `json:"minGpuCount,omitempty"`
+	VRAMMiB     int `json:"vramMiB,omitempty"`
+}
+
+func (p ModelPlacement) Split() PolyStrataSplit {
+	return PolyStrataSplit{GPUCount: p.GPUCount, MinGPUCount: p.MinGPUCount, VRAMMiB: p.VRAMMiB}
+}
+
+func (p PolyStrataSplit) Validate(cfg GPUPlacement) error {
+	if p.GPUCount < 0 || p.VRAMMiB < 0 {
+		return fmt.Errorf("gpuCount and vramMiB cannot be negative")
+	}
+	if n := len(cfg.Devices["polystrata"]); n > 0 && max(p.GPUCount, p.MinGPUCount) > n {
+		return fmt.Errorf("gpuCount or minGpuCount exceeds gpuPlacement.devices.polystrata")
+	}
+	if p.MinGPUCount < 0 || (p.GPUCount > 0 && p.MinGPUCount > p.GPUCount) {
+		return fmt.Errorf("minGpuCount cannot be negative or exceed a configured gpuCount")
+	}
+	return nil
 }
 
 func (c *Config) preparePlacement() error {
@@ -119,7 +192,7 @@ func (c *Config) preparePlacement() error {
 	}
 	for engine, d := range c.GPUPlacement.Docker {
 		switch engine {
-		case "llama.cpp", "vllm", "sglang", "simulated":
+		case "llama.cpp", "vllm", "sglang", "simulated", "polystrata":
 		default:
 			return fmt.Errorf("gpuPlacement.docker: unknown engine %q", engine)
 		}
@@ -129,7 +202,7 @@ func (c *Config) preparePlacement() error {
 	}
 	for engine, mapping := range c.GPUPlacement.Devices {
 		switch c.engineType(engine) {
-		case "llama.cpp", "sglang", "vllm":
+		case "llama.cpp", "sglang", "vllm", "polystrata":
 		default:
 			return fmt.Errorf("gpuPlacement.devices: unknown engine %q", engine)
 		}
@@ -138,10 +211,19 @@ func (c *Config) preparePlacement() error {
 			if strings.TrimSpace(id) == "" || strings.TrimSpace(name) == "" || names[name] || strings.Contains(name, ",") {
 				return fmt.Errorf("gpuPlacement.devices.%s: each physical GPU must name a distinct engine device", engine)
 			}
+			if engine == "polystrata" && !gpuOrdinal.MatchString(name) {
+				return fmt.Errorf("gpuPlacement.devices.polystrata: expected a numeric GPU ordinal, got %q", name)
+			}
 			names[name] = true
 		}
 	}
-	managed := false
+	cpuEngine := ""
+	for name, e := range c.Engines {
+		if e.Type == "openvino" && (cpuEngine == "" || name < cpuEngine) {
+			cpuEngine = name
+		}
+	}
+	managed, needsGPU := false, false
 	for id, m := range c.Models {
 		p := m.Placement
 		if p == nil {
@@ -160,24 +242,93 @@ func (c *Config) preparePlacement() error {
 		if p.Context < 1 || p.Parallel < 1 || p.Context > 1<<26 || p.Parallel > 1024 {
 			return fmt.Errorf("%s: invalid placement context or parallelism", id)
 		}
-		if p.Engine == "" {
+		if p.Engine == "" || p.Engine == "auto" {
+			p.Auto = true
 			p.Engine = "llama.cpp"
+			if strings.HasSuffix(p.Path, "/openvino_language_model.xml") {
+				p.Engine = cpuEngine
+				if p.Engine == "" {
+					return fmt.Errorf("%s: configure a named OpenVINO CPU engine for this IR", id)
+				}
+			}
 		}
 		if sim != (p.Engine == "simulated") {
 			return fmt.Errorf("%s: simulated and physical workers must use separate instances", id)
 		}
 		family := c.engineType(p.Engine)
+		p.CPUOnly = family == "openvino"
+		if p.CPUOnly {
+			if c.Engines[p.Engine].Type != "openvino" {
+				return fmt.Errorf("%s: OpenVINO requires a named Docker engine", id)
+			}
+			if p.OpenVINOPath != "" || p.Executable != "" || p.FitExecutable != "" {
+				return fmt.Errorf("%s: use only placement.path for an OpenVINO IR", id)
+			}
+			p.OpenVINOPath = p.Path
+		} else if p.OpenVINOPath != "" && (cpuEngine == "" || family != "llama.cpp" || !strings.HasSuffix(strings.ToLower(p.Path), ".gguf")) {
+			return fmt.Errorf("%s: openvinoPath requires a llama.cpp GGUF and a named OpenVINO engine", id)
+		}
+		if p.OpenVINOPath != "" {
+			if !strings.HasSuffix(p.OpenVINOPath, "/openvino_language_model.xml") || !strings.HasPrefix(p.OpenVINOPath, "/") || p.Context > 131072 || p.Parallel != 1 || p.Embedding {
+				return fmt.Errorf("%s: OpenVINO requires an absolute openvino_language_model.xml path, one text slot and context up to 131072", id)
+			}
+		}
+		if !sim && !p.CPUOnly {
+			c.Performance.DisableIdlePause = true
+		}
+		needsGPU = needsGPU || (!p.CPUOnly && (p.OpenVINOPath == "" || (!p.Auto && p.Engine != "llama.cpp")))
+		if p.GGUF != "" && (family != "polystrata" || !strings.HasSuffix(strings.ToLower(p.GGUF), ".gguf")) {
+			return fmt.Errorf("%s: gguf requires a PolyStrata profile and a .gguf source", id)
+		}
+		if family == "ik_llama.cpp" && (p.Embedding || p.Parallel != 1) {
+			return fmt.Errorf("%s: ik_llama.cpp requires single-slot generation", id)
+		}
+		for _, mode := range []string{p.MTP, p.IKMTP, p.PolyStrataMTP} {
+			if !slices.Contains([]string{"", "auto", "on", "off"}, mode) {
+				return fmt.Errorf("%s: MTP must be auto, on or off", id)
+			}
+		}
+		if (p.MTP != "" || p.IKMTP != "" || p.DraftModel != "") && !c.SupportsHybrid(id) {
+			return fmt.Errorf("%s: GGUF drafting requires a generation model", id)
+		}
+		if p.PolyStrataMTP != "" && family != "polystrata" && !c.SupportsHybrid(id) {
+			return fmt.Errorf("%s: polystrataMtp requires PolyStrata", id)
+		}
+		if p.DraftModel != "" && (!strings.HasPrefix(p.DraftModel, "/") || !strings.HasSuffix(strings.ToLower(p.DraftModel), ".gguf")) {
+			return fmt.Errorf("%s: draftModel must be an absolute GGUF path", id)
+		}
+		if p.Hybrid != "" || p.RAMMiB != 0 || p.ExpertCacheMiB != nil {
+			if !c.SupportsHybrid(id) {
+				return fmt.Errorf("%s: hybrid settings require llama.cpp generation", id)
+			}
+			if !slices.Contains([]string{"", "auto", "gpu", "hybrid"}, p.Hybrid) {
+				return fmt.Errorf("%s: hybrid must be auto, gpu or hybrid", id)
+			}
+			if p.RAMMiB < 0 || p.RAMMiB > 2147483647 || (p.ExpertCacheMiB != nil && (*p.ExpertCacheMiB < 0 || *p.ExpertCacheMiB > 2147483647)) {
+				return fmt.Errorf("%s: RAM and expert cache limits must be nonnegative MiB", id)
+			}
+		}
 		switch family {
 		case "simulated":
 			if p.SimulatedMiB <= 0 {
 				return fmt.Errorf("%s: simulatedMiB must be positive", id)
 			}
-		case "llama.cpp", "vllm", "sglang":
+		case "llama.cpp", "ik_llama.cpp", "openvino", "vllm", "sglang", "polystrata":
 			if p.Path == "" {
 				return fmt.Errorf("%s: placement.path is required", id)
 			}
 		default:
 			return fmt.Errorf("%s: unknown placement engine %q", id, p.Engine)
+		}
+		if family == "polystrata" {
+			if p.Executable == "" || p.Parallel != 1 || p.Embedding || p.FitExecutable != "" {
+				return fmt.Errorf("%s: polystrata requires placement.executable pointing to server.py and supports single-slot generation only", id)
+			}
+			if err := p.Split().Validate(c.GPUPlacement); err != nil {
+				return fmt.Errorf("%s: %w", id, err)
+			}
+		} else if p.GPUCount != 0 || p.MinGPUCount != 0 || p.VRAMMiB != 0 {
+			return fmt.Errorf("%s: gpuCount, minGpuCount and vramMiB are only supported by polystrata", id)
 		}
 		if (family == "vllm" || family == "sglang") && (p.Embedding || p.Executable != "" || p.FitExecutable != "") {
 			return fmt.Errorf("%s: this engine uses placement.python and supports generation only", id)
@@ -189,11 +340,10 @@ func (c *Config) preparePlacement() error {
 	if sim {
 		c.Performance.Disabled = true
 	}
-	if managed && !sim {
+	if needsGPU && !sim {
 		if c.Performance.Disabled {
 			return fmt.Errorf("GPU placement requires performance monitoring")
 		}
-		c.Performance.DisableIdlePause = true
 		if len(c.Performance.Monitors) > 0 {
 			liveGPU := false
 			for _, mon := range c.Performance.Monitors {

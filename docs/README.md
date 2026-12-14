@@ -1,84 +1,48 @@
-# Hello!
+# FancyLM documentation
 
-Here you will find the knowledge base for FancyLM. It's
-easy to get started in FancyLM with just a few lines
-of YAML. However, the real power comes from the dozens
-of configuration options to control routing and resource
-loading exactly as you want it.
+FancyLM routes requests to local workers and remote peers. Clients keep a
+stable model ID while the router starts workers, queues requests and frees
+idle capacity. The dashboard and inference API share the same listener.
+Examples use the default port 8080. Substitute your published address.
 
-FancyLM doesn't come with traditional documentation.
-Instead, it includes a documentation agent that reads from
-the knowledge base to answer your questions directly.
+## Start here
 
-Three steps to get started:
+1. [Install FancyLM](../README.md#install-fancylm). The standard router
+   image contains the dashboard and Docker client. It needs a separate
+   inference engine and model files to generate text.
+2. [Configure a local model](kb/tutorials/configure-a-local-model.md) or
+   [connect a remote peer](kb/guides/connectivity/remote-peers.md). For a
+   local model choose a command or let FancyLM plan the worker.
+3. Open [Models](http://127.0.0.1:8080/ui/) and run a small request.
+   Listing a model only checks discovery. The first inference checks the
+   worker image, model mount, capacity and readiness.
 
-1. Download gemma-4-12B
-2. Install llama-server
-3. Write your first configuration file and start FancyLM
+Once a tool-capable model is available, open **Help** to ask the Docs agent
+about your setup. The same [knowledge base](kb/) is embedded in FancyLM
+and available through the [MCP endpoint](kb/guides/api-integration/mcp-endpoint.md).
 
-## Downloading gemma-4-12B
+## Operator guide
 
-Docs is evaluated against a gemma-4-12B Q4_K_M from Unsloth.
-It is a small and capable model.
+| Task | Documentation |
+| --- | --- |
+| Configure a server | [Overview](kb/guides/configuration/configuration-overview.md), [annotated YAML](config.example.yaml), [JSON Schema](config-schema.json), [macros](kb/guides/configuration/macros.md) |
+| Run models | [Worker commands](kb/guides/model-runtime/writing-cmd.md), [automatic placement](kb/guides/routing/gpu-placement.md), [idle unloading](kb/guides/model-runtime/ttl-and-unloading.md) |
+| Choose an engine | [Hybrid llama.cpp](kb/guides/routing/gpu-placement.md#run-a-gguf-larger-than-free-vram), [PolyStrata](kb/guides/routing/polystrata.md), [Intel OpenVINO](kb/guides/routing/openvino.md), [per-model overrides](kb/guides/routing/gpu-placement.md#dashboard-model-configuration) |
+| Share capacity | [Queues](kb/guides/routing/capacity-and-queues.md), [groups and matrix](kb/guides/routing/groups-and-matrix.md), [profiles and selectors](kb/guides/routing/profiles-and-selectors.md) |
+| Connect clients | [Catalog metadata](kb/guides/model-runtime/capabilities-and-model-listings.md), [token pricing](kb/guides/operations/token-pricing.md), [request filters](kb/guides/api-integration/filters-and-request-rewriting.md), [realtime](kb/guides/api-integration/v1-realtime.md), [upstream passthrough](kb/guides/connectivity/upstream-passthrough.md) |
+| Operate the dashboard | [Management API](kb/guides/api-integration/dashboard-api.md), [activity and storage](kb/guides/operations/observability-storage-and-activity.md), [performance](kb/guides/operations/performance-monitoring.md), [troubleshooting](kb/guides/model-runtime/troubleshooting-model-wont-load.md) |
+| Limit access | [API keys](kb/guides/api-integration/api-keys-and-auth.md), [container permissions](kb/guides/operations/container-security.md), [reverse proxy](kb/guides/connectivity/reverse-proxy-subpath.md), [Tailcat](kb/guides/operations/tailcat.md) |
+| Extend a deployment | [Backend guides](kb/guides/upstreams/), [tools and Kubernetes](kb/guides/tools/), [examples](kb/examples/) |
 
-Download it form https://huggingface.co/unsloth/gemma-4-12b-it-GGUF
+## Development and upgrades
 
-```bash
-uvx hf download unsloth/gemma-4-12b-it-GGUF gemma-4-12b-it-Q4_K_M.gguf --local-dir .
+Read the [architecture](development/architecture.md) for the request path,
+resource ownership and reload boundaries. See [testing](development/testing.md)
+for local, container and physical hardware checks. Follow the
+[knowledge base rules](kb/README.md) when changing configuration.
 
-# download MTP
-uvx hf download unsloth/gemma-4-12b-it-GGUF MTP/mtp-gemma-4-12b-it-Q8_0.gguf --local-dir .
-```
-
-If you have a smaller GPU or none at all, use the lighter
-[gemma-4-E4B](https://huggingface.co/unsloth/gemma-4-E4B-it-GGUF) instead.
-
-## Installing llama-server
-
-(find instructions for your os) - to be written.
-
-## Installing FancyLM
-
-From the FancyLM checkout, run `make native` with Go, Node.js 24 and npm installed.
-On Linux, install the resulting binary and systemd unit with:
-
-```sh
-sh scripts/install.sh "./build/fancylm-linux-$(go env GOARCH)"
-```
-
-The service reads `/etc/fancylm/config.yaml`.
-
-## config.yaml
-
-Use this minimal configuration to get gemma-4-12B running to
-power the Docs agent.
-
-```yaml
-models:
-  gemma-4-12B:
-    cmd: |
-      /path/to/llama-server-latest
-      --host 127.0.0.1 --port ${PORT}
-      --log-verbosity 4 --log-colors on
-      --temp 1.0 --top-p 0.95 --top-k 64
-
-      # model params
-      --model /path/to/gemma-4-12b-it-Q4_K_M.gguf
-      --model-draft /path/to/mtp-gemma-4-12b-it-Q8_0.gguf
-
-      # enable MTP
-      --spec-type draft-mtp
-      --spec-draft-n-max 4 --spec-draft-p-min 0.75
-    capabilities:
-      tools: true
-    filters:
-      stripParams: "temperature, top_k, top_p, repeat_penalty, min_p, presence_penalty"
-```
-
-## Run FancyLM
-
-Start up FancyLM and visit http://localhost:8080
-
-```bash
-fancylm -config config.yaml -listen localhost:8080
-```
+Before upgrading, back up the YAML sources, persistent SQLite store and
+any separately mounted model or runtime volumes. Check the
+[release notes](../changelog/) and keep the old image and matching data
+backup for rollback. After restart, check `/health`, `/v1/models` and
+`/api/placement` before running inference.

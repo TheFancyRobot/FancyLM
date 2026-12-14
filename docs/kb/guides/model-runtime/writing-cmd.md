@@ -3,14 +3,15 @@ title: Writing the cmd for a model
 summary: Minimal model config using cmd and ${PORT}, plus proxy, checkEndpoint loading progress, Docker, and llama-server's --jinja flag.
 category: guides
 tags: [cmd, port, proxy, model-id, check-endpoint, health-check, loading-progress, tools, tool-calling, jinja, llama-server, minimal, configuration, getting-started, docker, container]
-config_keys: [models.*.cmd, models.*.proxy, models.*.checkEndpoint, models.*.env, startPort, healthCheckTimeout]
-updated: 2026-11-04
+config_keys: [models.*.timeouts.expectContinue, models.*.cmd, models.*.proxy, models.*.checkEndpoint, models.*.env, startPort, healthCheckTimeout]
+updated: 2026-12-14
 ---
 
 # Writing the `cmd` for a model
 
-`cmd` is the only required setting on a model. It is a plain command line —
-whatever you would type in a shell to start the server yourself.
+Use `cmd` to specify the worker command yourself. For automatic engine
+selection and GPU allocation, use a [placement block](../routing/gpu-placement.md)
+instead. Combining both launch modes fails validation.
 
 Recent `llama-server` builds enable `--jinja` by default. If a model
 describes a tool call in prose instead of making one, your build predates
@@ -158,3 +159,10 @@ If the upstream expects a different model name than your FancyLM ID, use
 - `reference/config/models` — every model setting, annotated
 - `guides/configuration/macros` — cutting repetition out of long commands
 - `guides/model-runtime/troubleshooting-model-wont-load` — when it doesn't start
+
+## Waiting for an upload
+
+Set `timeouts: {expectContinue: 2}` alongside a model's `cmd` to wait up
+to two seconds for the worker to acknowledge an HTTP `Expect: 100-continue`
+request before sending its body. The default is one second. Zero sends
+the body immediately. This setting does not limit generation time.

@@ -3,17 +3,21 @@ title: Configuration overview
 summary: Start with one small config.yaml, get the Docs agent running, then grow into config.example.yaml as you need more.
 category: guides
 tags: [getting-started, configuration, minimal, docs-agent, cmd]
-config_keys: [models.*.cmd, models.*.capabilities]
-updated: 2026-09-05
+config_keys: [models.*.cmd, models.*.placement, models.*.capabilities, store.path]
+updated: 2026-12-14
 ---
 
 # Configuration overview
 
-FancyLM's whole setup lives in one YAML file, passed with `-config` when
-you start the binary. Models, routing, profiles, peers — everything is one
-file you edit incrementally, not separate settings scattered across several
-places. (`-config-dir` can split it across multiple files later, but you
-don't need that yet.)
+Start with `-config config.yaml`. Use `-config-dir` to add YAML fragments.
+The dashboard can also save scanned directories, per-model overrides and
+engine choices in the store. Keep the SQLite data directory persistent.
+Saving an override leaves the source YAML intact.
+
+Choose one launch mode per local model. Use `cmd` for a foreground process
+or `placement` for a managed worker. A peer can serve an existing remote
+endpoint. See [automatic placement](../routing/gpu-placement.md) for engine
+selection, context, hybrid inference and memory requirements.
 
 ## Start smaller than you think
 
@@ -21,8 +25,7 @@ Nothing requires a full configuration before FancyLM will run. The most
 useful first step is getting one model running well enough to ask the Help
 page's Docs agent about everything else, instead of reading it all here.
 
-`cmd` is the only required setting on a model — see
-`guides/model-runtime/writing-cmd` for the full picture. Here's a minimal
+This example uses [a worker command](../model-runtime/writing-cmd.md). It is a minimal
 config for gemma-4-12B, the model the Docs agent is evaluated against, in
 [Q4_K_M](https://huggingface.co/unsloth/gemma-4-12b-it-GGUF). If you have a
 smaller GPU or none at all, use the lighter
@@ -81,3 +84,16 @@ something to read top to bottom.
 - `guides/model-runtime/capabilities-and-model-listings` — what `capabilities` does and doesn't do
 - `guides/model-runtime/troubleshooting-model-wont-load` — when a model won't start
 - `reference/config/*` — every setting in `config.example.yaml`, searchable by section
+
+## Applying changes
+
+Use `-watch-config` to follow file changes or send SIGHUP on supported
+systems. Admitted inference, including queued and streamed work, can
+delay a reload. New inference waits behind it. Check Activity for long
+sessions before changing the catalog. A failed validation leaves the
+previous configuration running.
+
+Saving model launch overrides through the dashboard requires all local
+workers to be unloaded. A busy catalog returns a conflict. Changing a label
+or engine preference uses the [settings API](../api-integration/dashboard-api.md)
+and does not restart a running worker.

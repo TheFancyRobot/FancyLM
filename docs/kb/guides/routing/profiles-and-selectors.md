@@ -3,8 +3,8 @@ title: Profiles and selectors
 summary: Switch model sets at runtime with profiles, or resolve a virtual model ID per request with selectors.
 category: guides
 tags: [profiles, selectors, aliases, routing, virtual-models, fit, eviction, capacity]
-config_keys: [profiles, profiles.*.pins, selectors, selectors.*.strategy, selectors.*.targets, selectors.*.settings.no_evict]
-updated: 2026-11-15
+config_keys: [hooks.on_startup.profile, hooks.on_startup.preload, profiles, profiles.*.pins, selectors, selectors.*.strategy, selectors.*.targets, selectors.*.settings.no_evict]
+updated: 2026-12-14
 ---
 
 # Profiles and selectors
@@ -18,6 +18,10 @@ A profile is a named set of model ID replacements. One profile, or none, is
 active at a time, and you switch it from the web UI or the API.
 
 ```yaml
+hooks:
+  on_startup:
+    profile: coding
+    preload: [qwen3-coder-30b]
 profiles:
   coding:
     description: "Coding-focused model routing"
@@ -32,6 +36,12 @@ profiles:
       llm-code: "gemma-3-27b"
       llm-plan: "gemma-3-27b"
 ```
+
+The example activates `coding` at startup and on a full configuration
+reload. The profile must exist. Preload starts local models in the
+background and skips paused inference. Use real model IDs and make sure
+the workers can coexist. A dashboard catalog refresh keeps the active
+profile and skips preload.
 
 Your editor always requests `llm-code`. Flip the active profile and it gets a
 different model, with no client-side change.

@@ -1,4 +1,6 @@
-# FancyLM implementation plan
+# Original FancyLM implementation plan
+
+This document records the initial targets for the fork. For current behavior see the [architecture](architecture.md) and [operator documentation](../README.md). The original finite-timeout goal changed. A timeout of zero disables idle unloading.
 
 Start from the MIT-licensed llama-swap v279 release. Keep its request proxy, process supervision, groups, profiles, and OpenAI-compatible routes as the base. Develop and test the fork alongside the installed instance.
 
