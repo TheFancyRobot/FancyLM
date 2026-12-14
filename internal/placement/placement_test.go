@@ -99,13 +99,14 @@ func TestPlacement_InventoryPrefersReportedFree(t *testing.T) {
 		perf.NewMetricAt(perf.MetricGPUMemTotal, card, 16380<<20, perf.UnitBytes, now),
 		perf.NewMetricAt(perf.MetricGPUMemUsed, card, 0, perf.UnitBytes, now),
 	}
-	free := perf.NewMetricAt(perf.MetricGPUMemFree, card, 15999<<20, perf.UnitBytes, now.Add(-time.Second))
+	free := perf.NewMetricAt(perf.MetricGPUMemFree, card, 15999<<20, perf.UnitBytes, now)
 	got := Inventory(append(samples, free), time.Minute)
 	require.Len(t, got, 1)
 	require.Equal(t, 15999, got[0].Free)
 	require.Equal(t, free.Time(), got[0].Sampled)
 	require.False(t, got[0].Stale)
-	require.True(t, Inventory(append(samples, free), 500*time.Millisecond)[0].Stale)
+	newer := perf.NewMetricAt(perf.MetricGPUMemUsed, card, 12000<<20, perf.UnitBytes, now.Add(time.Millisecond))
+	require.True(t, Inventory([]perf.Metric{samples[0], newer, free}, time.Minute)[0].Stale)
 	full := perf.NewMetricAt(perf.MetricGPUMemFree, card, 0, perf.UnitBytes, now)
 	require.Zero(t, Inventory(append(samples, full), time.Minute)[0].Free)
 }

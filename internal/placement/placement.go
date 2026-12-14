@@ -76,7 +76,10 @@ func Inventory(metrics []perf.Metric, freshness time.Duration) []Card {
 		if !c.freeAt.IsZero() {
 			// Reported free memory already accounts for driver reservations.
 			c.Sampled = c.freeAt
-			free, invalid = c.free, c.free < 0
+			free = c.free
+			// Monitors merge each metric independently. Wait for a free reading
+			// at least as recent as any competing usage report.
+			invalid = free < 0 || c.usedAt.After(c.freeAt)
 		}
 		c.Free = max(0, min(c.Total, int(free>>20)))
 		c.Stale = c.Total <= 0 || invalid || time.Since(c.totalAt) > freshness || time.Since(c.Sampled) > freshness

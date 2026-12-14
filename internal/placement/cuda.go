@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/TheFancyRobot/FancyLM/internal/perf"
+	"github.com/shirou/gopsutil/v4/process"
 )
 
 // MeasureCUDAStartup attributes GPU memory to the worker's processes at readiness.
@@ -18,11 +19,9 @@ func (l *Launch) MeasureCUDAStartup(ctx context.Context, pid int, container stri
 	}
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
-	pids := []string{strconv.Itoa(pid)}
 	args := []string{"nvidia-smi", "--query-compute-apps=pid,gpu_bus_id,used_gpu_memory", "--format=csv,noheader,nounits"}
 	if container != "" {
-		// NVML reports PIDs in the caller's namespace. A sibling router cannot
-		// see the worker's CUDA processes through its own nvidia-smi.
+		// Query within the worker for drivers that filter processes by PID namespace.
 		args = append([]string{"docker", "exec", container, l.docker.python, "-c", `
 import os, sys
 print(" ".join(pid for pid in os.listdir("/proc") if pid.isdecimal()), flush=True)
@@ -34,11 +33,15 @@ os.execvp(sys.argv[1], sys.argv[1:])
 		return
 	}
 	output := string(out)
+	var usage map[string]int
 	if container != "" {
-		line, rest, _ := strings.Cut(output, "\n")
-		pids, output = strings.Fields(line), rest
+		line, rows, _ := strings.Cut(output, "\n")
+		top, _ := exec.CommandContext(ctx, "docker", "top", container, "-eo", "pid").Output()
+		usage = cudaContainerMemory(rows, string(top), line, l.CUDACards)
+	} else {
+		usage = cudaProcessMemory(output, cudaNativePIDs(ctx, output, pid), l.CUDACards)
 	}
-	if usage := cudaProcessMemory(output, pids, l.CUDACards); len(usage) > 0 {
+	if len(usage) > 0 {
 		l.cudaStartupVRAM.Store(&usage)
 	}
 }
@@ -48,6 +51,57 @@ func (l *Launch) CUDAStartupVRAM() map[string]int {
 		return *vram
 	}
 	return nil
+}
+
+func cudaContainerMemory(rows, dockerTop, namespacePIDs string, cards []string) map[string]int {
+	// Older drivers report host PIDs even from inside a container.
+	if hostPIDs := strings.Fields(dockerTop); len(hostPIDs) > 1 && hostPIDs[0] == "PID" {
+		if usage := cudaProcessMemory(rows, hostPIDs[1:], cards); len(usage) > 0 {
+			return usage
+		}
+	}
+	return cudaProcessMemory(rows, strings.Fields(namespacePIDs), cards)
+}
+
+func cudaNativePIDs(ctx context.Context, output string, root int) []string {
+	pids := []string{strconv.Itoa(root)}
+	for line := range strings.SplitSeq(output, "\n") {
+		pid, _, ok := strings.Cut(line, ",")
+		pid = strings.TrimSpace(pid)
+		if !ok || slices.Contains(pids, pid) {
+			continue
+		}
+		id, err := strconv.ParseInt(pid, 10, 32)
+		if err != nil {
+			continue
+		}
+		// Walk the ancestors of each reported GPU process rather than scanning
+		// the system process table for every child of a native wrapper.
+		if cudaWorkerDescendant(int32(id), int32(root), func(id int32) (int32, error) {
+			p, err := process.NewProcessWithContext(ctx, id)
+			if err != nil {
+				return 0, err
+			}
+			return p.PpidWithContext(ctx)
+		}) {
+			pids = append(pids, pid)
+		}
+	}
+	return pids
+}
+
+func cudaWorkerDescendant(pid, root int32, parent func(int32) (int32, error)) bool {
+	for pid > 1 {
+		if pid == root {
+			return true
+		}
+		ppid, err := parent(pid)
+		if err != nil || ppid == pid {
+			return false
+		}
+		pid = ppid
+	}
+	return false
 }
 
 func cudaProcessMemory(output string, pids, cards []string) map[string]int {
