@@ -301,9 +301,11 @@ func (c *Controller) GPUMemorySnapshot(ctx context.Context, freshness time.Durat
 			readings[d.ID] = reading
 		}
 		for id, reading := range readings {
-			if reading.free != nil && reading.total != nil && reading.free.Time().Equal(reading.total.Time()) &&
-				!reading.free.Time().Before(cutoff) &&
-				(!c.prune.auto || direct[id].free == nil) {
+			if reading.free == nil || reading.total == nil {
+				continue
+			}
+			captured := CaptureTime(reading.free)
+			if captured.Equal(CaptureTime(reading.total)) && !captured.Before(cutoff) && (!c.prune.auto || direct[id].free == nil) {
 				direct[id] = reading
 			}
 		}

@@ -158,7 +158,7 @@ func TestNvidiaSmi_PreservesCaptureTimeForEachGPU(t *testing.T) {
 	g.update(0, []perf.Metric{first}, start)
 	metrics := g.update(1, []perf.Metric{second}, secondSample)
 	require.Len(t, metrics, 2)
-	assert.Equal(t, start, metrics[0].Time())
-	assert.False(t, metrics[0].Time().After(ready))
-	assert.Equal(t, secondSample, metrics[1].Time())
+	assert.Equal(t, start, perf.CaptureTime(metrics[0]))
+	assert.False(t, perf.CaptureTime(metrics[0]).After(ready))
+	assert.Equal(t, secondSample, perf.CaptureTime(metrics[1]))
 }

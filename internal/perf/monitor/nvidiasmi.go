@@ -238,7 +238,7 @@ func (g *nvidiaGPUs) update(index int, metrics []perf.Metric, now time.Time) []p
 	// Re-emitting a cached card must not make its VRAM look freshly sampled.
 	captured := make([]perf.Metric, len(metrics))
 	for i, m := range metrics {
-		captured[i] = perf.NewMetricAt(m.Name(), m.Device(), m.Value(), m.Unit(), now)
+		captured[i] = perf.NewCapturedMetric(m.Name(), m.Device(), m.Value(), m.Unit(), now)
 	}
 	g.gpus[index] = nvidiaGPU{metrics: captured, at: now}
 	indexes := make([]int, 0, len(g.gpus))

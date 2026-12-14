@@ -59,13 +59,13 @@ func Inventory(metrics []perf.Metric, freshness time.Duration) []Card {
 		switch m.Name() {
 		case perf.MetricGPUMemUsed:
 			c.used = int64(m.Value())
-			c.usedAt = m.Time()
+			c.usedAt = perf.CaptureTime(m)
 		case perf.MetricGPUMemFree:
 			c.free = int64(m.Value())
-			c.freeAt = m.Time()
+			c.freeAt = perf.CaptureTime(m)
 		case perf.MetricGPUMemTotal:
 			c.Total = int(m.Value() / (1 << 20))
-			c.totalAt = m.Time()
+			c.totalAt = perf.CaptureTime(m)
 		}
 	}
 	out := make([]Card, 0, len(cards))
