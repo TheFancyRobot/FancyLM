@@ -148,6 +148,9 @@ completion output limits.
 docker build -f docker/llama-server-fit.Dockerfile -t fancylm:llama-server-fit-prototype .
 ```
 
+The build checks that server `config.ini` settings for embeddings and
+speculative decoding, and GGUF decision-model metadata, trigger fallback.
+
 Use that image in a [Docker-managed engine](../kb/guides/routing/gpu-placement.md#docker-managed-engines)
 with `gpus: all`. For single-card CUDA chat, the router checks the fitter's
 help output for the new option. The output uses the same numeric columns

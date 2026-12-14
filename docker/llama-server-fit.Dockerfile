@@ -13,5 +13,11 @@ RUN git apply /tmp/fit.patch \
       -L/engine -l:libllama-common.so.1.1.1 -l:libllama.so.1.1.1 -l:libggml-base.so.1.2.0 \
       -o /tmp/libllama-fit-params-impl.so
 
-FROM engine
+FROM engine AS check
 COPY --from=build /tmp/libllama-fit-params-impl.so /app/libllama-fit-params-impl.so
+COPY docker/test-llama-server-fit.py /tmp/test-llama-server-fit.py
+RUN --network=none LD_LIBRARY_PATH=/usr/local/cuda/compat:/usr/local/cuda/lib64 \
+    python3 /tmp/test-llama-server-fit.py
+
+FROM engine
+COPY --from=check /app/libllama-fit-params-impl.so /app/libllama-fit-params-impl.so

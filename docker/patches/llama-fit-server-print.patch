@@ -1,5 +1,5 @@
 diff --git a/tools/fit-params/fit-params.cpp b/tools/fit-params/fit-params.cpp
-index 99082e5..1cbe86e 100644
+index 99082e5..1963a09 100644
 --- a/tools/fit-params/fit-params.cpp
 +++ b/tools/fit-params/fit-params.cpp
 @@ -4,8 +4,10 @@
@@ -13,11 +13,12 @@ index 99082e5..1cbe86e 100644
 
  #if defined(_MSC_VER)
  #pragma warning(disable: 4244 4267) // possible loss of data
-@@ -19,7 +21,22 @@ int llama_fit_params(int argc, char ** argv) {
+@@ -19,8 +21,24 @@ int llama_fit_params(int argc, char ** argv) {
 
      common_init();
 
 -    if (!common_params_parse(argc, argv, params, LLAMA_EXAMPLE_FIT_PARAMS)) {
+-        return 1;
 +    // This prototype is local to the fitter so it can use the image's existing llama-common library.
 +    bool server_print = false;
 +    std::vector<char *> fit_args;
@@ -33,19 +34,29 @@ index 99082e5..1cbe86e 100644
 +    };
 +    const int fit_argc = (int) fit_args.size();
 +    fit_args.push_back(nullptr);
-+    if (!common_params_parse(fit_argc, fit_args.data(), params, LLAMA_EXAMPLE_FIT_PARAMS, print_extra_usage)) {
-         return 1;
++    const auto example = server_print ? LLAMA_EXAMPLE_SERVER : LLAMA_EXAMPLE_FIT_PARAMS;
++    if (!common_params_parse(fit_argc, fit_args.data(), params, example, print_extra_usage)) {
++        return server_print ? 2 : 1;
      }
 
-@@ -29,7 +46,18 @@ int llama_fit_params(int argc, char ** argv) {
+     llama_backend_init();
+@@ -29,7 +47,26 @@ int llama_fit_params(int argc, char ** argv) {
      auto mparams = common_model_params_to_llama(params);
      auto cparams = common_context_params_to_llama(params);
 
 -    if (!params.fit_params_print) {
 +    if (server_print) {
 +        if (params.n_parallel <= 0 || params.embedding || params.pooling_type != LLAMA_POOLING_TYPE_UNSPECIFIED ||
-+                !params.mmproj.path.empty() || params.speculative.has_dft() || common_speculative_n_max(&params.speculative) > 0) {
-+            LOG_ERR("%s: --fit-server-print requires fixed text completion slots without a draft or projector\n", __func__);
++                !params.mmproj.empty() || !params.mmproj.url.empty() || params.speculative.has_dft() ||
++                common_speculative_n_max(&params.speculative) > 0 || !params.kv_overrides.empty() ||
++                !params.lora_adapters.empty() || params.model.path.empty() || !params.model.hf_repo.empty() ||
++                !params.model.docker_repo.empty() || !params.model.url.empty()) {
++            LOG_ERR("%s: --fit-server-print requires a local model with ordinary text completion settings\n", __func__);
++            return 2;
++        }
++        const auto info = common_get_gguf_info(params.model.path);
++        if (info.decision_type != COMMON_DECISION_TYPE_NONE || info.is_enc_dec) {
++            LOG_ERR("%s: --fit-server-print requires a decoder-only GGUF without decision metadata\n", __func__);
 +            return 2;
 +        }
 +        const auto limits = common_speculative_get_output_limits(params.n_batch, params.n_parallel, 0);
