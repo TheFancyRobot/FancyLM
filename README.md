@@ -35,13 +35,13 @@ To build the latest `main` from source, use `brew install --HEAD --formula thefa
 The image contains the FancyLM router, its dashboard, kubeswap, and the Docker client. It starts with an empty model catalog and runs as UID 10001. Run the versioned release and open <http://127.0.0.1:8080/ui/>.
 
 ```sh
-docker run --rm -p 127.0.0.1:8080:8080 ghcr.io/thefancyrobot/fancylm:v2
+docker run --rm -p 127.0.0.1:8080:8080 ghcr.io/thefancyrobot/fancylm:v3
 ```
 
 ### Run on-demand engines with Docker Compose
 
 The [Compose file](docker/compose.yaml) starts one engine-free router. Compose
-pulls `ghcr.io/thefancyrobot/fancylm:v2` if it is missing locally. No source
+pulls `ghcr.io/thefancyrobot/fancylm:v3` if it is missing locally. No source
 build or native service is required. Stop the standalone example above if it
 is still running.
 
@@ -76,10 +76,19 @@ After a request, check `/api/placement` for the model's assigned cards and
 To use different Docker images for different models, define
 [named engines](docs/kb/guides/routing/gpu-placement.md#named-docker-engines)
 in your catalog. Select a runtime under **Models → Local → Configure**.
-The change takes effect on the next model load. Named engines are included
-in the `v2` router image.
+The change takes effect on the next model load. Use **Automatic** to choose
+among compatible runtimes. See [engine selection](docs/kb/guides/routing/gpu-placement.md#automatic-engine-selection)
+for llama.cpp hybrid inference, optional PolyStrata and Intel CPU setup.
+
+Manage Docker runtimes from **Models → Inference engines**. Keep this
+dashboard on a trusted network. Set `FANCYLM_MODEL_EDITOR_KEY` on the router
+to restrict engine changes and enable advanced model editing.
 
 ### Track model costs
+
+Clients can read per-token prices from `/v1/models`. See
+[client discovery](docs/kb/guides/operations/token-pricing.md#client-model-discovery)
+for Oh My Pi setup and cache pricing.
 
 Open **Models → Local → Configure → Token pricing** to enter USD rates
 or follow a provider price. Set `priceSync.enabled: true` to match local
@@ -103,7 +112,7 @@ peers:
 
 ```sh
 docker run --rm --network model-services -p 127.0.0.1:8080:8080 \
-  -v "$PWD/config.yaml:/etc/fancylm/config/config.yaml:ro" ghcr.io/thefancyrobot/fancylm:v2
+  -v "$PWD/config.yaml:/etc/fancylm/config/config.yaml:ro" ghcr.io/thefancyrobot/fancylm:v3
 ```
 
 Use the network name you assigned to the backend. Clients select `engine/stories`. On Kubernetes the chart can also launch a separately configured backend pod on demand. [Helm installation and model configuration](cmd/kubeswap/chart/README.md)
