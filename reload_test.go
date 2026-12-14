@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"math"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -15,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/TheFancyRobot/FancyLM/internal/swaputil"
 	"github.com/stretchr/testify/require"
 )
 
@@ -168,4 +170,18 @@ http.server.HTTPServer(("127.0.0.1",int(sys.argv[-1].split(":")[-1])),Handler).s
 		require.Contains(t, body, "end")
 		require.Contains(t, body, "[DONE]")
 	}
+}
+
+func TestReload_IgnoredWebsocketReleasesPermit(t *testing.T) {
+	gate := newReloadGate()
+	req := httptest.NewRequest("GET", "/upstream/comfy/ws", nil)
+	req.Header.Set("Connection", "Upgrade")
+	req.Header.Set("Upgrade", "websocket")
+	gate.wrap(func(_ http.ResponseWriter, r *http.Request) {
+		require.False(t, gate.permits.TryAcquire(math.MaxInt64))
+		swaputil.ReleaseIgnoredWebsocket(r)
+		require.True(t, gate.permits.TryAcquire(math.MaxInt64))
+		gate.permits.Release(math.MaxInt64)
+	})(httptest.NewRecorder(), req)
+	require.True(t, gate.permits.TryAcquire(math.MaxInt64))
 }

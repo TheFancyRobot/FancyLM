@@ -641,15 +641,17 @@ func TestBaseRouter_IgnoreWebsocketsDoesNotBlockSwap(t *testing.T) {
 		evict: map[string][]string{"b": {"a"}},
 	})
 
+	released := make(chan struct{})
 	websocketDone := make(chan struct{})
 	go func() {
 		defer close(websocketDone)
 		r := httptest.NewRequest(http.MethodGet, "/props?model=a", nil)
 		r.Header.Set("Connection", "Upgrade")
 		r.Header.Set("Upgrade", "websocket")
-		b.ServeHTTP(httptest.NewRecorder(), r)
+		b.ServeHTTP(httptest.NewRecorder(), swaputil.WithWebsocketRelease(r, func() { close(released) }))
 	}()
 	waitSignal(t, a.serveStarted, "websocket request start")
+	waitSignal(t, released, "ignored websocket releases reload permit")
 
 	w := httptest.NewRecorder()
 	b.ServeHTTP(w, newRequest("b"))

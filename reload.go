@@ -5,6 +5,9 @@ import (
 	"math"
 	"net/http"
 	"strings"
+	"sync"
+
+	"github.com/TheFancyRobot/FancyLM/internal/swaputil"
 
 	"golang.org/x/sync/semaphore"
 )
@@ -33,7 +36,14 @@ func (g *reloadGate) wrap(next http.HandlerFunc) http.HandlerFunc {
 			if err := g.permits.Acquire(r.Context(), 1); err != nil {
 				return
 			}
-			defer g.permits.Release(1)
+			release := func() { g.permits.Release(1) }
+			if swaputil.IsWebSocketUpgrade(r) {
+				// Only the resolved local model can decide whether the socket
+				// participates in lifecycle tracking.
+				release = sync.OnceFunc(release)
+				r = swaputil.WithWebsocketRelease(r, release)
+			}
+			defer release()
 		}
 		next(w, r)
 	}

@@ -11,7 +11,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os/exec"
-	"path/filepath"
+	"path"
 	"slices"
 	"strings"
 	"time"
@@ -180,20 +180,20 @@ func (r Runtime) Run(ctx context.Context, action string, models []Model, mounts 
 
 // Only reuse a catalog mount covering the GGUF, never a host path supplied by an HTTP client.
 func SourceMount(source string, volumes []string) string {
-	if filepath.Base(source) != Filename || !filepath.IsAbs(source) {
+	if path.Base(source) != Filename || !path.IsAbs(source) {
 		return ""
 	}
 	best, depth := "", 0
 	for _, v := range volumes {
 		parts := strings.Split(v, ":")
-		if len(parts) < 2 || !filepath.IsAbs(parts[1]) {
+		if len(parts) < 2 || !path.IsAbs(parts[1]) {
 			continue
 		}
-		dir := filepath.Clean(parts[1])
+		dir := path.Clean(parts[1])
 		if dir == "/" || dir == Root || strings.HasPrefix(dir, Root+"/") {
 			continue
 		}
-		if strings.HasPrefix(filepath.Clean(source), dir+"/") && len(dir) > depth {
+		if strings.HasPrefix(path.Clean(source), dir+"/") && len(dir) > depth {
 			best, depth = parts[0]+":"+dir+":ro", len(dir)
 		}
 	}
