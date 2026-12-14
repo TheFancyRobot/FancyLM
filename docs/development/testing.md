@@ -138,6 +138,38 @@ Available VRAM is a separate measurement. With no worker active,
 free on this card. Placement uses the reported free value so it accounts
 for driver-reserved memory before applying the configured headroom.
 
+#### Trying the server fitter prototype
+
+Build an engine image with the local `--fit-server-print` patch. The image
+combines the pinned CUDA server with a fitter that uses the server's text
+completion output limits.
+
+```sh
+docker build -f docker/llama-server-fit.Dockerfile -t fancylm:llama-server-fit-prototype .
+```
+
+Use that image in a [Docker-managed engine](../kb/guides/routing/gpu-placement.md#docker-managed-engines)
+with `gpus: all`. For single-card CUDA chat, the router checks the fitter's
+help output for the new option. The output uses the same numeric columns
+as `--fit-print on`. Stock images, other workloads and unsupported
+settings use the standard fitter. The router still checks live free VRAM
+and reserves headroom before launching the worker.
+
+On Myrtle, a Qwen2.5 7B Q4_K_M worker with a 32K context stayed resident.
+A separate CUDA test container adjusted free VRAM. A second router tried
+to start Qwen2.5 0.5B Q4_K_M at 4K with a 1,024-token batch and microbatch.
+Each attempt kept the default 1,024 MiB reserve.
+
+| Free VRAM | Budget after reserve | Fitter | Estimate | Outcome |
+| ---: | ---: | --- | ---: | --- |
+| 1,806 MiB | 782 MiB | Stock | 1,167 MiB | Queued, then HTTP 503 when the wait expired |
+| 1,806 MiB | 782 MiB | Server prototype | 631 MiB | Admitted, measured 604 MiB at load |
+| 1,456 MiB | 432 MiB | Server prototype | 631 MiB | Queued, then HTTP 503 when the wait expired |
+
+Both models served completions while resident. The 7B worker kept the
+same container through both queue cases. Free VRAM returned to 15,999 MiB
+after all test containers stopped.
+
 ### Physical AMD GPU tests
 
 After building the router, choose a local hardware test. Both use a tiny

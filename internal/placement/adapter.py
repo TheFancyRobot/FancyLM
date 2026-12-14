@@ -122,9 +122,27 @@ def engine_plan(req):
         if not m["fitExecutable"] and not Path(fit[0]).is_file() and (directory / "llama").is_file():
             fit = [str(directory / "llama"), "fit-params"]
 
+        @lru_cache(maxsize=1)
+        def supports_server_fit():
+            try:
+                help_text = subprocess.run([*fit, "--help"], capture_output=True, text=True, timeout=2)
+            except (OSError, subprocess.TimeoutExpired):
+                return False
+            return help_text.returncode == 0 and re.search(
+                r"(?m)^\s*--fit-server-print(?:\s|$)", help_text.stdout) is not None
+
+        # The prototype profiles the ordinary text graph that llama-server fits.
+        text_completion = not m["embedding"] and not any(
+            key.startswith(("LLAMA_ARG_EMBEDDINGS", "LLAMA_ARG_POOLING", "LLAMA_ARG_RERANKING", "LLAMA_ARG_MMPROJ",
+                            "LLAMA_ARG_SPEC_", "LLAMA_ARG_DRAFT_", "LLAMA_ARG_HF_REPO")) for key in os.environ)
+
         @lru_cache(maxsize=128)
         def probe(args, devices):
-            result = subprocess.run([*fit, *args, "--fit-print", "on"], capture_output=True, text=True)
+            result = None
+            if len(devices) == 1 and cuda_device(devices[0]) and text_completion and supports_server_fit():
+                result = subprocess.run([*fit, *args, "--fit-server-print"], capture_output=True, text=True)
+            if result is None or result.returncode == 2:
+                result = subprocess.run([*fit, *args, "--fit-print", "on"], capture_output=True, text=True)
             if result.returncode:
                 raise ValueError(f"{fit} failed: {result.stderr[-800:].strip()}")
             # The fitter reports buffers without the CUDA runtime's allocations.

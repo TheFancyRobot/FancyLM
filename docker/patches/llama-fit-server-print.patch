@@ -1,0 +1,59 @@
+diff --git a/tools/fit-params/fit-params.cpp b/tools/fit-params/fit-params.cpp
+index 99082e5..1cbe86e 100644
+--- a/tools/fit-params/fit-params.cpp
++++ b/tools/fit-params/fit-params.cpp
+@@ -4,8 +4,10 @@
+ #include "common.h"
+ #include "fit.h"
+ #include "log.h"
++#include "speculative.h"
+
+ #include <cinttypes>
++#include <cstring>
+
+ #if defined(_MSC_VER)
+ #pragma warning(disable: 4244 4267) // possible loss of data
+@@ -19,7 +21,22 @@ int llama_fit_params(int argc, char ** argv) {
+
+     common_init();
+
+-    if (!common_params_parse(argc, argv, params, LLAMA_EXAMPLE_FIT_PARAMS)) {
++    // This prototype is local to the fitter so it can use the image's existing llama-common library.
++    bool server_print = false;
++    std::vector<char *> fit_args;
++    for (int i = 0; i < argc; ++i) {
++        if (i > 0 && std::strcmp(argv[i], "--fit-server-print") == 0) {
++            server_print = true;
++        } else {
++            fit_args.push_back(argv[i]);
++        }
++    }
++    const auto print_extra_usage = [](int, char **) {
++        printf("--fit-server-print        print memory using llama-server's text completion output limits\n");
++    };
++    const int fit_argc = (int) fit_args.size();
++    fit_args.push_back(nullptr);
++    if (!common_params_parse(fit_argc, fit_args.data(), params, LLAMA_EXAMPLE_FIT_PARAMS, print_extra_usage)) {
+         return 1;
+     }
+
+@@ -29,7 +46,18 @@ int llama_fit_params(int argc, char ** argv) {
+     auto mparams = common_model_params_to_llama(params);
+     auto cparams = common_context_params_to_llama(params);
+
+-    if (!params.fit_params_print) {
++    if (server_print) {
++        if (params.n_parallel <= 0 || params.embedding || params.pooling_type != LLAMA_POOLING_TYPE_UNSPECIFIED ||
++                !params.mmproj.path.empty() || params.speculative.has_dft() || common_speculative_n_max(&params.speculative) > 0) {
++            LOG_ERR("%s: --fit-server-print requires fixed text completion slots without a draft or projector\n", __func__);
++            return 2;
++        }
++        const auto limits = common_speculative_get_output_limits(params.n_batch, params.n_parallel, 0);
++        cparams.n_outputs_max = std::max(1, limits.total);
++        cparams.n_outputs_max_per_seq = std::max(1, limits.per_seq);
++    }
++
++    if (!params.fit_params_print && !server_print) {
+         const common_params_fit_status status = common_fit_params(params.model.get_paths(), &mparams, &cparams,
+                 params.tensor_split, params.tensor_buft_overrides.data(), params.fit_params_target.data(), params.fit_params_min_ctx,
+                 nullptr,
