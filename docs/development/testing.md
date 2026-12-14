@@ -128,8 +128,8 @@ output limit based on its serving settings before fitting the graph,
 which changes the space needed for vocabulary logits. For these six
 runs, adding 128 MiB to the server's weights, KV and compute projection
 landed within 16 MiB of the observed peak. The 7B run at microbatch 1,024
-still used 8 MiB more than that projection. FancyLM's admission uses the
-standalone fitter, which has no server output-limit option in this build.
+still used 8 MiB more than that projection. The stock CUDA engine used
+for these measurements supplies the standalone fitter.
 See [llama.cpp's output-limit discussion](https://github.com/ggml-org/llama.cpp/issues/23527)
 and the [server's fitting setup](https://github.com/ggml-org/llama.cpp/blob/a48159cd9903ccaaa585f393ec086a0a921d89b5/tools/server/server-context.cpp#L1243-L1255).
 
@@ -158,6 +158,25 @@ as `--fit-print on`. Stock images, other workloads and unsupported
 settings use the standard fitter. The router still checks live free VRAM
 and reserves headroom before launching the worker.
 
+#### Physical CUDA near-capacity test
+
+Run this separately from the CUDA smoke test on an idle NVIDIA card with at
+least 9,000 MiB free. The test uses a CUDA container to hold most of the
+remaining VRAM while it runs. Set `CUDA_TEST_GPU` to an NVIDIA index or UUID
+to choose the GPU, which defaults to index `0`.
+
+Build the patched engine above and pull the stock engine listed under `cuda`
+in `docker/test-integration.sh`. Then run:
+
+```sh
+CUDA_FIT_IMAGE=fancylm:llama-server-fit-prototype ./docker/test-integration.sh cuda-capacity
+```
+
+`IMAGE` selects the router image, with `ghcr.io/thefancyrobot/fancylm:latest`
+as the default. The first run downloads about 5 GB of pinned GGUF files
+and checks their SHA-256 digests. Set `CUDA_CAPACITY_MODELS` to a directory
+to reuse the verified downloads across runs.
+
 On Myrtle, a Qwen2.5 7B Q4_K_M worker with a 32K context stayed resident.
 A separate CUDA test container adjusted free VRAM. A second router tried
 to start Qwen2.5 0.5B Q4_K_M at 4K with a 1,024-token batch and microbatch.
@@ -165,12 +184,13 @@ Each attempt kept the default 1,024 MiB reserve.
 
 | Free VRAM | Budget after reserve | Fitter | Estimate | Outcome |
 | ---: | ---: | --- | ---: | --- |
-| 1,806 MiB | 782 MiB | Stock | 1,167 MiB | Queued, then HTTP 503 when the wait expired |
-| 1,806 MiB | 782 MiB | Server prototype | 631 MiB | Admitted, measured 604 MiB at load |
-| 1,456 MiB | 432 MiB | Server prototype | 631 MiB | Queued, then HTTP 503 when the wait expired |
+| 1,800 MiB | 776 MiB | Stock | 1,167 MiB | Queued, then HTTP 503 when the wait expired |
+| 1,800 MiB | 776 MiB | Patched image with speculation in `config.ini` | Stock fallback | Queued, then HTTP 503 when the wait expired |
+| 1,800 MiB | 776 MiB | Server prototype | 631 MiB | Admitted, measured 604 MiB at load |
+| 1,450 MiB | 426 MiB | Server prototype | 631 MiB | Queued, then HTTP 503 when the wait expired |
 
 Both models served completions while resident. The 7B worker kept the
-same container through both queue cases. Free VRAM returned to 15,999 MiB
+same container through all queue cases. Free VRAM returned to 15,999 MiB
 after all test containers stopped.
 
 ### Physical AMD GPU tests

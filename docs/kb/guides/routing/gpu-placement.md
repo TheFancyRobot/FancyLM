@@ -90,7 +90,7 @@ models:
 ```
 
 The [Compose quick start](../../../../README.md#run-on-demand-engines-with-docker-compose)
-pulls the published `ghcr.io/thefancyrobot/fancylm:v1` router if it is missing.
+pulls the published `ghcr.io/thefancyrobot/fancylm:v2` router if it is missing.
 Pull each engine image on the host before starting a model. Compose mounts the
 Docker socket and uses `FANCYLM_DOCKER_GID` for its group ID.
 Set `FANCYLM_CONFIG_FILE` to your catalog's absolute host path and
