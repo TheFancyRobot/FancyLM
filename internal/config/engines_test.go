@@ -94,6 +94,9 @@ func TestConfig_OpenVINOPlacement(t *testing.T) {
 		require.True(t, cfg.AllowsEngine("chat", "auto"))
 		require.True(t, cfg.AllowsEngine("chat", "intel"))
 		require.Equal(t, ir, cfg.Models["chat"].Placement.OpenVINOPath)
+		if strings.Contains(placement, ".gguf") {
+			require.True(t, cfg.Performance.DisableIdlePause)
+		}
 		require.Equal(t, !strings.Contains(placement, ".gguf"), cfg.Models["chat"].Placement.CPUOnly)
 	}
 	for _, invalid := range []string{

@@ -204,15 +204,17 @@ func (b *baseRouter) placementCards(ctx context.Context) []placement.Card {
 func reserveLaunches(cards []placement.Card, launches map[string]*placement.Launch) {
 	for i := range cards {
 		card := &cards[i]
-		remaining := card.Total
+		external := 0
+		card.Reserved = 0
 		for id, l := range launches {
 			need := l.Needs[card.ID]
-			remaining -= need
+			card.Reserved += need
+			external = max(external, l.ExternalMiB[card.ID])
 			if need > 0 && l.Engine == "polystrata" && len(l.Needs) > 1 {
 				card.HeldBy = id
 			}
 		}
-		card.Free = max(0, min(card.Free, remaining))
+		card.Free = max(0, min(card.Free, card.Total-card.Reserved-external))
 	}
 }
 
@@ -414,7 +416,13 @@ func (b *baseRouter) attemptPlacement(ctx, waitCtx context.Context, id string, m
 	// A real fit probe can take several seconds. An external workload may have
 	// claimed the observed memory while the probe was running.
 	remaining := make(map[string]int)
+	l.ExternalMiB = make(map[string]int)
 	for _, card := range b.placementCards(waitCtx) {
+		// Preserve unrelated allocations observed before this worker started,
+		// even while the engine temporarily releases its own GPU buffers.
+		if l.Needs[card.ID] > 0 {
+			l.ExternalMiB[card.ID] = max(0, card.Total-card.Free-card.Reserved)
+		}
 		if card.HeldBy == "" && !card.Stale && card.Sampled.After(b.gpuFreshAfter) {
 			remaining[card.ID] = card.Free - b.config.GPUPlacement.ReserveMiB
 		}

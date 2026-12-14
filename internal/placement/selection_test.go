@@ -100,6 +100,10 @@ if [ "$1" = "--help" ]; then echo 'draft-mtp'; else echo 'CUDA2 120 30 40'; fi
 	profile.MTP = "off"
 	require.NotContains(t, run(false).Argv, "draft-mtp")
 	require.NotContains(t, run(true).Argv, "-md")
+	t.Setenv("CUDA_VISIBLE_DEVICES", "5,1,3")
+	require.Equal(t, "3", run(true).Env["CUDA_VISIBLE_DEVICES"])
+	t.Setenv("CUDA_VISIBLE_DEVICES", "GPU-cafe,GPU-beef,GPU-babe")
+	require.Equal(t, "GPU-babe", run(true).Env["CUDA_VISIBLE_DEVICES"])
 }
 
 func TestPlacement_OpenVINOCandidates(t *testing.T) {
@@ -120,4 +124,41 @@ func TestPlacement_OpenVINOCandidates(t *testing.T) {
 	m.CPUOnly = true
 	m.Engine = "intel"
 	require.Equal(t, []string{"intel"}, p.candidates(cfg, m, cards))
+}
+
+func TestPlacement_CheckpointShards(t *testing.T) {
+	const checks = `
+import tempfile
+with tempfile.TemporaryDirectory() as tmp:
+    first="chat-00001-of-00004.gguf"
+    profile={"cwd":tmp,"args":["--model",first,"--shard","chat-00002-of-00004.gguf"]}
+    for n in range(1,5):
+        with (Path(tmp)/f"chat-{n:05d}-of-00004.gguf").open("wb") as f:
+            f.truncate(n*MIB)
+    assert polystrata_size_mib(profile,16384)==522
+    (Path(tmp)/"chat-00003-of-00004.gguf").unlink()
+    try:
+        polystrata_size_mib(profile,16384)
+    except ValueError as exc:
+        assert "missing or empty GGUF shard" in str(exc)
+    else:
+        raise AssertionError("incomplete split checkpoint admitted")
+`
+	out, err := exec.CommandContext(t.Context(), "python3", "-c", "__name__='test'\n"+adapter+checks).CombinedOutput()
+	require.NoError(t, err, string(out))
+}
+
+func TestPlacement_PolyStrataReserveDuringEviction(t *testing.T) {
+	checks := `
+import tempfile
+with tempfile.TemporaryDirectory() as tmp:
+    server=Path(tmp)/"server.py"; server.touch()
+    profile=Path(tmp)/"run.json"; profile.write_text(json.dumps({"args":["--max-context","16384","--model","model.gguf","--vram-reserve-mib","4096"]}))
+    available_ram_mib=lambda:0
+    polystrata_size_mib=lambda *args:28000
+    req=dict(model=dict(engine="polystrata",context=16384,executable=str(server),path=str(profile)),mapping={"a":"0"},cards=[dict(id="a",name="GPU",totalMiB=32768,freeMiB=31744,stale=False)],margin=1024,port=18222,name="test",idle=[dict(model="idle",needs={"a":1024})])
+    assert propose(req)["evict"]==["idle"]
+`
+	out, err := exec.CommandContext(t.Context(), "python3", "-c", "__name__='test'\n"+adapter+checks).CombinedOutput()
+	require.NoError(t, err, string(out))
 }

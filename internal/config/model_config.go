@@ -137,6 +137,7 @@ type CompatConfig struct {
 }
 
 type ModelConfig struct {
+	advancedEdit  bool
 	Placement     *ModelPlacement `yaml:"placement,omitempty"`
 	IdleInherited bool            `yaml:"-" json:"-"`
 	Cmd           string          `yaml:"cmd"`

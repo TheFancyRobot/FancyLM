@@ -28,14 +28,15 @@ var adapter string
 var openvinoWorker string
 
 type Card struct {
-	HeldBy  string    `json:"heldBy,omitempty"`
-	ID      string    `json:"id"`
-	Name    string    `json:"name"`
-	Index   int       `json:"index"`
-	Total   int       `json:"totalMiB"`
-	Free    int       `json:"freeMiB"`
-	Stale   bool      `json:"stale"`
-	Sampled time.Time `json:"sampledAt"`
+	Reserved int       `json:"-"`
+	HeldBy   string    `json:"heldBy,omitempty"`
+	ID       string    `json:"id"`
+	Name     string    `json:"name"`
+	Index    int       `json:"index"`
+	Total    int       `json:"totalMiB"`
+	Free     int       `json:"freeMiB"`
+	Stale    bool      `json:"stale"`
+	Sampled  time.Time `json:"sampledAt"`
 }
 
 func Inventory(metrics []perf.Metric, freshness time.Duration) []Card {
@@ -106,9 +107,10 @@ type HybridPlan struct {
 }
 
 type Launch struct {
-	MemoryMiB       int         `json:"memoryMiB,omitempty"`
-	Hybrid          *HybridPlan `json:"hybrid,omitempty"`
-	Engine          string      `json:"-"`
+	ExternalMiB     map[string]int `json:"-"`
+	MemoryMiB       int            `json:"memoryMiB,omitempty"`
+	Hybrid          *HybridPlan    `json:"hybrid,omitempty"`
+	Engine          string         `json:"-"`
 	engineEnv       []string
 	plannedEnv      bool
 	docker          *dockerRuntime
@@ -226,7 +228,7 @@ func (p *enginePlanner) propose(ctx context.Context, cfg config.GPUPlacement, id
 	if family != "openvino" && bytes.Equal(p.lastMiss, payload) && (!ramSensitive || !latest.After(p.lastMissSample)) {
 		return nil, ctx.Err()
 	}
-	if bytes.Equal(p.evictionInput, payload) {
+	if !ramSensitive && bytes.Equal(p.evictionInput, payload) {
 		// LastUse is excluded from the payload. The router revalidates
 		// victims against the current idle snapshot before stopping them.
 		return p.evictionPlan, ctx.Err()
@@ -287,7 +289,7 @@ func (p *enginePlanner) propose(ctx context.Context, cfg config.GPUPlacement, id
 		}
 		launch.docker = p.worker
 	}
-	if len(launch.Evict) > 0 && family != "polystrata" {
+	if len(launch.Evict) > 0 && !ramSensitive {
 		p.evictionInput, p.evictionPlan = payload, &launch
 	} else {
 		p.lastMiss = nil

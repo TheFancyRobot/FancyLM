@@ -25,6 +25,19 @@ sys.argv = ["worker","/model","test","1234","131072"]
 __name__ = "test"
 `
 	const checks = `
+left, right = socket.socketpair()
+with left:
+    guard = Guard(None, left)
+    assert guard.write(42) == "run"
+    right.close()
+    assert guard.write(42) == "cancel" and guard.canceled
+assert Chat.timeout == 30
+def blocked(ids):
+    raise TimeoutError()
+guard = Guard(None)
+guard.text = NS(write=blocked)
+assert guard.write(42) == "cancel" and guard.canceled
+guard.end()
 messages = [dict(role="user", content="test")]
 try:
     complete(messages, 128)

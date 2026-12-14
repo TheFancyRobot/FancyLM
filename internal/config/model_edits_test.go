@@ -71,3 +71,42 @@ models:
 		require.Error(t, err)
 	}
 }
+
+func TestConfigProvider_AdvancedModelPrivacy(t *testing.T) {
+	path := writeYAML(t, t.TempDir(), "config.yaml", `
+models:
+  chat:
+    cmd: echo ${PORT}
+  public:
+    cmd: visible ${PORT}
+`)
+	cfg, err := LoadCatalog(path, "", modellibrary.Library{Edits: map[string]modellibrary.ModelEdit{
+		"chat": {Advanced: "cmd: private-command ${PORT}\nenv: [PRIVATE=private-value]"},
+	}})
+	require.NoError(t, err)
+	provider := NewConfigProvider(cfg)
+	for _, q := range []string{`{"query":"."}`, `{"query":".models.chat"}`} {
+		got := callConfig(t, provider, q).Content
+		require.Contains(t, got, "protected model configuration")
+		require.NotContains(t, got, "private-command")
+		require.NotContains(t, got, "private-value")
+	}
+	require.Contains(t, callConfig(t, provider, `{"query":".models.public"}`).Content, "visible")
+	require.Contains(t, cfg.Models["chat"].Env, "PRIVATE=private-value")
+}
+
+func TestLoadCatalog_EditDoesNotChangeAliases(t *testing.T) {
+	path := writeYAML(t, t.TempDir(), "config.yaml", `
+models:
+  chat:
+    cmd: echo ${PORT}
+    timeouts: &shared {keepalive: 90}
+  other:
+    cmd: echo ${PORT}
+    timeouts: *shared
+`)
+	cfg, err := LoadCatalog(path, "", modellibrary.Library{Edits: map[string]modellibrary.ModelEdit{"chat": {Advanced: "timeouts: {keepalive: 15}"}}})
+	require.NoError(t, err)
+	require.EqualValues(t, 15, cfg.Models["chat"].Timeouts.KeepAlive)
+	require.EqualValues(t, 90, cfg.Models["other"].Timeouts.KeepAlive)
+}

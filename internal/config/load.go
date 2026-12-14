@@ -90,7 +90,9 @@ func loadCatalog(r io.Reader, library modellibrary.Library) (Config, error) {
 		return Config{}, err
 	}
 
-	config.applyPolyStrata(library.PolyStrata)
+	if err := config.applyPolyStrata(library); err != nil {
+		return Config{}, err
+	}
 	if err := config.PriceSync.Validate(); err != nil {
 		return Config{}, err
 	}

@@ -16,6 +16,14 @@ func applyModelYAML(root *yaml.Node, edits map[string]modellibrary.ModelEdit) er
 	if models == nil {
 		return nil
 	}
+	for _, edit := range edits {
+		if edit.Advanced != "" {
+			if err := detachAliases(root); err != nil {
+				return fmt.Errorf("resolving aliases before model edits: %w", err)
+			}
+			break
+		}
+	}
 	for id, edit := range edits {
 		model := mappingValue(models, id)
 		if model == nil || edit.Advanced == "" {
@@ -29,6 +37,24 @@ func applyModelYAML(root *yaml.Node, edits map[string]modellibrary.ModelEdit) er
 			return fmt.Errorf("%s: expected a model mapping", id)
 		}
 		overlayModel(model, patch)
+	}
+	return nil
+}
+
+// The merged document is serialized again. Copying a Go node alone would
+// still leave YAML aliases pointing at the edited anchor on the next decode.
+func detachAliases(node *yaml.Node) error {
+	if node.Kind == yaml.AliasNode {
+		var value any
+		if err := node.Decode(&value); err != nil {
+			return err
+		}
+		return node.Encode(value)
+	}
+	for _, child := range node.Content {
+		if err := detachAliases(child); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -158,6 +184,7 @@ func (c *Config) applyModelEdits(edits map[string]modellibrary.ModelEdit, source
 				*field.dest = *field.value
 			}
 		}
+		m.advancedEdit = e.Advanced != ""
 		c.Models[id] = m
 	}
 	return nil

@@ -1,5 +1,7 @@
 """Single-slot OpenVINO GenAI text chat worker, run in the selected image."""
 import json
+import select
+import socket
 import sys
 import threading
 import time
@@ -15,25 +17,43 @@ tokenizer = pipeline.get_tokenizer()
 lock = threading.Lock()
 
 
+def disconnected(conn):
+    if conn is None:
+        return False
+    try:
+        return bool(select.select([conn], [], [], 0)[0]) and not conn.recv(1, socket.MSG_PEEK)
+    except (OSError, ValueError):
+        return True
+
+
 class Guard(genai.StreamerBase):
-    def __init__(self, emit):
+    def __init__(self, emit, conn=None):
         super().__init__()
+        self.conn = conn
+        self.canceled = False
         self.invalid = False
         self.text = genai.TextStreamer(tokenizer, emit) if emit else None
 
     def write(self, ids):
+        if disconnected(self.conn):
+            self.canceled = True
+            return genai.StreamingStatus.CANCEL
         # The affected CPU decoder silently counts padding as generated text.
         if 0 in (ids if isinstance(ids, list) else [ids]):
             self.invalid = True
             return genai.StreamingStatus.CANCEL
-        return self.text.write(ids) if self.text else genai.StreamingStatus.RUNNING
+        try:
+            return self.text.write(ids) if self.text else genai.StreamingStatus.RUNNING
+        except OSError:
+            self.canceled = True
+            return genai.StreamingStatus.CANCEL
 
     def end(self):
-        if self.text and not self.invalid:
+        if self.text and not self.invalid and not self.canceled:
             self.text.end()
 
 
-def complete(messages, maximum, temperature=0, top_p=1, emit=None):
+def complete(messages, maximum, temperature=0, top_p=1, emit=None, conn=None):
     if not isinstance(messages, list) or not messages or any(
         not isinstance(m, dict) or m.get("role") not in ("user", "assistant", "system")
         or not isinstance(m.get("content"), str) for m in messages
@@ -43,6 +63,8 @@ def complete(messages, maximum, temperature=0, top_p=1, emit=None):
         raise ValueError("Invalid generation limits")
     history = [{"role": m["role"], "content": m["content"]} for m in messages]
     with lock:
+        if disconnected(conn):
+            raise ConnectionError("Client disconnected")
         prompt = tokenizer.apply_chat_template(history, True)
         if tokenizer.encode(prompt, add_special_tokens=False).input_ids.size + maximum > limit:
             raise ValueError("Prompt and requested generation exceed context")
@@ -52,8 +74,10 @@ def complete(messages, maximum, temperature=0, top_p=1, emit=None):
         cfg.do_sample = temperature > 0
         if cfg.do_sample:
             cfg.temperature, cfg.top_p = temperature, top_p
-        guard = Guard(emit)
+        guard = Guard(emit, conn)
         result = pipeline.generate(prompt, [], cfg, guard)
+        if guard.canceled:
+            raise ConnectionError("Client disconnected")
         if guard.invalid or not result.texts or not result.texts[0].strip():
             raise RuntimeError("Invalid OpenVINO output")
         metrics = result.perf_metrics
@@ -62,6 +86,7 @@ def complete(messages, maximum, temperature=0, top_p=1, emit=None):
 
 
 class Chat(BaseHTTPRequestHandler):
+    timeout = 30
     streaming = False
 
     def reply(self, body, status=200):
@@ -113,7 +138,7 @@ class Chat(BaseHTTPRequestHandler):
 
             maximum = int(req.get("max_completion_tokens", req.get("max_tokens", 512)))
             text, usage = complete(req.get("messages"), maximum, float(req.get("temperature", 0)),
-                                   float(req.get("top_p", 1)), emit if stream else None)
+                                   float(req.get("top_p", 1)), emit if stream else None, self.connection)
             finish = "length" if usage["completion_tokens"] >= maximum else "stop"
             if stream:
                 self.event(dict(base, choices=[dict(index=0, delta={}, finish_reason=finish)]))
@@ -123,7 +148,7 @@ class Chat(BaseHTTPRequestHandler):
             else:
                 message = dict(role="assistant", content=text)
                 self.reply(dict(base, choices=[dict(index=0, message=message, finish_reason=finish)], usage=usage))
-        except ConnectionError:
+        except (ConnectionError, TimeoutError):
             return
         except Exception as exc:
             status = 400 if isinstance(exc, (ValueError, TypeError, OverflowError)) else 502

@@ -1,6 +1,7 @@
 package config
 
 import (
+	"fmt"
 	"strings"
 
 	"github.com/TheFancyRobot/FancyLM/internal/modellibrary"
@@ -32,9 +33,10 @@ func (c *Config) PolyStrataSource(id string) (polystrata.Model, string) {
 	return polystrata.Candidate(id, p.Path), polystrata.SourceMount(p.Path, engine.Volumes)
 }
 
-func (c *Config) applyPolyStrata(r *polystrata.Runtime) {
+func (c *Config) applyPolyStrata(library modellibrary.Library) error {
+	r := library.PolyStrata
 	if r == nil || r.Volume == "" {
-		return
+		return nil
 	}
 	for id, path := range r.Bindings {
 		model, mount := c.PolyStrataSource(id)
@@ -43,6 +45,12 @@ func (c *Config) applyPolyStrata(r *polystrata.Runtime) {
 			continue
 		}
 		m := c.Models[id]
+		if slots := library.Edits[id].Parallel; slots != nil && *slots != 1 {
+			return fmt.Errorf("%s: managed PolyStrata requires parallel to be 1", id)
+		}
+		if m.Placement.OpenVINOPath != "" {
+			return fmt.Errorf("%s: managed PolyStrata requires Qwen, incompatible with the Gemma openvinoPath export", id)
+		}
 		d := &DockerEngine{Image: polystrata.Image, Volumes: []string{r.Mount()}}
 		if !download {
 			d.Volumes = append([]string{mount}, d.Volumes...)
@@ -73,4 +81,5 @@ func (c *Config) applyPolyStrata(r *polystrata.Runtime) {
 		m.Capabilities.Context = context
 		c.Models[id] = m
 	}
+	return nil
 }

@@ -52,12 +52,15 @@ removes the ticket. A successful start holds the turn through readiness.
 
 1. [Inventory](../../internal/router/placement.go) combines physical GPU
    readings and live reservations. Memory released temporarily by an engine
-   remains reserved. A multi-GPU PolyStrata launch holds its cards together.
+   remains reserved. Admission also records the estimated memory already
+   used outside the router. The free-memory cap retains the largest such
+   estimate among the active workers on each card. A multi-GPU PolyStrata launch holds its cards together.
 2. [Selection](../../internal/placement/selection.go) evaluates compatible
    artifacts and runtime names. A saved pin restricts the candidate list.
    An automatic choice can prefer a plan with no eviction. The engine
    adapter returns arguments, environment, per-card needs and optional
-   victims. CPU plans have no GPU needs.
+   victims. Plans that depend on available host RAM are recomputed before
+   eviction. CPU plans have no GPU needs.
 3. Only idle whole workers are eligible. Sort by total reserved VRAM,
    breaking ties by oldest use. Revalidate the local victims on the event
    loop before stopping them. The optional cooperating worker endpoint is

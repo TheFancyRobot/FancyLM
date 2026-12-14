@@ -216,6 +216,27 @@ def available_ram_mib():
         return 0
 
 
+def checkpoint_files(weights):
+    # A run profile can list the first GGUF alone or repeat parts as --shard.
+    seen = set()
+    for path in weights:
+        if path in seen:
+            continue
+        split = re.fullmatch(r"(.+)-(\d{5})-of-(\d{5}\.gguf)", path.name, re.I)
+        if not split:
+            seen.add(path)
+            continue
+        count = int(split[3][:5])
+        if not 1 <= int(split[2]) <= count:
+            raise ValueError(f"invalid GGUF split filename: {path.name}")
+        for i in range(1, count + 1):
+            shard = path.with_name(f"{split[1]}-{i:05d}-of-{split[3]}")
+            if not shard.is_file() or not shard.stat().st_size:
+                raise ValueError(f"missing or empty GGUF shard: {shard.name}")
+            seen.add(shard)
+    return seen
+
+
 def polystrata_size_mib(profile, context):
     args = profile["args"]
     cwd = Path(profile.get("cwd") or ".")
@@ -241,7 +262,7 @@ def polystrata_size_mib(profile, context):
             weights.append(pack / "experts.bin")
     if not weights:
         raise ValueError("automatic PolyStrata placement needs --pack or --model, or set placement.gpuCount")
-    for path in set(weights + files("--draft-model") + files("--mtp")):
+    for path in checkpoint_files(weights + files("--draft-model") + files("--mtp")):
         if path.is_dir():
             size += sum(f.stat().st_size for f in path.rglob("*") if f.is_file())
         else:
@@ -299,6 +320,17 @@ def polystrata_plan(req):
         return selected
 
     return mapping, select, profile
+
+
+def cuda_mask(devices):
+    indices = [int(device[4:]) for device in devices]
+    inherited = os.environ.get("CUDA_VISIBLE_DEVICES")
+    if inherited is None:
+        return ",".join(map(str, indices))
+    mask = [entry.strip() for entry in inherited.split(",")]
+    if max(indices) >= len(mask) or not all(mask[i] and mask[i] != "-1" for i in indices):
+        raise ValueError("cannot resolve CUDA devices within the inherited visibility mask")
+    return ",".join(mask[i] for i in indices)
 
 
 def llama_devices(devices):
@@ -572,7 +604,7 @@ def engine_plan(req):
                         i = launch_args.index(flag)
                         del launch_args[i:i+2]
                 if visible is None:
-                    env["CUDA_VISIBLE_DEVICES"] = ",".join(d[4:] for d in devices)
+                    env["CUDA_VISIBLE_DEVICES"] = cuda_mask(devices)
                 launch_args += ["--jinja", "-fa", "on", "--swa-compress"]
                 if drafting:
                     launch_args += ["--spec-type", "mtp:n_max=4", "-ngld", "999"]
@@ -741,7 +773,15 @@ def propose(req):
         relevant = []
         for worker in reversed(victims):
             needs = worker["needs"]
-            if worker["model"] in owners or any(needs.get(k, 0) > v for k, v in slack.items()):
+            keep = worker["model"] in owners or any(needs.get(k, 0) > v for k, v in slack.items())
+            if not keep and model["engine"] == "polystrata":
+                # A per-card margin is insufficient for profiles with a larger
+                # reserve or an aggregate weight budget across the split.
+                trial = [dict(d, freeMiB=min(d["totalMiB"], selected[d["id"]] + req["margin"]
+                              + slack[d["id"]] - needs.get(d["id"], 0)))
+                         for d in eligible if d["id"] in selected]
+                keep = len(select(trial)) != len(selected)
+            if keep:
                 relevant.append(worker["model"])
             else:
                 for key in slack:

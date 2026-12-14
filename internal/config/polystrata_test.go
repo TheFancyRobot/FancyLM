@@ -40,6 +40,10 @@ models:
 	cfg, err = LoadCatalog(path, "", lib)
 	require.NoError(t, err)
 	require.Equal(t, context, cfg.Models["local"].Placement.Context)
+	slots := 2
+	lib.Edits["local"] = modellibrary.ModelEdit{Parallel: &slots}
+	_, err = LoadCatalog(path, "", lib)
+	require.ErrorContains(t, err, "requires parallel to be 1")
 	r.Bindings = nil
 	lib.Edits = nil
 	cfg, err = LoadCatalog(path, "", lib)
@@ -48,4 +52,13 @@ models:
 	require.Equal(t, "llama.cpp", cfg.Models["local"].Placement.Engine)
 	require.Equal(t, 262144, cfg.Models["local"].Placement.Context)
 	require.Equal(t, []string{"LLAMA_ARG_BATCH=512"}, cfg.Models["local"].Env)
+}
+
+func TestConfig_PolyStrataRejectsOpenVINOExport(t *testing.T) {
+	source := "/models/" + polystrata.Filename
+	cfg := Config{GPUPlacement: GPUPlacement{Docker: map[string]DockerEngine{"llama.cpp": {Volumes: []string{"/srv:/models:ro"}}}}, Models: map[string]ModelConfig{
+		"chat": {Placement: &ModelPlacement{Path: source, OpenVINOPath: "/gemma/openvino_language_model.xml"}},
+	}}
+	err := cfg.applyPolyStrata(modellibrary.Library{PolyStrata: &polystrata.Runtime{Volume: "installed", Bindings: map[string]string{"chat": source}}})
+	require.ErrorContains(t, err, "openvinoPath")
 }

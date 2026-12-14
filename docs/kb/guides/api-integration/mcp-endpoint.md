@@ -90,8 +90,10 @@ from, which keeps names unique once FancyLM starts proxying other MCP servers.
 `config__get_config` returns the *effective* config: defaults filled in, `${env.*}`
 and macro references already expanded. `apiKeys`, `peers.<id>.apiKey`, secret-looking
 `cmd`/`env` arguments, and any recognizable credential token are replaced with
-`[REDACTED]` before the result leaves the server. It is what lets an agent give advice
-about the setup actually in front of it.
+`[REDACTED]` before the result leaves the server. For a model edited through
+the advanced YAML editor, the model ID remains visible and its entire
+configuration becomes `[protected model configuration]`. This happens before
+query evaluation because private values can appear in any field.
 
 The `query` argument is a [jq](https://jqlang.org/manual/) expression, evaluated by
 [gojq](https://github.com/itchyny/gojq), so a client asks for exactly what it needs

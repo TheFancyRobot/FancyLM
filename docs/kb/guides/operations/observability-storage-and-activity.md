@@ -3,8 +3,8 @@ title: Observability, storage and Activity
 summary: Use logs, metrics, captures and the Activity view to diagnose requests and retain useful history.
 category: guides
 tags: [operations, logs, metrics, activity, captures, stdout, http, realtime, websocket]
-config_keys: [logLevel, logToStdout, metricsMaxInMemory, captureBuffer, store.path, store.persistCaptures]
-updated: 2026-11-03
+config_keys: [logTimeFormat, ui.activity.session_id, logLevel, logToStdout, metricsMaxInMemory, captureBuffer, store.path, store.persistCaptures]
+updated: 2026-12-14
 ---
 
 # Observability, storage and Activity
@@ -15,11 +15,20 @@ process and proxy failures, and metrics for trends. `metricsMaxInMemory` and
 memory cost is acceptable.
 
 ```yaml
+ui:
+  activity:
+    session_id: ["X-Session-ID", "X-Litellm-Session-Id"]
+logTimeFormat: rfc3339
 logLevel: debug
 logToStdout: "proxy,http"
 metricsMaxInMemory: 1000
 captureBuffer: 100
 ```
+
+Set `logTimeFormat` to `rfc3339` to correlate logs across hosts. The
+default empty string omits the timestamp. Activity checks the configured
+session headers in order. If requests appear under different sessions,
+check that the client sends a consistent ID and the proxy forwards it.
 
 ## Hipfire request metrics
 

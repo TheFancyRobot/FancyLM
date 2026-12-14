@@ -55,20 +55,28 @@ func (s *Server) setupModels(r *polystrata.Runtime) []setupModel {
 }
 
 func inspectSetup(ctx context.Context, r *polystrata.Runtime, models []setupModel) error {
-	var inputs []polystrata.Model
-	var mounts []string
-	for _, m := range models {
-		inputs = append(inputs, m.Model)
-		if m.Mount != "" {
-			mounts = append(mounts, m.Mount)
-		}
-	}
-	files, err := r.Run(ctx, "inspect", inputs, mounts, func(string) {})
-	if err != nil {
-		return err
-	}
+	// Engines may bind different host paths at the same destination.
+	// Inspect each group in its own container to preserve source identity.
+	groups := make(map[string][]int)
 	for i, m := range models {
-		models[i].Files = files[m.Key]
+		groups[m.Mount] = append(groups[m.Mount], i)
+	}
+	for mount, indices := range groups {
+		var inputs []polystrata.Model
+		var mounts []string
+		if mount != "" {
+			mounts = []string{mount}
+		}
+		for _, i := range indices {
+			inputs = append(inputs, models[i].Model)
+		}
+		files, err := r.Run(ctx, "inspect", inputs, mounts, func(string) {})
+		if err != nil {
+			return err
+		}
+		for _, i := range indices {
+			models[i].Files = files[models[i].Key]
+		}
 	}
 	return nil
 }

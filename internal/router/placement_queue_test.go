@@ -85,3 +85,9 @@ func TestPlacement_SharedReservationsRespectLowerReading(t *testing.T) {
 	require.Equal(t, 3000, cards[0].Free)
 	require.Equal(t, 100, cards[1].Free)
 }
+
+func TestPlacement_ExternalUsageDuringRestart(t *testing.T) {
+	cards := []placement.Card{{ID: "a", Total: 10000, Free: 8000}}
+	reserveLaunches(cards, map[string]*placement.Launch{"busy": {Needs: map[string]int{"a": 6000}, ExternalMiB: map[string]int{"a": 2000}}})
+	require.Equal(t, 2000, cards[0].Free)
+}

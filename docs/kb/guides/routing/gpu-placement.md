@@ -3,7 +3,7 @@ title: Dynamic GPU placement
 summary: Configure a model once, choose cards from live free memory, and inspect worker assignments and idle timeouts.
 category: guides
 tags: [routing, gpu, placement, vram, moe, offload, polystrata, mtp, llama.cpp, vllm, sglang]
-config_keys: [engines, models.*.placement.openvinoPath, models.*.placement.gguf, models.*.placement.draftModel, models.*.placement.mtp, models.*.placement.ikMtp, models.*.placement.polystrataMtp, models.*.placement.hybrid, models.*.placement.ramMiB, models.*.placement.expertCacheMiB, models.*.env, models.*.placement.context, models.*.placement.parallel, models.*.placement.engine, models.*.placement.gpuCount, models.*.placement.minGpuCount, models.*.placement.vramMiB, gpuPlacement.devices, gpuPlacement, gpuPlacement.waitSeconds, gpuPlacement.idleWorkerURL, gpuPlacement.docker, models.*.placement, globalTTL, models.*.ttl]
+config_keys: [gpuPlacement.simulatedGPUs, models.*.placement.simulatedMiB, engines, models.*.placement.openvinoPath, models.*.placement.gguf, models.*.placement.draftModel, models.*.placement.mtp, models.*.placement.ikMtp, models.*.placement.polystrataMtp, models.*.placement.hybrid, models.*.placement.ramMiB, models.*.placement.expertCacheMiB, models.*.env, models.*.placement.context, models.*.placement.parallel, models.*.placement.engine, models.*.placement.gpuCount, models.*.placement.minGpuCount, models.*.placement.vramMiB, gpuPlacement.devices, gpuPlacement, gpuPlacement.waitSeconds, gpuPlacement.idleWorkerURL, gpuPlacement.docker, models.*.placement, globalTTL, models.*.ttl]
 updated: 2026-12-14
 ---
 
@@ -76,6 +76,15 @@ gpuPlacement:
 
 For a CPU-only trial use `docs/fancylm-demo.yaml` with `make demo`. Every model in that instance uses the simulated adapter. The profile disables hardware discovery and monitoring.
 
+## Test placement without hardware
+
+Run `make demo` from the repository root to try the
+[simulated catalog](../../../fancylm-demo.yaml). The two entries in
+`gpuPlacement.simulatedGPUs: [8192, 8192]` represent two 8 GiB cards.
+The large worker requests `simulatedMiB: 12288` and must span both.
+Use this to check queueing and unloading. It cannot predict inference speed.
+Keep simulated and physical workers in separate instances.
+
 ## Run a GGUF larger than free VRAM
 
 For llama.cpp generation, FancyLM first checks GPU-only splits. If none fit,
@@ -124,122 +133,6 @@ check socket access. Manage native executables on the host.
 Set `FANCYLM_MODEL_EDITOR_KEY` to restrict changes. **Remove tag** requires
 the key and an unused, explicitly tagged image. Other applications sharing
 the Docker host may also use that tag.
-
-## Install PolyStrata from Models
-
-Open **Models → Inference engines → PolyStrata** on the Linux x86-64 Docker router. Setup
-needs Docker socket access and fresh GPU readings. It recognizes matching
-V620, selected Radeon RX 6000, 7900 and 9070 cards and NVIDIA GPUs. The
-router and worker need access to the same Docker daemon. Keep the dashboard
-on a trusted network. Set `FANCYLM_MODEL_EDITOR_KEY` to restrict changes
-to operators who enter that key. Installation starts only on request.
-
-1. Select **Install runtime**. FancyLM checks the pinned frontend and engine
-   archives and installs the Python dependencies in a separate Docker volume.
-2. Select **Prepare model** for an existing Qwen3.8 Flash Next UD-Q4_K_XL
-   llama.cpp entry. The four original GGUF shards must be visible under a
-   configured Docker model mount. FancyLM looks for `mtp/rt` next to the
-   first shard and fetches missing draft tensors from Qwen on Hugging Face.
-   Alternatively, use **Download** for a separate managed copy. Allow
-   111.3 GB for the weights plus space for the runtime, a 1.5 GB pack
-   and about 6 GB for MTP conversion.
-3. Once local workers have unloaded, select **Check again**, then **Use
-   PolyStrata**. The model starts on demand with text input, MTP, one slot
-   and automatic placement. The default context is 131,072 tokens. Explicit
-   context overrides remain in effect. Use **Configure** for context and
-   GPU settings. The dashboard saves the selection in the model library.
-
-Use **Restore llama.cpp** on a local entry or **Disable** on a managed
-download before removing or updating the runtime. Updates use the version
-shipped with FancyLM and copy prepared files to a new volume. Leave enough
-space for both copies. **Remove** deletes managed downloads and packs
-along with the runtime. Original model files and manually configured
-PolyStrata profiles are independent.
-
-If setup shows no cards, check Docker access and idle GPU monitoring.
-When a shard is missing, check the mount and the original shard names.
-A failed installation leaves the previous installation selected.
-
-## Start PolyStrata on demand
-
-Use a working [PolyStrata run profile](https://github.com/simplexai-labs/PolyStrata/blob/main/docs/UNSLOTH_Q4.md).
-FancyLM starts the Python server on the first request and supplies the port
-and GPU ordinals. The worker keeps its split until unload or eviction.
-
-```yaml
-healthCheckTimeout: 600
-gpuPlacement:
-  reserveMiB: 1024
-  waitSeconds: 180
-models:
-  qwen-mtp:
-    ttl: 300
-    unloadTimeout: 45
-    placement:
-      engine: polystrata
-      executable: /opt/PolyStrata/terminal/serve/server.py
-      python: /opt/PolyStrata/terminal/.venv/bin/python
-      path: /models/qwen-mtp.json
-      context: 16384
-```
-
-At each cold start FancyLM matches HIP or CUDA ordinals to fresh PCI readings.
-It prefers the least busy cards and takes the smallest split estimated to
-hold the pack or GGUF, draft weights and a 32 KiB per token context allowance.
-If the available cards fall short, it uses all eligible cards when the
-estimated overflow fits available host RAM with 16 GiB left over. Otherwise
-it tries idle reclamation and waits up to `waitSeconds`. Cache and workspace
-sizes vary by engine, so verify the split under load.
-
-In **Models → Configure → PolyStrata GPU placement**, choose **Automatic**,
-**Fixed count** or **Range**. Blank VRAM uses automatic sizing. Save settings
-to apply the change on the next load. Dashboard choices survive restarts
-and replace the three YAML split fields together. Select **Use configured
-settings** to restore the YAML defaults.
-
-Optional overrides under `placement` work independently.
-
-- Set `gpuCount: 3` for exactly three cards. Add `minGpuCount: 2` to
-  prefer three and accept two. A count override bypasses model and RAM sizing.
-- Set only `minGpuCount: 2` to keep automatic sizing with a two-card floor.
-- Set `vramMiB: 29000` to require 29,000 MiB plus `reserveMiB` on each
-  card. By default the two together require nearly the whole card, leaving
-  up to 1 GiB for existing usage.
-
-If discovery fails or you want to restrict devices, set
-`gpuPlacement.devices.polystrata` to a map such as
-`{"pci:0000:03:00.0": "3", "pci:0000:43:00.0": "2"}` using worker ordinals.
-
-Keep the automatic layer split and match `--max-context` to `placement.context`.
-For a pack with MTP use `--mtp` and `--spec` of at least 2. For strata-poly
-use `--model` and include `--draft-model` for a separate draft GGUF.
-Use one serving slot, absolute paths and a writable log location. Leave
-GPU roles, visibility masks, replicas, lazy loading, model switching and
-`user_args` unset. Keep the model ID in sync with `model_name` if strict
-matching is enabled. In Docker, use `gpuPlacement.docker.polystrata` with
-Python, the server dependencies, engine, pack, shards and draft files
-available inside the worker. The server starts offline.
-
-For HIP packs with MTP split across Radeon Pro V620 cards, FancyLM uses
-coherent host memory and GPU stores for verification. It disables the
-all-resident verification shortcut and enables stall tracing. This can
-reduce throughput. If a request stalls, check the PolyStrata log for the
-last verification step. Explicit profile `env` or worker environment values
-for `STRATA_VERIFY_COHERENT`, `STRATA_DOORBELL_STORE`,
-`STRATA_VERIFY_ALL_RESIDENT` and `STRATA_VERIFY_TRACE` take precedence.
-
-If [PolyStrata](https://github.com/simplexai-labs/PolyStrata) already serves
-the model, configure a [peer](../connectivity/remote-peers.md) instead.
-For two native services on one host, run FancyLM on a different port and
-use PolyStrata's default address below. In Docker, use an address reachable
-from the router container. PolyStrata manages its own memory and lifetime.
-
-```yaml
-peers:
-  polystrata:
-    proxy: http://127.0.0.1:8080
-    models: ["add .*"]
-```
 
 ## Docker-managed engines
 
@@ -301,6 +194,10 @@ missing there.
 
 ## Automatic engine selection
 
+See [PolyStrata setup and GPU splits](polystrata.md) for managed weights
+and manual run profiles. See [OpenVINO on Intel CPUs](openvino.md) for
+the supported CPU export and a complete CPU-only configuration.
+
 On a cold start, FancyLM checks configured runtimes against fresh GPU readings and probes memory before evicting an idle worker. A prepared PolyStrata binding takes priority on ROCm. CUDA prefers llama.cpp. Ordinary GGUF models use llama.cpp. OpenVINO requires a configured IR export. Select ik_llama.cpp manually. A named engine in YAML pins that runtime until overridden.
 
 ```yaml
@@ -321,47 +218,10 @@ Under **Context and model configuration**, set MTP separately for each engine. A
 
 For optional ik_llama.cpp, configure a named engine with `type: ik_llama.cpp`, Python 3 and `/app/llama-server` in the image. Use identical mounts and accelerator visibility to `gpuPlacement.docker.llama.cpp`. The fork uses the latter's fitter as an estimate, reserves the selected cards and enables sliding-window compression. Use single-slot generation. Estimates can differ between builds.
 
-## Intel CPU text chat with OpenVINO
-
-Build the pinned worker on the Docker host from the repository root with
-`docker build -f docker/openvino-cpu.Containerfile -t local/fancylm-openvino:2026.5.1 .`.
-Mount the complete Gemma 4 E2B IT QAT INT4 export, including tokenizers and metadata.
-The router container needs access to the Docker socket. A CPU-only setup can use
-the system monitor alone.
-
-```yaml
-performance:
-  monitors: [{use: sysmon}]
-routing: {router: {use: gpu}}
-healthCheckTimeout: 150
-engines:
-  intel:
-    type: openvino
-    image: local/fancylm-openvino:2026.5.1
-    volumes: ["/data/models/gemma-4-e2b-it-qat-int4-ov:/model:ro"]
-models:
-  gemma:
-    placement:
-      engine: auto
-      path: /model/openvino_language_model.xml
-      context: 131072
-```
-
-For a GPU model, keep its GPU monitor and llama.cpp GGUF path. Add
-`openvinoPath: /model/openvino_language_model.xml` under its placement only
-when the export is for the same model. You are responsible for matching
-the weights. Automatic selection tries a GPU fit first, then CPU before
-evicting idle GPU workers. With no fresh GPU readings it can use CPU directly.
-Pin the engine in model settings to require one runtime on the next load.
-
-Use one slot and plain text requests to `/v1/chat/completions`. Tools, images
-and structured output are unsupported. The context setting caps prompt and
-generation together at up to 131072 tokens. Long prompts may exhaust the worker
-memory limit. A low host RAM estimate delays admission. An incompatible CPU,
-export or runtime fails the probe. The worker checks a known answer before
-serving and reports an error if generation emits padding. Keep OpenVINO,
-GenAI and tokenizers together at 2026.5.1. Older versions produced truncated
-answers in testing.
+For ik_llama.cpp, CUDA device numbers refer to the devices visible to the
+worker. With `CUDA_VISIBLE_DEVICES=3,1`, selecting `CUDA0` selects host
+device 3. Keep the fitter and worker masks identical. An index outside
+the mask fails placement.
 
 ## Named Docker engines
 

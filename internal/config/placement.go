@@ -273,6 +273,9 @@ func (c *Config) preparePlacement() error {
 				return fmt.Errorf("%s: OpenVINO requires an absolute openvino_language_model.xml path, one text slot and context up to 131072", id)
 			}
 		}
+		if !sim && !p.CPUOnly {
+			c.Performance.DisableIdlePause = true
+		}
 		needsGPU = needsGPU || (!p.CPUOnly && (p.OpenVINOPath == "" || (!p.Auto && p.Engine != "llama.cpp")))
 		if p.GGUF != "" && (family != "polystrata" || !strings.HasSuffix(strings.ToLower(p.GGUF), ".gguf")) {
 			return fmt.Errorf("%s: gguf requires a PolyStrata profile and a .gguf source", id)
@@ -341,7 +344,6 @@ func (c *Config) preparePlacement() error {
 		if c.Performance.Disabled {
 			return fmt.Errorf("GPU placement requires performance monitoring")
 		}
-		c.Performance.DisableIdlePause = true
 		if len(c.Performance.Monitors) > 0 {
 			liveGPU := false
 			for _, mon := range c.Performance.Monitors {

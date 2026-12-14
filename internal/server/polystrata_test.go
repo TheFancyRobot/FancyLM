@@ -5,6 +5,9 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -54,4 +57,22 @@ func TestServer_PolyStrataLifecycleGuards(t *testing.T) {
 	got, err := st.ModelLibrary(t.Context())
 	require.NoError(t, err)
 	require.Empty(t, got.PolyStrata.Bindings)
+}
+
+func TestServer_InspectSeparateMounts(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses executable script")
+	}
+	dir := t.TempDir()
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "docker"), []byte(`#!/usr/bin/env python3
+import json,sys
+assert sum(arg.endswith(":/models:ro") for arg in sys.argv)==1
+print(json.dumps({m["key"]:{"shards":4} for m in json.load(sys.stdin)["models"]}))
+`), 0700))
+	models := []setupModel{{Model: polystrata.Candidate("one", "/models/model.gguf"), Mount: "/one:/models:ro"}, {Model: polystrata.Candidate("two", "/models/model.gguf"), Mount: "/two:/models:ro"}}
+	require.NoError(t, inspectSetup(t.Context(), &polystrata.Runtime{Volume: "test"}, models))
+	for _, m := range models {
+		require.Equal(t, 4, m.Files.Shards)
+	}
 }

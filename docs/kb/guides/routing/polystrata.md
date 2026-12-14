@@ -1,0 +1,135 @@
+---
+title: PolyStrata on demand
+summary: Install an optional runtime, prepare weights and control the GPU split for a single worker.
+category: guides
+tags: [polystrata, mtp, gpu, placement, draft, shards]
+config_keys: [gpuPlacement.docker, gpuPlacement.devices, gpuPlacement.reserveMiB, gpuPlacement.waitSeconds, models.*.placement, models.*.placement.gpuCount, models.*.placement.minGpuCount, models.*.placement.vramMiB, models.*.placement.polystrataMtp]
+updated: 2026-12-14
+---
+
+# PolyStrata on demand
+
+## Install PolyStrata from Models
+
+Open **Models → Inference engines → PolyStrata** on the Linux x86-64 Docker router. Setup
+needs Docker socket access and fresh GPU readings. It recognizes matching
+V620, selected Radeon RX 6000, 7900 and 9070 cards and NVIDIA GPUs. The
+router and worker need access to the same Docker daemon. Keep the dashboard
+on a trusted network. Set `FANCYLM_MODEL_EDITOR_KEY` to restrict changes
+to operators who enter that key. Installation starts only on request.
+
+1. Select **Install runtime**. FancyLM checks the pinned frontend and engine
+   archives and installs the Python dependencies in a separate Docker volume.
+2. Select **Prepare model** for an existing Qwen3.8 Flash Next UD-Q4_K_XL
+   llama.cpp entry. The four original GGUF shards must be visible under a
+   configured Docker model mount. FancyLM looks for `mtp/rt` next to the
+   first shard and fetches missing draft tensors from Qwen on Hugging Face.
+   Alternatively, use **Download** for a separate managed copy. Allow
+   111.3 GB for the weights plus space for the runtime, a 1.5 GB pack
+   and about 6 GB for MTP conversion.
+3. Once local workers have unloaded, select **Check again**, then **Use
+   PolyStrata**. The model starts on demand with text input, MTP, one slot
+   and automatic placement. The default context is 131,072 tokens. Explicit
+   context overrides remain in effect. Use **Configure** for context and
+   GPU settings. Clear any dashboard parallelism override above one before
+   switching. The dashboard saves the selection in the model library.
+
+Use **Restore llama.cpp** on a local entry or **Disable** on a managed
+download before removing or updating the runtime. Updates use the version
+shipped with FancyLM and copy prepared files to a new volume. Leave enough
+space for both copies. **Remove** deletes managed downloads and packs
+along with the runtime. Original model files and manually configured
+PolyStrata profiles are independent.
+
+If setup shows no cards, check Docker access and idle GPU monitoring.
+When a shard is missing, check the mount and the original shard names.
+A failed installation leaves the previous installation selected.
+
+## Start PolyStrata on demand
+
+Use a working [PolyStrata run profile](https://github.com/simplexai-labs/PolyStrata/blob/main/docs/UNSLOTH_Q4.md).
+FancyLM starts the Python server on the first request and supplies the port
+and GPU ordinals. The worker keeps its split until unload or eviction.
+
+```yaml
+healthCheckTimeout: 600
+gpuPlacement:
+  reserveMiB: 1024
+  waitSeconds: 180
+models:
+  qwen-mtp:
+    ttl: 300
+    unloadTimeout: 45
+    placement:
+      engine: polystrata
+      executable: /opt/PolyStrata/terminal/serve/server.py
+      python: /opt/PolyStrata/terminal/.venv/bin/python
+      path: /models/qwen-mtp.json
+      context: 131072
+```
+
+For a split GGUF, point the run profile at the first file, for example
+`chat-00001-of-00004.gguf`. Place every numbered part in that directory.
+FancyLM counts each shard once and rejects missing or empty parts. Check
+both the main checkpoint and any separate draft if the worker fails to start.
+
+At each cold start FancyLM matches HIP or CUDA ordinals to fresh PCI readings.
+It prefers the least busy cards and takes the smallest split estimated to
+hold the pack or GGUF, draft weights and a 32 KiB per token context allowance.
+If the available cards fall short, it uses all eligible cards when the
+estimated overflow fits available host RAM with 16 GiB left over. Otherwise
+it tries idle reclamation and waits up to `waitSeconds`. Cache and workspace
+sizes vary by engine, so verify the split under load.
+
+In **Models → Configure → PolyStrata GPU placement**, choose **Automatic**,
+**Fixed count** or **Range**. Blank VRAM uses automatic sizing. Save settings
+to apply the change on the next load. Dashboard choices survive restarts
+and replace the three YAML split fields together. Select **Use configured
+settings** to restore the YAML defaults.
+
+Optional overrides under `placement` work independently.
+
+- Set `gpuCount: 3` for exactly three cards. Add `minGpuCount: 2` to
+  prefer three and accept two. A count override bypasses model and RAM sizing.
+- Set only `minGpuCount: 2` to keep automatic sizing with a two-card floor.
+- Set `vramMiB: 29000` to require 29,000 MiB plus `reserveMiB` on each
+  card. By default the two together require nearly the whole card, leaving
+  up to 1 GiB for existing usage.
+
+If discovery fails or you want to restrict devices, set
+`gpuPlacement.devices.polystrata` to a map such as
+`{"pci:0000:03:00.0": "3", "pci:0000:43:00.0": "2"}` using worker ordinals.
+
+Keep the automatic layer split and match `--max-context` to `placement.context`.
+For a pack with MTP use `--mtp` and `--spec` of at least 2. For strata-poly
+use `--model` and include `--draft-model` for a separate draft GGUF.
+Use one serving slot, absolute paths and a writable log location. Leave
+GPU roles, visibility masks, replicas, lazy loading, model switching and
+`user_args` unset. Keep the model ID in sync with `model_name` if strict
+matching is enabled. In Docker, use `gpuPlacement.docker.polystrata` with
+Python, the server dependencies, engine, pack, shards and draft files
+available inside the worker. The server starts offline.
+
+For HIP packs with MTP split across Radeon Pro V620 cards, FancyLM uses
+coherent host memory and GPU stores for verification. It disables the
+all-resident verification shortcut and enables stall tracing. This can
+reduce throughput. If a request stalls, check the PolyStrata log for the
+last verification step. Explicit profile `env` or worker environment values
+for `STRATA_VERIFY_COHERENT`, `STRATA_DOORBELL_STORE`,
+`STRATA_VERIFY_ALL_RESIDENT` and `STRATA_VERIFY_TRACE` take precedence.
+
+If [PolyStrata](https://github.com/simplexai-labs/PolyStrata) already serves
+the model, configure a [peer](../connectivity/remote-peers.md) instead.
+For two native services on one host, run FancyLM on a different port and
+use PolyStrata's default address below. In Docker, use an address reachable
+from the router container. PolyStrata manages its own memory and lifetime.
+
+```yaml
+peers:
+  polystrata:
+    proxy: http://127.0.0.1:8080
+    models: ["add .*"]
+```
+
+See [automatic engine selection](gpu-placement.md#automatic-engine-selection)
+for runtime priority and per-model overrides.

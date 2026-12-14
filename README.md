@@ -165,10 +165,10 @@ Build FancyLM with `make native`. The dashboard is embedded in the binary. Insta
 | vLLM or SGLang | Local dense, unquantized Llama, Mistral, Qwen2, or Qwen3 safetensors checkpoints | A Linux Python environment with PyTorch and the selected engine. Multi-GPU workers use tensor parallelism on matching cards. |
 
 For an optional runtime, check its artifact and hardware requirements first.
-[PolyStrata](docs/kb/guides/routing/gpu-placement.md#install-polystrata-from-models)
+[PolyStrata](docs/kb/guides/routing/polystrata.md)
 uses a prepared model and runtime. ik_llama.cpp requires a named Docker
 engine and explicit selection. For CPU-only text chat, see
-[OpenVINO](docs/kb/guides/routing/gpu-placement.md#intel-cpu-text-chat-with-openvino).
+[OpenVINO](docs/kb/guides/routing/openvino.md).
 
 Directory-discovered workers use the service’s environment to find `llama-server` or `python3`. If Python engines live in separate virtual environments, a YAML model entry can select the interpreter with `placement.python`.
 

@@ -377,3 +377,26 @@ printf 'CUDA0 373 48 615\n'
 		})
 	}
 }
+
+func TestPlacement_RecheckRAMBeforeEviction(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses POSIX shell")
+	}
+	dir := t.TempDir()
+	python := filepath.Join(dir, "python")
+	t.Setenv("PROBE_LOG", filepath.Join(dir, "calls"))
+	require.NoError(t, os.WriteFile(python, []byte(`#!/bin/sh
+echo called >> "$PROBE_LOG"
+echo '{"needs":{"a":1},"argv":["x"],"evict":["idle"]}'
+`), 0700))
+	mc := config.ModelConfig{Proxy: "http://localhost:18100", Placement: &config.ModelPlacement{Engine: "llama.cpp", Python: python, Path: "/chat.gguf"}}
+	var p Planner
+	for range 2 {
+		l, err := p.Propose(t.Context(), config.GPUPlacement{}, "chat", mc, []Card{{ID: "a", Total: 100, Free: 50}}, nil)
+		require.NoError(t, err)
+		require.NotNil(t, l)
+	}
+	calls, err := os.ReadFile(os.Getenv("PROBE_LOG"))
+	require.NoError(t, err)
+	require.Equal(t, "called\ncalled\n", string(calls))
+}
