@@ -253,3 +253,57 @@ malformed`
 	usage := cudaProcessMemory(cudaProcesses(output), []string{"12", "34"}, []string{"pci:0000:02:00.0", "pci:0000:03:00.0"})
 	require.Equal(t, map[string]int{"pci:0000:02:00.0": 114, "pci:0000:03:00.0": 16}, usage)
 }
+
+func TestPlacement_ServerFitAdmission(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("fit probe uses a POSIX executable")
+	}
+	fit := filepath.Join(t.TempDir(), "fit")
+	require.NoError(t, os.WriteFile(fit, []byte(`#!/bin/sh
+if [ "$1" = --help ]; then
+    [ "$FIT_MODE" = legacy ] || printf '%s\n' '  --fit-server-print    print server memory'
+    exit 0
+fi
+for arg do
+    if [ "$arg" = --fit-server-print ]; then
+        [ "$FIT_MODE" != unsupported ] || exit 2
+        printf 'CUDA0 373 48 79\n'
+        exit 0
+    fi
+done
+printf 'CUDA0 373 48 615\n'
+`), 0700))
+	const cardID = "pci:0000:02:00.0"
+	cfg := config.GPUPlacement{ReserveMiB: 1024, Devices: map[string]map[string]string{"llama.cpp": {cardID: "CUDA0"}}}
+	for _, tc := range []struct {
+		mode string
+		env  string
+		want int
+	}{
+		{"supported", "", 631},
+		{"legacy", "", 1167},
+		{"unsupported", "", 1167},
+		{"supported", "LLAMA_ARG_SPEC_TYPE=ngram-simple", 1167},
+	} {
+		t.Run(tc.mode+tc.env, func(t *testing.T) {
+			model := config.ModelConfig{
+				Proxy: "http://localhost:18100", Env: []string{"FIT_MODE=" + tc.mode},
+				Placement: &config.ModelPlacement{Engine: "llama.cpp", FitExecutable: fit, Path: "chat.gguf", Context: 4096, Parallel: 1},
+			}
+			if tc.env != "" {
+				model.Env = append(model.Env, tc.env)
+			}
+			var planner Planner
+			propose := func(free int) *Launch {
+				launch, err := planner.Propose(t.Context(), cfg, "chat", model, []Card{{ID: cardID, Free: free}}, nil)
+				require.NoError(t, err)
+				return launch
+			}
+			launch := propose(3000)
+			require.NotNil(t, launch)
+			require.Equal(t, tc.want, launch.Needs[cardID])
+			require.Equal(t, tc.want < 1800-1024, propose(1800) != nil)
+			require.Nil(t, propose(1500))
+		})
+	}
+}
