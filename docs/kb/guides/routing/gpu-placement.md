@@ -50,6 +50,8 @@ If another worker manager shares the cards, set `gpuPlacement.idleWorkerURL` to 
 
 For llama.cpp on CUDA, admission adds a 128 MiB runtime allowance per selected card before applying the configured free-memory reserve. After the worker passes its health check, FancyLM can use `nvidia-smi` to show the memory attributed to that worker at startup. This includes its allocated compute buffers and CUDA runtime memory. The Models page labels the value **at load**. The placement API includes it as `startupVramMiB` alongside the admission estimate in `cards`. Usage can grow during requests. If per-process telemetry is unavailable, the page shows the estimate.
 
+When the driver reports container-local process IDs, the router also needs `nvidia-smi` access to the worker's GPU to verify the measurement.
+
 ```yaml
 gpuPlacement:
   devices:

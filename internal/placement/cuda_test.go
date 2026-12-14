@@ -8,16 +8,14 @@ import (
 
 func TestPlacement_CUDAPIDNamespaces(t *testing.T) {
 	cards := []string{"pci:0000:02:00.0"}
-	const dockerTop = "PID\n7001\n7002\n"
-	const namespace = "1 2 3"
-	const hostRows = "7002, 00000000:02:00.0, 114\n3, 00000000:02:00.0, 900"
-	const localRows = "2, 00000000:02:00.0, 112"
-	require.Equal(t, 114, cudaContainerMemory(hostRows, dockerTop, namespace, cards)[cards[0]])
-	require.Equal(t, 112, cudaContainerMemory(localRows, dockerTop, namespace, cards)[cards[0]])
-	require.Empty(t, cudaContainerMemory(hostRows, "", namespace, cards))
-	require.Empty(t, cudaContainerMemory(hostRows, "PID\n8001\n8002\n", namespace, cards))
-	const collision = "2, 00000000:02:00.0, 900\n3, 00000000:02:00.0, [N/A]"
-	require.Empty(t, cudaContainerMemory(collision, "PID\n3\n7002\n", namespace, cards))
+	localPIDs := []string{"1", "2", "3"}
+	initial := cudaProcesses("2, 00000000:02:00.0, 112")
+	confirmed := cudaProcesses("2, 00000000:02:00.0, 114")
+	collision := cudaProcesses("2, 00000000:02:00.0, [N/A]")
+	require.Equal(t, 114, cudaNamespaceMemory(initial, confirmed, nil, localPIDs, cards, cards)[cards[0]])
+	require.Empty(t, cudaNamespaceMemory(initial, confirmed, collision, localPIDs, cards, cards))
+	require.Empty(t, cudaNamespaceMemory(initial, confirmed, nil, localPIDs, nil, cards))
+	require.Empty(t, cudaNamespaceMemory(initial, nil, nil, localPIDs, cards, cards))
 }
 
 func TestPlacement_CUDANativeWrapper(t *testing.T) {

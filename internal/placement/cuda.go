@@ -20,33 +20,75 @@ func (l *Launch) MeasureCUDAStartup(ctx context.Context, pid int, container stri
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	args := []string{"nvidia-smi", "--query-compute-apps=pid,gpu_bus_id,used_gpu_memory", "--format=csv,noheader,nounits"}
-	if container != "" {
-		// Query within the worker for drivers that filter processes by PID namespace.
-		args = append([]string{"docker", "exec", container, l.docker.python, "-c", `
-import os, sys
-print(" ".join(pid for pid in os.listdir("/proc") if pid.isdecimal()), flush=True)
-os.execvp(sys.argv[1], sys.argv[1:])
-`}, args...)
-	}
-	out, err := exec.CommandContext(ctx, args[0], args[1:]...).Output()
-	if err != nil {
-		return
-	}
-	output := string(out)
 	var usage map[string]int
 	if container != "" {
-		line, rows, _ := strings.Cut(output, "\n")
-		top, err := exec.CommandContext(ctx, "docker", "top", container, "-eo", "pid").Output()
+		usage = l.cudaDockerMemory(ctx, container, args)
+	} else {
+		out, err := exec.CommandContext(ctx, args[0], args[1:]...).Output()
 		if err != nil {
 			return
 		}
-		usage = cudaContainerMemory(rows, string(top), line, l.CUDACards)
-	} else {
-		usage = cudaProcessMemory(output, cudaNativePIDs(ctx, output, pid), l.CUDACards)
+		rows := cudaProcesses(string(out))
+		usage = cudaProcessMemory(rows, cudaNativePIDs(ctx, rows, pid), l.CUDACards)
 	}
 	if len(usage) > 0 {
 		l.cudaStartupVRAM.Store(&usage)
 	}
+}
+
+func (l *Launch) cudaDockerMemory(ctx context.Context, container string, args []string) map[string]int {
+	// Query within the worker for drivers that filter processes by PID namespace.
+	worker := append([]string{"docker", "exec", container, l.docker.python, "-c", `
+import os, sys
+print(" ".join(pid for pid in os.listdir("/proc") if pid.isdecimal()), flush=True)
+os.execvp(sys.argv[1], sys.argv[1:])
+`}, args...)
+	out, err := exec.CommandContext(ctx, worker[0], worker[1:]...).Output()
+	if err != nil {
+		return nil
+	}
+	line, output, _ := strings.Cut(string(out), "\n")
+	rows := cudaProcesses(output)
+	if len(rows) == 0 {
+		return nil
+	}
+	top, err := exec.CommandContext(ctx, "docker", "top", container, "-eo", "pid").Output()
+	if err != nil {
+		return nil
+	}
+	hostPIDs := strings.Fields(string(top))
+	if len(hostPIDs) < 2 || hostPIDs[0] != "PID" {
+		return nil
+	}
+	// A host match establishes the scope even when a memory value is unavailable.
+	if slices.ContainsFunc(rows, func(row cudaProcess) bool { return slices.Contains(hostPIDs[1:], row.pid) }) {
+		return cudaProcessMemory(rows, hostPIDs[1:], l.CUDACards)
+	}
+	localPIDs := strings.Fields(line)
+	if slices.ContainsFunc(rows, func(row cudaProcess) bool { return !slices.Contains(localPIDs, row.pid) }) {
+		return nil
+	}
+
+	// A colliding host PID would also appear in the router's GPU query. Compare
+	// only GPUs visible to both and require the worker PID to survive the check.
+	devices, err := exec.CommandContext(ctx, args[0], "--query-gpu=pci.bus_id", "--format=csv,noheader").Output()
+	if err != nil {
+		return nil
+	}
+	reference, err := exec.CommandContext(ctx, args[0], args[1:]...).Output()
+	if err != nil {
+		return nil
+	}
+	confirmed, err := exec.CommandContext(ctx, worker[0], worker[1:]...).Output()
+	if err != nil {
+		return nil
+	}
+	line, output, _ = strings.Cut(string(confirmed), "\n")
+	visible := strings.Fields(string(devices))
+	for i := range visible {
+		visible[i] = "pci:" + perf.NormalizePCIAddress(visible[i])
+	}
+	return cudaNamespaceMemory(rows, cudaProcesses(output), cudaProcesses(string(reference)), strings.Fields(line), visible, l.CUDACards)
 }
 
 func (l *Launch) CUDAStartupVRAM() map[string]int {
@@ -56,37 +98,25 @@ func (l *Launch) CUDAStartupVRAM() map[string]int {
 	return nil
 }
 
-func cudaContainerMemory(rows, dockerTop, namespacePIDs string, cards []string) map[string]int {
-	hostPIDs := strings.Fields(dockerTop)
-	if len(hostPIDs) < 2 || hostPIDs[0] != "PID" {
-		return nil
-	}
-	// Older drivers report host PIDs even from inside a container.
-	if usage := cudaProcessMemory(rows, hostPIDs[1:], cards); len(usage) > 0 {
-		return usage
-	}
-
-	// Require a scoped process list before accepting namespace PID matches.
-	localPIDs := strings.Fields(namespacePIDs)
-	for line := range strings.SplitSeq(rows, "\n") {
-		pid, _, ok := strings.Cut(line, ",")
-		pid = strings.TrimSpace(pid)
-		if ok && (slices.Contains(hostPIDs[1:], pid) || !slices.Contains(localPIDs, pid)) {
-			return nil
+func cudaNamespaceMemory(initial, confirmed, reference []cudaProcess, localPIDs, visible, cards []string) map[string]int {
+	usage := map[string]int{}
+	for _, row := range confirmed {
+		matches := func(other cudaProcess) bool { return row.pid == other.pid && row.card == other.card }
+		if row.mib > 0 && slices.Contains(cards, row.card) && slices.Contains(visible, row.card) &&
+			slices.Contains(localPIDs, row.pid) && slices.ContainsFunc(initial, matches) && !slices.ContainsFunc(reference, matches) {
+			usage[row.card] += row.mib
 		}
 	}
-	return cudaProcessMemory(rows, localPIDs, cards)
+	return usage
 }
 
-func cudaNativePIDs(ctx context.Context, output string, root int) []string {
+func cudaNativePIDs(ctx context.Context, rows []cudaProcess, root int) []string {
 	pids := []string{strconv.Itoa(root)}
-	for line := range strings.SplitSeq(output, "\n") {
-		pid, _, ok := strings.Cut(line, ",")
-		pid = strings.TrimSpace(pid)
-		if !ok || slices.Contains(pids, pid) {
+	for _, row := range rows {
+		if slices.Contains(pids, row.pid) {
 			continue
 		}
-		id, err := strconv.ParseInt(pid, 10, 32)
+		id, err := strconv.ParseInt(row.pid, 10, 32)
 		if err != nil {
 			continue
 		}
@@ -99,7 +129,7 @@ func cudaNativePIDs(ctx context.Context, output string, root int) []string {
 			}
 			return p.PpidWithContext(ctx)
 		}) {
-			pids = append(pids, pid)
+			pids = append(pids, row.pid)
 		}
 	}
 	return pids
@@ -119,18 +149,32 @@ func cudaWorkerDescendant(pid, root int32, parent func(int32) (int32, error)) bo
 	return false
 }
 
-func cudaProcessMemory(output string, pids, cards []string) map[string]int {
-	usage := map[string]int{}
+type cudaProcess struct {
+	pid, card string
+	mib       int
+}
+
+func cudaProcesses(output string) []cudaProcess {
+	var rows []cudaProcess
 	for line := range strings.SplitSeq(output, "\n") {
 		pid, rest, ok := strings.Cut(line, ",")
-		if !ok || !slices.Contains(pids, strings.TrimSpace(pid)) {
+		if !ok {
 			continue
 		}
 		bus, value, ok := strings.Cut(rest, ",")
-		card := "pci:" + perf.NormalizePCIAddress(bus)
-		mib, err := strconv.Atoi(strings.TrimSpace(value))
-		if ok && err == nil && mib > 0 && slices.Contains(cards, card) {
-			usage[card] += mib
+		if ok {
+			mib, _ := strconv.Atoi(strings.TrimSpace(value))
+			rows = append(rows, cudaProcess{strings.TrimSpace(pid), "pci:" + perf.NormalizePCIAddress(bus), mib})
+		}
+	}
+	return rows
+}
+
+func cudaProcessMemory(rows []cudaProcess, pids, cards []string) map[string]int {
+	usage := map[string]int{}
+	for _, row := range rows {
+		if row.mib > 0 && slices.Contains(pids, row.pid) && slices.Contains(cards, row.card) {
+			usage[row.card] += row.mib
 		}
 	}
 	return usage

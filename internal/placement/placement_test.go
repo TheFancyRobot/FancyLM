@@ -250,6 +250,6 @@ func TestPlacement_CUDAProcessMemory(t *testing.T) {
 12, 00000000:04:00.0, 256
 12, 00000000:03:00.0, [N/A]
 malformed`
-	usage := cudaProcessMemory(output, []string{"12", "34"}, []string{"pci:0000:02:00.0", "pci:0000:03:00.0"})
+	usage := cudaProcessMemory(cudaProcesses(output), []string{"12", "34"}, []string{"pci:0000:02:00.0", "pci:0000:03:00.0"})
 	require.Equal(t, map[string]int{"pci:0000:02:00.0": 114, "pci:0000:03:00.0": 16}, usage)
 }
