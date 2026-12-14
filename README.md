@@ -1,6 +1,13 @@
 # FancyLM
 
-FancyLM serves local models through an OpenAI-compatible API and places them on the GPUs that have room. On the first request for a model, it estimates the VRAM needed for the configured context, tries a single card, then tries combinations of cards. Models can run side by side while they fit. Each worker unloads after its own idle timeout. The router and inference engines can run directly on the host. Docker is optional.
+FancyLM serves local models and remote peers through an OpenAI-compatible
+API. On demand it can choose a compatible runtime, estimate memory for the
+configured context and start a worker. Multiple models can share hardware.
+When capacity runs low, queued requests wait for a fit and the router can
+unload whole idle workers. Run native commands or use Docker for managed
+engine images.
+
+[Operator documentation](docs/README.md) · [Architecture](docs/development/architecture.md) · [Dashboard API](docs/kb/guides/api-integration/dashboard-api.md)
 
 FancyLM is an MIT-licensed fork of llama-swap v279. It retains the request proxy, Playground, logs, and YAML configuration from upstream. [Upstream project at v279](https://github.com/mostlygeek/llama-swap/tree/v279) · [License](LICENSE.md)
 
@@ -157,6 +164,12 @@ Build FancyLM with `make native`. The dashboard is embedded in the binary. Insta
 | llama.cpp | GGUF | Matching `llama-server` and `llama-fit-params` builds with device selection and memory estimation. |
 | vLLM or SGLang | Local dense, unquantized Llama, Mistral, Qwen2, or Qwen3 safetensors checkpoints | A Linux Python environment with PyTorch and the selected engine. Multi-GPU workers use tensor parallelism on matching cards. |
 
+For an optional runtime, check its artifact and hardware requirements first.
+[PolyStrata](docs/kb/guides/routing/gpu-placement.md#install-polystrata-from-models)
+uses a prepared model and runtime. ik_llama.cpp requires a named Docker
+engine and explicit selection. For CPU-only text chat, see
+[OpenVINO](docs/kb/guides/routing/gpu-placement.md#intel-cpu-text-chat-with-openvino).
+
 Directory-discovered workers use the service’s environment to find `llama-server` or `python3`. If Python engines live in separate virtual environments, a YAML model entry can select the interpreter with `placement.python`.
 
 To manage models from the dashboard, start with an empty catalog. Save this as `config.yaml` in the directory where you will run FancyLM. The SQLite file holds the catalog settings and activity history.
@@ -192,7 +205,7 @@ For a complete walkthrough, see [Configure a local model in FancyLM](docs/kb/tut
 2. Select **Configure** beside a local model. Its **model label** appears in the dashboard and the `name` field of `GET /v1/models`. Clients keep sending the stable `id` in the request’s `model` field, even after a rename.
 3. Local models unload after 300 idle seconds by default. Change the default in **Settings → Inference** or set a model’s **idle timeout** under **Configure**. Enter `0` to disable idle unloading, or clear the field to restore the configured value. Directories, labels, and timeout overrides survive a restart.
 
-Discovered models start with a 4,096-token context and one sequence. Use a YAML model entry to specify another context, a particular engine executable or Python environment, or embedding mode. A configured entry takes precedence when a scan finds the same artifact for the same engine. [GPU placement and engine configuration](docs/kb/guides/routing/gpu-placement.md)
+Discovered models start with a 4,096-token context and one sequence. Set the context and supported parallelism under **Configure → Context and model configuration** with local workers unloaded. Use YAML for custom executables, Python environments or embedding mode. A configured entry takes precedence when a scan finds the same artifact for the same engine. [GPU placement and engine configuration](docs/kb/guides/routing/gpu-placement.md)
 
 ### Inspect placement
 
@@ -200,7 +213,9 @@ Discovered models start with a 4,096-token context and one sequence. Use a YAML 
 
 | Endpoint | Purpose |
 | --- | --- |
-| `GET /v1/models` | The client-facing catalog, including model IDs and display names. |
+| `GET /v1/models` | Client catalog with stable IDs, display names, capabilities and available per-token prices. |
+| `GET /api/engines` and `GET /api/polystrata` | Configured engine images, installation status and model preparation. |
+| `GET` / `PUT /api/models/configuration/{model}` | Inspect or replace per-model launch overrides. |
 | `GET /running` | Local workers and their current states. |
 | `GET /api/placement` | GPU memory readings, worker assignments, and idle timeouts. |
 | `GET /api/placement/events` | Live placement snapshots as server-sent events. |

@@ -3,6 +3,28 @@
 A developer tutorial for the `internal/router` package and its `scheduler`
 sub-package.
 
+For the full request path and runtime boundaries see the
+[architecture](../../docs/development/architecture.md). The event loop below
+shows the scheduler callbacks. Managed workers also use an inventory
+snapshot, an idle-eviction handshake and a placement queue.
+
+## Managed cold starts
+
+`StartSwap` registers one placement ticket before starting the goroutine.
+Followers share the start. `startPlaced` waits for the ticket, takes a
+fresh inventory and asks the engine planner for a launch. When a probe
+misses, the ticket yields its turn. The queue has a mutex because waiters
+and retry timers run outside the scheduler loop. Only the event loop
+can approve eviction of local idle workers. It rechecks the entire plan
+before the first stop. A successful GPU start advances the freshness
+barrier. The next GPU plan needs a newer memory sample.
+
+A serving-slot wait, a placement wait and a health check are separate
+stages. A canceled swap must leave the queue and finish teardown before
+its replacement starts. See [placement.go](placement.go),
+[placement_queue.go](placement_queue.go) and the
+[engine planner](../placement/selection.go).
+
 ## Intro
 
 A FancyLM router is the component that sits behind the proxy and answers one
@@ -37,11 +59,11 @@ to evict", and knows nothing about queues, channels, or processes.
 Because the seams are interfaces, you can replace the scheduling strategy
 without touching process management, or write a new eviction policy without
 touching either. `FIFO` is the first and currently only `Scheduler`;
-`groupSwapper` and `matrixSwapper` are the two `Swapper`s.
+`groupSwapper`, `matrixSwapper` and `capacitySwapper` implement `Swapper`.
 
 ## Key concepts
 
-### One run loop, no locks
+### Scheduler state belongs to one run loop
 
 `baseRouter.run()` is a single goroutine selecting over a handful of channels:
 
@@ -175,11 +197,14 @@ All three live in `scheduler/scheduler.go`.
 
 ```go
 type Scheduler interface {
+    Idle(string) bool
     OnRequest(req HandlerReq)
+    OnCancel(req HandlerReq)
     OnSwapDone(ev SwapDone)
     OnServeDone(ev ServeDoneEvent)
     OnUnload(targets []string, timeout time.Duration)
     OnShutdown(err error)
+    Evictions(targets []string) map[string]Eviction
 }
 ```
 
@@ -257,11 +282,15 @@ This closure is the single point where the three pieces meet: it binds a
 specific `Swapper` (`swapper`) and a specific `Scheduler` (`FIFO`) to the
 `baseRouter`'s `Effects` (`eff`).
 
-**The swapper is a separate type from the concrete router.** There are currently two router implementations router.Group and router.Matrix. Each of these has a custom swapper that implements scheduler.Swapper for custom eviction logic. This decoupling of responsibilities makes it easy to implement custom swapping strategies.
+The server constructs `Group`, `Matrix` or `Capacity`. Both `capacity`
+and `gpu` use `NewCapacity`. The former evaluates declared resource pools.
+For `gpu`, the capacity swapper has no static pools. The placement planner
+uses current telemetry and engine probes to decide which idle workers
+can release enough memory.
 
 ### The events
 
-A single goroutine in `baseRouter.run()` owns and serializes all state changes in the router. By processing events one at a time it ensures correctness and eliminates complex mutex lock logic.
+A single goroutine in `baseRouter.run()` serializes scheduler events. The placement queue synchronizes its own tickets and retry timers.
 
 These are the events the router currently uses:
 
@@ -269,6 +298,7 @@ These are the events the router currently uses:
 type HandlerReq struct {            // one in-flight ServeHTTP awaiting a decision
     Model      string
     Ctx        context.Context
+    Admit      chan error
     Respond    chan HandlerResp     // UNBUFFERED — see GrantServe contract
     PositionCh chan int             // queue-position updates for the loading UI
 }

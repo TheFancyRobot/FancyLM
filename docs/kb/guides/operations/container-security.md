@@ -4,7 +4,7 @@ summary: Set permissions for the engine-free router and its separate model serve
 category: guides
 tags: [containers, docker, podman, security, non-root]
 config_keys: []
-updated: 2026-08-29
+updated: 2026-12-14
 ---
 
 # Container security
@@ -16,6 +16,20 @@ directory. An unreadable config prevents startup.
 
 The router can reach a model server over HTTP. Give GPU device access and
 model volumes to the engine container that uses them.
+
+## Docker management
+
+The Compose router uses the host Docker socket to inspect images, run
+placement probes and launch sibling workers. Access to that socket grants
+broad control of the host even to a non-root process. Bind the dashboard
+to a trusted interface. Use authenticated access and TLS for remote use.
+Mount models read-only and keep credentials out of saved model YAML.
+
+Set `FANCYLM_MODEL_EDITOR_KEY` in the router environment to restrict
+engine setup and unlock advanced model YAML. Without a key, advanced
+edits and image tag removal are disabled, but other setup actions may
+still be available. The key does not replace API authentication. See
+[management endpoints](../api-integration/dashboard-api.md).
 
 When a root container is unavoidable, Docker's [user namespace
 remapping](https://docs.docker.com/engine/security/userns-remap/) can map the

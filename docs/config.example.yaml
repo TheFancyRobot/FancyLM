@@ -518,6 +518,7 @@ models:
       "default_ctx": 16384
       "temp": 0.7
 
+    # Choose cmd or placement for a local model. They are mutually exclusive.
     # cmd: the command to run to start the inference server.
     # - required
     # - it is just a string, similar to what you would run on the CLI
@@ -852,12 +853,16 @@ hooks:
 # - capacity: declare resource pools and each local model's requirements.
 #             Any combination that fits every pool's limit may coexist.
 #
+# - gpu: probe compatible engines against current memory and wait for
+#        capacity. Managed placement uses this router by default when no
+#        explicit router, groups or matrix are configured.
+#
 # The routing section is optional.
 routing:
   router:
     # use: a string defining which engine to use
     # - optional, default: "group"
-    # - valid values: group, matrix, capacity
+    # - valid values: group, matrix, capacity, gpu
     use: group
 
     # settings: a dictionary of settings for the specific engines

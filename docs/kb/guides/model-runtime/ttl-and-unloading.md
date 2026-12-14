@@ -4,7 +4,7 @@ summary: How ttl, globalTTL, unloadTimeout and Docker cmdStop interact, plus how
 category: guides
 tags: [ttl, unload, vram, memory, idle, docker, container, cmd-stop, pause, resume, gaming]
 config_keys: [globalTTL, unloadTimeout, models.*.ttl, models.*.unloadTimeout, models.*.cmdStop, models.*.compat.ignoreWebsockets]
-updated: 2026-12-09
+updated: 2026-12-14
 ---
 
 # Automatic model unloading with ttl
@@ -12,8 +12,10 @@ updated: 2026-12-09
 By default FancyLM unloads local models after 300 seconds (5 minutes) of inactivity.
 The idle period begins when a worker is ready and starts again when its last active request finishes.
 
-Docker needs one extra setting: use `cmdStop: docker stop ${MODEL_ID}` so an
-unload stops the container, not only the local `docker run` client process.
+A managed `placement` worker uses FancyLM's own stop mechanism. Omit
+`cmdStop` for this mode. Under memory pressure the placement scheduler can
+reclaim an idle worker before its timeout, even if TTL expiry is disabled.
+See [capacity and queues](../routing/capacity-and-queues.md).
 
 ## Configure the idle timeout
 
@@ -70,13 +72,18 @@ Raise it for anything slow to shut down: containers, vLLM, anything with a
 `cmdStop` that talks to another daemon. Too low and FancyLM force-kills a
 process mid-shutdown, which can leave a container running and its VRAM held.
 
-For Docker, set `cmdStop: docker stop ${MODEL_ID}`. FancyLM otherwise stops
+For a custom `cmd` running Docker, name the container and set a matching
+`cmdStop`. FancyLM otherwise stops
 the local Docker client process, which can leave the container running. A
 ten-minute idle timeout for a container therefore needs both settings:
 
 ```yaml
 models:
   docker-llama:
+    cmd: >-
+      docker run --rm --name ${MODEL_ID} -p 127.0.0.1:${PORT}:8080
+      -v /srv/models:/models:ro ghcr.io/ggml-org/llama.cpp:server
+      -m /models/chat.gguf --host 0.0.0.0 --port 8080
     ttl: 600
     cmdStop: docker stop ${MODEL_ID}
     unloadTimeout: 30

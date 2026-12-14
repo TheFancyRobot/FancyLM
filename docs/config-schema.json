@@ -1722,7 +1722,7 @@
                                 "gpu"
                             ],
                             "default": "group",
-                            "description": "Router to use. 'group' uses static groups, 'matrix' uses allowed combinations, 'capacity' uses declared resource pools."
+                            "description": "Router to use. 'group' uses static groups, 'matrix' uses allowed combinations, 'capacity' uses declared resource pools and 'gpu' probes available memory. Managed placement defaults to 'gpu' when no router, groups or matrix are configured."
                         },
                         "settings": {
                             "type": "object",

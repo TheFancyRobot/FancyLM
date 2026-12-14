@@ -4,12 +4,27 @@ summary: Work through the usual causes when a model fails to start, times out, o
 category: guides
 tags: [troubleshooting, debugging, health-check, check-endpoint, logs, port]
 config_keys: [healthCheckTimeout, models.*.checkEndpoint, models.*.proxy, models.*.cmd, logLevel]
-updated: 2026-08-25
+updated: 2026-12-14
 ---
 
 # Troubleshooting: a model won't load
 
-Work through these in order. The first two account for most reports.
+## Managed workers
+
+For a model with `placement`, inspect **Models → Local** or
+`GET /api/placement` first. Check the wait reason, active requests,
+engine override and card reservations. A queued worker can be waiting
+for a serving slot, a fresh sample, host RAM or a full set of GPUs.
+An idle worker can be reclaimed before its timeout expires.
+
+If the worker fails to start, check the engine image and model mount in
+**Models → Inference engines**. Confirm the model exists at the worker's
+path. A pinned runtime prevents fallback. Check the engine logs for
+unsupported drafts or formats and verify the requested context fits.
+See [placement requirements](../routing/gpu-placement.md) before
+increasing timeouts.
+
+## Command workers
 
 The first check is to copy the configured `cmd`, substitute a real port for
 `${PORT}`, and run the command on its own in a shell.

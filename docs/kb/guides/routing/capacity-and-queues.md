@@ -3,8 +3,8 @@ title: Routing capacity and request queues
 summary: Configure concurrencyLimit and globalConcurrencyLimit, and understand queued work while a model is loading or busy.
 category: guides
 tags: [routing, queue, capacity, concurrency, concurrency-limit, max-concurrent-requests, global-concurrency-limit, rate-limit]
-config_keys: [routing, models.*.concurrencyLimit, globalConcurrencyLimit]
-updated: 2026-12-11
+config_keys: [gpuPlacement.waitSeconds, healthCheckTimeout, routing, models.*.concurrencyLimit, globalConcurrencyLimit]
+updated: 2026-12-14
 ---
 
 # Routing capacity and request queues
@@ -22,6 +22,26 @@ may coexist, then set client timeouts high enough for the queue and load time.
 Inspect the Activity view and logs when latency grows. A queue that never drains
 usually means the command, proxy, or health check is wrong; see
 `guides/model-runtime/troubleshooting-model-wont-load`.
+
+## Cold starts and serving slots
+
+A model waiting for memory shares a single start attempt across its
+callers. The router gives other waiting models a turn after a capacity
+miss. It tries free capacity before reclaiming whole idle workers,
+preferring the smallest total reservation. The active worker keeps all
+its cards. See [GPU placement](gpu-placement.md) for engine selection.
+
+```yaml
+gpuPlacement:
+  waitSeconds: 180
+healthCheckTimeout: 600
+```
+
+Here a shared placement attempt can wait up to three minutes for a fit.
+A placement timeout returns HTTP 503. Once admitted, the worker has a
+separate readiness timeout. A busy serving slot is a different wait.
+Check the queue position and wait reason under **Models** before retrying.
+A zero placement timeout can leave an impossible fit queued indefinitely.
 
 ## Global concurrency limit
 
