@@ -162,3 +162,23 @@ models:
 	require.Equal(t, "configured", b.resolve(cfg, id, priceSelection{Mapping: "missing"}).Source)
 	require.Equal(t, "manual", b.resolve(cfg, id, priceSelection{Manual: &snap.Quotes[0].Rates}).Source)
 }
+
+func TestAPI_ListModelsPricing(t *testing.T) {
+	s := capServer(t, "chat", config.ModelConfig{Cmd: "serve", Aliases: []string{"alias"}})
+	s.cfg.IncludeAliasesInList = true
+	s.cfg.Models["unpriced"] = config.ModelConfig{Cmd: "serve"}
+	s.cfg.Pricing = map[string]pricing.Rates{"chat": {Input: new(0.15), Output: new(0.5), CacheRead: new(0.03)}}
+	for _, path := range []string{"/models", "/v1/models"} {
+		w := httptest.NewRecorder()
+		s.ServeHTTP(w, httptest.NewRequest("GET", path, nil))
+		require.Equal(t, 200, w.Code)
+		data := gjson.GetBytes(w.Body.Bytes(), "data").Array()
+		require.Len(t, data, 3)
+		for _, m := range data[:2] {
+			require.JSONEq(t, `{"prompt":"0.00000015","completion":"0.0000005","input_cache_read":"0.00000003","input_cache_write":"0.00000015"}`, m.Get("pricing").Raw)
+		}
+		require.False(t, data[2].Get("pricing").Exists())
+	}
+	s.metrics.prices.selections.Store("chat", priceSelection{Manual: &pricing.Rates{Input: new(0.0), Output: new(0.0)}})
+	require.Equal(t, "0", listModels(t, s)[0].Pricing["prompt"])
+}

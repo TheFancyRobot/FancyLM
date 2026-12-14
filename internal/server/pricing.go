@@ -197,3 +197,19 @@ func (w *priceWriter) finish() {
 		_, _ = w.responseBodyCopier.Write(w.eventLine(w.pending.Bytes()))
 	}
 }
+
+// OpenAI-compatible discovery clients such as Oh My Pi use OpenRouter's
+// decimal USD per token. Reuse the request meter's cache defaults and rounding.
+func (s *Server) catalogPricing(id string) map[string]any {
+	book := &s.metrics.prices
+	rates := book.resolve(s.cfg, id, book.selection(id)).Rates
+	if rates == nil || rates.Input == nil || rates.Output == nil {
+		return nil
+	}
+	return map[string]any{
+		"prompt":            rates.Cost(1, 0, 0, 0).String(),
+		"completion":        rates.Cost(0, 1, 0, 0).String(),
+		"input_cache_read":  rates.Cost(1, 0, 1, 0).String(),
+		"input_cache_write": rates.Cost(1, 0, 0, 1).String(),
+	}
+}
