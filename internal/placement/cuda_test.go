@@ -14,6 +14,10 @@ func TestPlacement_CUDAPIDNamespaces(t *testing.T) {
 	const localRows = "2, 00000000:02:00.0, 112"
 	require.Equal(t, 114, cudaContainerMemory(hostRows, dockerTop, namespace, cards)[cards[0]])
 	require.Equal(t, 112, cudaContainerMemory(localRows, dockerTop, namespace, cards)[cards[0]])
+	require.Empty(t, cudaContainerMemory(hostRows, "", namespace, cards))
+	require.Empty(t, cudaContainerMemory(hostRows, "PID\n8001\n8002\n", namespace, cards))
+	const collision = "2, 00000000:02:00.0, 900\n3, 00000000:02:00.0, [N/A]"
+	require.Empty(t, cudaContainerMemory(collision, "PID\n3\n7002\n", namespace, cards))
 }
 
 func TestPlacement_CUDANativeWrapper(t *testing.T) {

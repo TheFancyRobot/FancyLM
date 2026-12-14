@@ -160,6 +160,37 @@ func TestController_LaterMonitorWins(t *testing.T) {
 	}, snapshotValues(t, c))
 }
 
+func TestController_GPUMemorySnapshotKeepsDirectReadingTogether(t *testing.T) {
+	now := time.Now()
+	nvidia := &runner{name: config.MonitorNvidiaSmi, every: time.Minute}
+	other := &runner{name: config.MonitorD3dkmt, every: time.Minute}
+	c := &Controller{runners: []*runner{nvidia, other}}
+	nvidiaTotal := NewMetricAt(MetricGPUMemTotal, gpu0, 16380<<20, UnitBytes, now.Add(-time.Second))
+	nvidiaFree := NewMetricAt(MetricGPUMemFree, gpu0, 15999<<20, UnitBytes, now.Add(-time.Second))
+	otherTotal := NewMetricAt(MetricGPUMemTotal, gpu0, 16384<<20, UnitBytes, now)
+	otherUsed := NewMetricAt(MetricGPUMemUsed, gpu0, 12000<<20, UnitBytes, now)
+	c.report(nvidia, nvidia.gen, []Metric{nvidiaTotal, nvidiaFree})
+	c.report(other, other.gen, []Metric{otherTotal, otherUsed})
+
+	metrics, err := c.GPUMemorySnapshot(t.Context())
+	require.NoError(t, err)
+	require.ElementsMatch(t, []Metric{
+		stamp(nvidiaTotal, nvidia.name, now), stamp(nvidiaFree, nvidia.name, now),
+	}, metrics)
+	metrics, err = c.Snapshot(t.Context())
+	require.NoError(t, err)
+	require.ElementsMatch(t, []Metric{
+		stamp(otherTotal, other.name, now), stamp(otherUsed, other.name, now), stamp(nvidiaFree, nvidia.name, now),
+	}, metrics)
+
+	c.clear(nvidia, nvidia.gen)
+	metrics, err = c.GPUMemorySnapshot(t.Context())
+	require.NoError(t, err)
+	require.ElementsMatch(t, []Metric{
+		stamp(otherTotal, other.name, now), stamp(otherUsed, other.name, now),
+	}, metrics)
+}
+
 func TestController_DisabledReturnsErr(t *testing.T) {
 	c := newTestController(t, config.PerformanceConfig{Disabled: true})
 	c.Start()

@@ -130,7 +130,7 @@ func (b *baseRouter) GPUCards(ctx context.Context) []placement.Card {
 		return cards
 	}
 	if p := b.performance.Load(); p != nil {
-		m, err := p.Snapshot(ctx)
+		m, err := p.GPUMemorySnapshot(ctx)
 		if err == nil {
 			return placement.Inventory(m, max(15*time.Second, 3*b.config.Performance.Every))
 		}

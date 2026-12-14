@@ -36,7 +36,10 @@ os.execvp(sys.argv[1], sys.argv[1:])
 	var usage map[string]int
 	if container != "" {
 		line, rows, _ := strings.Cut(output, "\n")
-		top, _ := exec.CommandContext(ctx, "docker", "top", container, "-eo", "pid").Output()
+		top, err := exec.CommandContext(ctx, "docker", "top", container, "-eo", "pid").Output()
+		if err != nil {
+			return
+		}
 		usage = cudaContainerMemory(rows, string(top), line, l.CUDACards)
 	} else {
 		usage = cudaProcessMemory(output, cudaNativePIDs(ctx, output, pid), l.CUDACards)
@@ -54,13 +57,25 @@ func (l *Launch) CUDAStartupVRAM() map[string]int {
 }
 
 func cudaContainerMemory(rows, dockerTop, namespacePIDs string, cards []string) map[string]int {
+	hostPIDs := strings.Fields(dockerTop)
+	if len(hostPIDs) < 2 || hostPIDs[0] != "PID" {
+		return nil
+	}
 	// Older drivers report host PIDs even from inside a container.
-	if hostPIDs := strings.Fields(dockerTop); len(hostPIDs) > 1 && hostPIDs[0] == "PID" {
-		if usage := cudaProcessMemory(rows, hostPIDs[1:], cards); len(usage) > 0 {
-			return usage
+	if usage := cudaProcessMemory(rows, hostPIDs[1:], cards); len(usage) > 0 {
+		return usage
+	}
+
+	// Require a scoped process list before accepting namespace PID matches.
+	localPIDs := strings.Fields(namespacePIDs)
+	for line := range strings.SplitSeq(rows, "\n") {
+		pid, _, ok := strings.Cut(line, ",")
+		pid = strings.TrimSpace(pid)
+		if ok && (slices.Contains(hostPIDs[1:], pid) || !slices.Contains(localPIDs, pid)) {
+			return nil
 		}
 	}
-	return cudaProcessMemory(rows, strings.Fields(namespacePIDs), cards)
+	return cudaProcessMemory(rows, localPIDs, cards)
 }
 
 func cudaNativePIDs(ctx context.Context, output string, root int) []string {
