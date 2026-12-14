@@ -90,6 +90,7 @@ func (n *NvidiaSmi) Stream(ctx context.Context, every time.Duration, emit func([
 	gpus := newNvidiaGPUs(time.Duration(loop) * time.Second)
 	scanner := bufio.NewScanner(stdout)
 	for scanner.Scan() {
+		sampled := time.Now()
 		line := scanner.Text()
 		if uuid, ok := nvidiaLineUUID(line); ok {
 			if _, known := busIDs[uuid]; !known {
@@ -103,7 +104,7 @@ func (n *NvidiaSmi) Stream(ctx context.Context, every time.Duration, emit func([
 		if !ok {
 			continue
 		}
-		emit(gpus.update(index, metrics, time.Now()))
+		emit(gpus.update(index, metrics, sampled))
 	}
 
 	err = cmd.Wait()
@@ -234,7 +235,12 @@ func newNvidiaGPUs(loop time.Duration) *nvidiaGPUs {
 // update stores the metrics of the GPU at index, read at now, and returns
 // the metrics of every GPU read within maxAge, ordered by index.
 func (g *nvidiaGPUs) update(index int, metrics []perf.Metric, now time.Time) []perf.Metric {
-	g.gpus[index] = nvidiaGPU{metrics: metrics, at: now}
+	// Re-emitting a cached card must not make its VRAM look freshly sampled.
+	captured := make([]perf.Metric, len(metrics))
+	for i, m := range metrics {
+		captured[i] = perf.NewMetricAt(m.Name(), m.Device(), m.Value(), m.Unit(), now)
+	}
+	g.gpus[index] = nvidiaGPU{metrics: captured, at: now}
 	indexes := make([]int, 0, len(g.gpus))
 	n := 0
 	for i, gpu := range g.gpus {

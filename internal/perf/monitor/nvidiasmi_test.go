@@ -147,3 +147,18 @@ func TestNvidiaSmi_DropsGPUsThatStopReporting(t *testing.T) {
 	assert.Equal(t, []int{0, 1}, indexes(g.update(0, metric(0), start.Add(3*time.Second))))
 	assert.Equal(t, []int{0}, indexes(g.update(0, metric(0), start.Add(4*time.Second))))
 }
+
+func TestNvidiaSmi_PreservesCaptureTimeForEachGPU(t *testing.T) {
+	start := time.Unix(100, 0)
+	ready := start.Add(time.Second)
+	secondSample := ready.Add(time.Second)
+	first := perf.NewMetric(perf.MetricGPUMemFree, perf.Device{Index: 0}, 16000*mib, perf.UnitBytes)
+	second := perf.NewMetric(perf.MetricGPUMemFree, perf.Device{Index: 1}, 8000*mib, perf.UnitBytes)
+	g := newNvidiaGPUs(time.Second)
+	g.update(0, []perf.Metric{first}, start)
+	metrics := g.update(1, []perf.Metric{second}, secondSample)
+	require.Len(t, metrics, 2)
+	assert.Equal(t, start, metrics[0].Time())
+	assert.False(t, metrics[0].Time().After(ready))
+	assert.Equal(t, secondSample, metrics[1].Time())
+}
