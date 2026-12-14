@@ -10,7 +10,9 @@ import signal
 import subprocess
 import sys
 import tempfile
+from threading import Barrier
 import time
+from uuid import uuid4
 
 
 ANCHOR = "qwen2.5-7b-instruct-q4_k_m-00001-of-00002.gguf"
@@ -136,14 +138,16 @@ def remove(container):
 
 @contextmanager
 def running_container(*args):
-    container = docker("run", "-d", "--pull=never", "--network", "none", *args)
+    name = f"fancylm-capacity-{uuid4().hex}"
     try:
+        container = docker("create", "--name", name, "--pull=never", "--network", "none", *args)
+        docker("start", container)
         yield container
     except Exception:
-        subprocess.run(["docker", "logs", "--tail", "40", container], timeout=15)
+        subprocess.run(["docker", "logs", "--tail", "40", name], timeout=15)
         raise
     finally:
-        remove(container)
+        remove(name)
 
 
 def model(engine, file, context, batch, extra_env=()):
@@ -187,14 +191,31 @@ def placement(router_id):
     return payload
 
 
-def completion(router_id, name):
+def completion(router_id, name, tokens=8):
     return api(router_id, "/v1/completions", {"model": name, "prompt": "Name the primary colors:",
-                                             "temperature": 0, "max_tokens": 8}, "POST")
+                                             "temperature": 0, "max_tokens": tokens, "ignore_eos": tokens > 8}, "POST")
 
 
-def complete(router_id, name):
-    status, response = completion(router_id, name)
+def complete(router_id, name, tokens=8):
+    status, response = completion(router_id, name, tokens)
     assert status == 200 and response["usage"]["completion_tokens"] > 0, (name, status, response)
+
+
+def complete_together(resident, test):
+    start = Barrier(2, timeout=10)
+
+    def request(router_id, name):
+        start.wait()
+        complete(router_id, name, tokens=256)
+
+    with ThreadPoolExecutor(2) as pool:
+        anchor = pool.submit(request, resident, "anchor")
+        candidate = pool.submit(request, test, "candidate")
+        wait_until("both models to have active requests",
+                   lambda: placement(resident)["models"]["anchor"]["active"] > 0
+                   and placement(test)["models"]["candidate"]["active"] > 0)
+        anchor.result()
+        candidate.result()
 
 
 def expect_queue(router_id, name):
@@ -262,8 +283,7 @@ def exercise(image, stock, patched, fixture, models, selector):
                 measured = state["startupVramMiB"][pci]
                 assert 0 < estimate <= free - RESERVE_MIB and 0 < measured <= free - RESERVE_MIB, state
                 print(f"candidate estimated {estimate} MiB, measured {measured} MiB at startup", flush=True)
-                complete(resident, "anchor")
-                complete(test, "candidate")
+                complete_together(resident, test)
                 assert containers(resident, "worker") == [resident_worker]
                 assert containers(test, "worker") == [candidate]
                 status, response = api(test, "/api/models/unload/candidate", method="POST")
