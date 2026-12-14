@@ -571,8 +571,9 @@ func (p *ProcessCommand) doStart(startCtx context.Context, healthCheckTimeout ti
 	cmdCtx, cmdCancel := context.WithCancel(context.Background())
 	var cmd *exec.Cmd
 	var cleanup func()
+	var workerContainer string
 	if launch != nil {
-		cmd, cleanup, err = launch.WorkerCommand(cmdCtx, p.config.Env)
+		cmd, cleanup, workerContainer, err = launch.WorkerCommand(cmdCtx, p.config.Env)
 		if err != nil {
 			cmdCancel()
 			return startResult{err: fmt.Errorf("preparing worker: %w", err)}
@@ -713,6 +714,9 @@ func (p *ProcessCommand) doStart(startCtx context.Context, healthCheckTimeout ti
 	// now, before the process is reported ready, so the first request
 	// already knows which server it is talking to.
 	p.detectUpstream(startCtx, false)
+	if launch != nil && startCtx.Err() == nil {
+		launch.MeasureCUDAStartup(startCtx, cmd.Process.Pid, workerContainer)
+	}
 	if startCtx.Err() != nil {
 		return abort(ErrStartAborted)
 	}

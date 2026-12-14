@@ -79,7 +79,8 @@ type Metric interface {
 	// Source is the name of the monitor that produced the value.
 	Source() string
 
-	// Time is when the value was read.
+	// Time is the timestamp used in performance history. CaptureTime gives the
+	// original reading time when a monitor tracks it separately.
 	Time() time.Time
 }
 
@@ -146,6 +147,7 @@ const (
 	MetricGPUUtil       = "gpu.util"        // percent
 	MetricGPUMemUsed    = "gpu.mem.used"    // bytes of dedicated VRAM, or unified memory used by the GPU
 	MetricGPUMemTotal   = "gpu.mem.total"   // bytes
+	MetricGPUMemFree    = "gpu.mem.free"    // bytes available for GPU allocations
 	MetricGPUTemp       = "gpu.temp"        // celsius, core / edge
 	MetricGPUMemTemp    = "gpu.mem.temp"    // celsius, VRAM
 	MetricGPUFan        = "gpu.fan"         // percent of max speed
@@ -166,13 +168,29 @@ func NewMetricAt(name string, device Device, value float64, unit Unit, t time.Ti
 	return &sample{name: name, device: device, value: value, unit: unit, time: t}
 }
 
+// NewCapturedMetric records when a monitor read a value that it may send
+// again. The Controller still timestamps each delivery for performance history.
+func NewCapturedMetric(name string, device Device, value float64, unit Unit, captured time.Time) Metric {
+	return &sample{name: name, device: device, value: value, unit: unit, captured: captured}
+}
+
+// CaptureTime returns when the monitor read the value, or its metric timestamp
+// when the monitor does not track a separate capture time.
+func CaptureTime(m Metric) time.Time {
+	if s, ok := m.(*sample); ok && !s.captured.IsZero() {
+		return s.captured
+	}
+	return m.Time()
+}
+
 type sample struct {
-	name   string
-	device Device
-	value  float64
-	unit   Unit
-	source string
-	time   time.Time
+	name     string
+	device   Device
+	value    float64
+	unit     Unit
+	source   string
+	time     time.Time
+	captured time.Time
 }
 
 func (s *sample) Name() string    { return s.name }

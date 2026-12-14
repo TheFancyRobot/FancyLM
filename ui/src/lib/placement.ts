@@ -16,6 +16,7 @@ export type ModelRuntime = {
   labelOverride?: string;
   defaultLabel?: string;
   cards?: Record<string, number>;
+  startupVramMiB?: Record<string, number>;
   seconds: number;
   source: "override" | "model" | "default";
   active: number;

@@ -31,11 +31,12 @@ var nvidiaSmiFields = []string{
 	"fan.speed",
 	"power.draw",
 	"enforced.power.limit",
+	"memory.free",
 }
 
-// Older captures omit the trailing power limit.
+// Older captures omit free memory and sometimes the power limit.
 func validNvidiaFieldCount(n int) bool {
-	return n == len(nvidiaSmiFields) || n == len(nvidiaSmiFields)-1
+	return n >= len(nvidiaSmiFields)-2 && n <= len(nvidiaSmiFields)
 }
 
 // NvidiaSmi streams NVIDIA GPU stats from `nvidia-smi --loop`.
@@ -89,6 +90,7 @@ func (n *NvidiaSmi) Stream(ctx context.Context, every time.Duration, emit func([
 	gpus := newNvidiaGPUs(time.Duration(loop) * time.Second)
 	scanner := bufio.NewScanner(stdout)
 	for scanner.Scan() {
+		sampled := time.Now()
 		line := scanner.Text()
 		if uuid, ok := nvidiaLineUUID(line); ok {
 			if _, known := busIDs[uuid]; !known {
@@ -102,7 +104,7 @@ func (n *NvidiaSmi) Stream(ctx context.Context, every time.Duration, emit func([
 		if !ok {
 			continue
 		}
-		emit(gpus.update(index, metrics, time.Now()))
+		emit(gpus.update(index, metrics, sampled))
 	}
 
 	err = cmd.Wait()
@@ -200,9 +202,13 @@ func ParseNvidiaSmiLine(line string, busIDs map[string]string) (index int, metri
 	g.add(perf.MetricGPUFan, fan, fanOK, perf.UnitPercent)
 	power, powerOK := perf.ParseFloat(fields[8])
 	g.add(perf.MetricGPUPower, power, powerOK, perf.UnitWatts)
-	if len(fields) == len(nvidiaSmiFields) {
+	if len(fields) > 9 {
 		limit, _ := perf.ParseFloat(fields[9])
 		g.addPowerLimit(limit)
+	}
+	if len(fields) > 10 {
+		free, freeOK := perf.ParseFloat(fields[10])
+		g.add(perf.MetricGPUMemFree, free*mib, freeOK && free >= 0, perf.UnitBytes)
 	}
 
 	return index, g.out, true
@@ -229,7 +235,12 @@ func newNvidiaGPUs(loop time.Duration) *nvidiaGPUs {
 // update stores the metrics of the GPU at index, read at now, and returns
 // the metrics of every GPU read within maxAge, ordered by index.
 func (g *nvidiaGPUs) update(index int, metrics []perf.Metric, now time.Time) []perf.Metric {
-	g.gpus[index] = nvidiaGPU{metrics: metrics, at: now}
+	// Re-emitting a cached card must not make its VRAM look freshly sampled.
+	captured := make([]perf.Metric, len(metrics))
+	for i, m := range metrics {
+		captured[i] = perf.NewCapturedMetric(m.Name(), m.Device(), m.Value(), m.Unit(), now)
+	}
+	g.gpus[index] = nvidiaGPU{metrics: captured, at: now}
 	indexes := make([]int, 0, len(g.gpus))
 	n := 0
 	for i, gpu := range g.gpus {

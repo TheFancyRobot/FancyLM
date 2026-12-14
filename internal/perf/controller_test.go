@@ -160,6 +160,43 @@ func TestController_LaterMonitorWins(t *testing.T) {
 	}, snapshotValues(t, c))
 }
 
+func TestController_GPUMemorySnapshotKeepsDirectReadingTogether(t *testing.T) {
+	now := time.Now()
+	nvidia := &runner{name: config.MonitorNvidiaSmi, every: time.Minute}
+	other := &runner{name: config.MonitorD3dkmt, every: time.Minute}
+	c := &Controller{runners: []*runner{nvidia, other}}
+	nvidiaTotal := NewMetricAt(MetricGPUMemTotal, gpu0, 16380<<20, UnitBytes, now.Add(-time.Second))
+	nvidiaFree := NewMetricAt(MetricGPUMemFree, gpu0, 15999<<20, UnitBytes, now.Add(-time.Second))
+	otherTotal := NewMetricAt(MetricGPUMemTotal, gpu0, 16384<<20, UnitBytes, now)
+	otherUsed := NewMetricAt(MetricGPUMemUsed, gpu0, 12000<<20, UnitBytes, now)
+	c.report(nvidia, nvidia.gen, []Metric{nvidiaTotal, nvidiaFree})
+	c.report(other, other.gen, []Metric{otherTotal, otherUsed})
+
+	metrics, err := c.GPUMemorySnapshot(t.Context(), 15*time.Second)
+	require.NoError(t, err)
+	require.ElementsMatch(t, []Metric{
+		stamp(nvidiaTotal, nvidia.name, now), stamp(nvidiaFree, nvidia.name, now),
+	}, metrics)
+	metrics, err = c.Snapshot(t.Context())
+	require.NoError(t, err)
+	require.ElementsMatch(t, []Metric{
+		stamp(otherTotal, other.name, now), stamp(otherUsed, other.name, now), stamp(nvidiaFree, nvidia.name, now),
+	}, metrics)
+
+	old := now.Add(-20 * time.Second)
+	c.runners = []*runner{other, nvidia}
+	c.report(nvidia, nvidia.gen, []Metric{
+		NewCapturedMetric(MetricGPUMemTotal, gpu0, 16380<<20, UnitBytes, old),
+		NewCapturedMetric(MetricGPUMemUsed, gpu0, 0, UnitBytes, old),
+		NewCapturedMetric(MetricGPUMemFree, gpu0, 15999<<20, UnitBytes, old),
+	})
+	metrics, err = c.GPUMemorySnapshot(t.Context(), 15*time.Second)
+	require.NoError(t, err)
+	require.ElementsMatch(t, []Metric{
+		stamp(otherTotal, other.name, now), stamp(otherUsed, other.name, now),
+	}, metrics)
+}
+
 func TestController_DisabledReturnsErr(t *testing.T) {
 	c := newTestController(t, config.PerformanceConfig{Disabled: true})
 	c.Start()
@@ -270,6 +307,23 @@ func TestController_HistoryStoresEachReadingOnce(t *testing.T) {
 	assert.Equal(t, 7.0, history[1].Value())
 	assert.Equal(t, config.MonitorRocmSmi, history[1].Source())
 	assert.False(t, history[1].Time().IsZero())
+}
+
+func TestController_HistoryStoresReadingsDeliveredAfterATick(t *testing.T) {
+	c := newTestController(t, alwaysOn)
+	r := &runner{name: config.MonitorNvidiaSmi, every: time.Minute}
+	c.runners = []*runner{r}
+	before := time.Now()
+	c.tick(before)
+	captured := before.Add(-time.Millisecond)
+	c.report(r, r.gen, []Metric{NewCapturedMetric(MetricGPUMemFree, gpu0, 100<<20, UnitBytes, captured)})
+	c.tick(time.Now())
+
+	history, err := c.History(t.Context())
+	require.NoError(t, err)
+	require.Len(t, history, 1)
+	assert.True(t, history[0].Time().After(before))
+	assert.Equal(t, captured, CaptureTime(history[0]))
 }
 
 func TestController_StaleReadingsAreDropped(t *testing.T) {

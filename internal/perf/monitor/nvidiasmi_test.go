@@ -11,7 +11,7 @@ import (
 )
 
 func TestNvidiaSmi_ParseLine(t *testing.T) {
-	line := "0, NVIDIA GeForce RTX 3080, GPU-12345678-1234-1234-1234-123456789abc, 65, 80, 8192, 10240, 75, 250.5, 320"
+	line := "0, NVIDIA GeForce RTX 3080, GPU-12345678-1234-1234-1234-123456789abc, 65, 80, 8192, 10240, 75, 250.5, 320, 1900"
 	busIDs := map[string]string{"GPU-12345678-1234-1234-1234-123456789abc": "00000000:0A:00.0"}
 
 	index, metrics, ok := ParseNvidiaSmiLine(line, busIDs)
@@ -28,6 +28,7 @@ func TestNvidiaSmi_ParseLine(t *testing.T) {
 		perf.MetricGPUUtil:       80,
 		perf.MetricGPUMemUsed:    8192 * mib,
 		perf.MetricGPUMemTotal:   10240 * mib,
+		perf.MetricGPUMemFree:    1900 * mib,
 		perf.MetricGPUFan:        75,
 		perf.MetricGPUPower:      250.5,
 		perf.MetricGPUPowerLimit: 320,
@@ -43,7 +44,7 @@ func TestNvidiaSmi_ParseLineFractionalTemperature(t *testing.T) {
 
 func TestNvidiaSmi_ParseLineNotAvailable(t *testing.T) {
 	// GB10 reports memory as N/A and has no fan (#782).
-	line := "1, NVIDIA GB10, GPU-abc, 45, 12, [N/A], [N/A], [N/A], 30.1, [N/A]"
+	line := "1, NVIDIA GB10, GPU-abc, 45, 12, [N/A], [N/A], [N/A], 30.1, [N/A], [N/A]"
 	index, metrics, ok := ParseNvidiaSmiLine(line, map[string]string{"GPU-abc": "0000000F:01:00.0"})
 	require.True(t, ok)
 	assert.Equal(t, 1, index)
@@ -78,7 +79,7 @@ func TestNvidiaSmi_ParseLineInvalid(t *testing.T) {
 		"",
 		"0, NVIDIA GPU, GPU-123",
 		"x, NVIDIA GPU, GPU-abc, 45, 12, 1, 2, 3, 4",
-		"0, NVIDIA GPU, GPU-abc, 45, 12, 1, 2, 3, 4, 5, 6",
+		"0, NVIDIA GPU, GPU-abc, 45, 12, 1, 2, 3, 4, 5, 6, 7",
 	} {
 		_, _, ok := ParseNvidiaSmiLine(line, nil)
 		assert.False(t, ok, line)
@@ -145,4 +146,19 @@ func TestNvidiaSmi_DropsGPUsThatStopReporting(t *testing.T) {
 	// GPU 1 stops reporting while GPU 0 keeps going
 	assert.Equal(t, []int{0, 1}, indexes(g.update(0, metric(0), start.Add(3*time.Second))))
 	assert.Equal(t, []int{0}, indexes(g.update(0, metric(0), start.Add(4*time.Second))))
+}
+
+func TestNvidiaSmi_PreservesCaptureTimeForEachGPU(t *testing.T) {
+	start := time.Unix(100, 0)
+	ready := start.Add(time.Second)
+	secondSample := ready.Add(time.Second)
+	first := perf.NewMetric(perf.MetricGPUMemFree, perf.Device{Index: 0}, 16000*mib, perf.UnitBytes)
+	second := perf.NewMetric(perf.MetricGPUMemFree, perf.Device{Index: 1}, 8000*mib, perf.UnitBytes)
+	g := newNvidiaGPUs(time.Second)
+	g.update(0, []perf.Metric{first}, start)
+	metrics := g.update(1, []perf.Metric{second}, secondSample)
+	require.Len(t, metrics, 2)
+	assert.Equal(t, start, perf.CaptureTime(metrics[0]))
+	assert.False(t, perf.CaptureTime(metrics[0]).After(ready))
+	assert.Equal(t, secondSample, perf.CaptureTime(metrics[1]))
 }

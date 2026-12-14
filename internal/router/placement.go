@@ -28,6 +28,7 @@ type ModelRuntime struct {
 	State          string         `json:"state"`
 	Engine         string         `json:"engine,omitempty"`
 	Cards          map[string]int `json:"cards,omitempty"`
+	StartupVRAMMiB map[string]int `json:"startupVramMiB,omitempty"`
 	Seconds        int            `json:"seconds"`
 	Source         string         `json:"source"`
 	Active         int64          `json:"active"`
@@ -97,6 +98,7 @@ func (b *baseRouter) ModelRuntime(id string) ModelRuntime {
 	}
 	if launch := p.Launch(); launch != nil && (state == process.StateStarting || state == process.StateReady || state == process.StateStopping) {
 		r.Cards = launch.Needs
+		r.StartupVRAMMiB = launch.CUDAStartupVRAM()
 		if launch.Engine != "" {
 			r.Engine = launch.Engine
 		}
@@ -128,9 +130,10 @@ func (b *baseRouter) GPUCards(ctx context.Context) []placement.Card {
 		return cards
 	}
 	if p := b.performance.Load(); p != nil {
-		m, err := p.Snapshot(ctx)
+		freshness := max(15*time.Second, 3*b.config.Performance.Every)
+		m, err := p.GPUMemorySnapshot(ctx, freshness)
 		if err == nil {
-			return placement.Inventory(m, max(15*time.Second, 3*b.config.Performance.Every))
+			return placement.Inventory(m, freshness)
 		}
 	}
 	return []placement.Card{}

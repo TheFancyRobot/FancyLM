@@ -4,7 +4,7 @@ summary: Configure a model once, choose cards from live free memory, and inspect
 category: guides
 tags: [routing, gpu, placement, vram, llama.cpp, vllm, sglang]
 config_keys: [engines, models.*.placement.engine, gpuPlacement, gpuPlacement.waitSeconds, gpuPlacement.idleWorkerURL, gpuPlacement.docker, models.*.placement, globalTTL, models.*.ttl]
-updated: 2026-12-13
+updated: 2026-12-14
 ---
 
 # Dynamic GPU placement
@@ -40,11 +40,17 @@ models:
 
 The default router for managed models uses fresh physical device readings. When configuring monitors explicitly, enable idle sampling on at least one physical GPU monitor. It tries one card first, then sets of cards with sufficient headroom. A cold start holds admission until readiness, and the next start requires a newer memory sample. If capacity runs out the router may stop its own least-recently-used idle workers. Other processes contribute to measured use. External allocations can still change between sampling and engine startup.
 
+For NVIDIA cards, placement uses the free-memory value reported by `nvidia-smi` when available. The driver can reserve part of the card even when no worker is running, so allocated VRAM and available VRAM are separate readings.
+
 Set `waitSeconds: 0` to keep requests queued for VRAM while clients are connected. Follow-ups for the same model share its cold start. When serving slots fill, extra requests wait for a slot. Idle workers can be evicted before their TTL expires. If a model can never fit, its requests can wait indefinitely. A positive `waitSeconds` bounds the shared placement attempt and returns HTTP 503 on expiry. The default is 120 seconds.
 
 If another worker manager shares the cards, set `gpuPlacement.idleWorkerURL` to its cooperating endpoint, for example `http://127.0.0.1:8210/idle-workers`. When local reclamation cannot make room, FancyLM sends a GET. The owner returns its idle workers oldest first, for example `[{"model":"worker-instance-token","needs":{"pci:0000:03:00.0":21500}}]`. For each worker needed to fit the request, FancyLM POSTs `{"evict":"worker-instance-token"}`. The owner must recheck the instance and active requests atomically, then return JSON `true` if it stopped the worker or `false` if it declined. Admission waits for a fresh VRAM reading. If the owner is unreachable, requests that need its memory stay queued within the configured wait.
 
 **llama.cpp** needs matching builds of llama-server and llama-fit-params with support for device selection and memory estimates. FancyLM runs the fitter for the configured GGUF, full offload, context, batch settings, and layer split. Set `embedding: true` for an embedding server. `fitExecutable` overrides the tool location. Linux shared GGML builds with PCI device IDs support automatic mapping. If the library is unavailable, configure a one-time device map using the physical IDs on the Models page and engine device names from the same installation.
+
+For llama.cpp on CUDA, admission adds a 128 MiB runtime allowance per selected card before applying the configured free-memory reserve. After the worker passes its health check, FancyLM can use `nvidia-smi` to show the memory attributed to that worker at startup. This includes its allocated compute buffers and CUDA runtime memory. The Models page labels the value **at load**. The placement API includes it as `startupVramMiB` alongside the admission estimate in `cards`. Usage can grow during requests. If per-process telemetry is unavailable, the page shows the estimate.
+
+When the driver reports container-local process IDs, the router also needs `nvidia-smi` access to the worker's GPU to verify the measurement.
 
 ```yaml
 gpuPlacement:

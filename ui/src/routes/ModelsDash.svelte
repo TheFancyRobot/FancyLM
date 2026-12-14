@@ -265,7 +265,10 @@
             </span>
           {/if}
           {#each Object.entries(runtime?.cards ?? {}) as [id, mib] (id)}
-            <span title={id}>GPU {placement?.cards.find((card) => card.id === id)?.index ?? id} · {gib(mib)} GiB est.</span>
+            {@const measured = runtime?.startupVramMiB?.[id]}
+            <span title={measured === undefined ? id : `${id} · ${gib(mib)} GiB estimated before load`}>
+              GPU {placement?.cards.find((card) => card.id === id)?.index ?? id} · {gib(measured ?? mib)} GiB {measured === undefined ? "est." : "at load"}
+            </span>
           {/each}
           {#if runtime?.waiting}
             <span class="text-[var(--warning-text)]" role="status">{runtime.waiting}</span>

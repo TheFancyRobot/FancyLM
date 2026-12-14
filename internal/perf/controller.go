@@ -263,6 +263,77 @@ func (c *Controller) Snapshot(ctx context.Context) ([]Metric, error) {
 	return c.mergeLocked(time.Now()), nil
 }
 
+// GPUMemorySnapshot prefers each card's direct free and total readings from
+// the same monitor sample. Placement can use them while another monitor's
+// independently polled usage reading remains visible in Snapshot.
+func (c *Controller) GPUMemorySnapshot(ctx context.Context, freshness time.Duration) ([]Metric, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.conf.Disabled {
+		return nil, ErrDisabled
+	}
+	now := time.Now()
+	cutoff := now.Add(-freshness)
+	type memory struct{ total, free Metric }
+	direct := map[string]memory{}
+	fresh := map[metricKey]Metric{}
+	for _, r := range c.runners {
+		if !r.fresh(now) {
+			continue
+		}
+		readings := map[string]memory{}
+		for _, m := range r.latest {
+			d := m.Device()
+			if d.Kind != DeviceGPU {
+				continue
+			}
+			name := m.Name()
+			if (name == MetricGPUMemTotal || name == MetricGPUMemUsed) && !CaptureTime(m).Before(cutoff) {
+				key := keyOf(m)
+				if !c.prune.auto || fresh[key] == nil {
+					fresh[key] = m
+				}
+			}
+			reading := readings[d.ID]
+			switch name {
+			case MetricGPUMemTotal:
+				reading.total = m
+			case MetricGPUMemFree:
+				reading.free = m
+			default:
+				continue
+			}
+			readings[d.ID] = reading
+		}
+		for id, reading := range readings {
+			if reading.free == nil || reading.total == nil {
+				continue
+			}
+			captured := CaptureTime(reading.free)
+			if captured.Equal(CaptureTime(reading.total)) && !captured.Before(cutoff) && (!c.prune.auto || direct[id].free == nil) {
+				direct[id] = reading
+			}
+		}
+	}
+	var out []Metric
+	for _, m := range c.mergeLocked(now) {
+		if d := m.Device(); d.Kind == DeviceGPU && direct[d.ID].free == nil &&
+			(m.Name() == MetricGPUMemTotal || m.Name() == MetricGPUMemUsed) {
+			if current := fresh[keyOf(m)]; current != nil {
+				m = current
+			}
+			out = append(out, m)
+		}
+	}
+	for _, reading := range direct {
+		out = append(out, reading.total, reading.free)
+	}
+	return out, nil
+}
+
 // History returns the stored metrics from the last hour, oldest first. A
 // reading is stored once, by the first snapshot taken after it arrived.
 func (c *Controller) History(ctx context.Context) ([]Metric, error) {

@@ -78,6 +78,7 @@ func TestServer_WritePrometheus(t *testing.T) {
 		tm(perf.MetricGPUTemp, nvidiaGPU, 65, perfT0),
 		tm(perf.MetricGPUMemUsed, nvidiaGPU, 8*mib, perfT0),
 		tm(perf.MetricGPUMemTotal, nvidiaGPU, 16*mib, perfT0),
+		tm(perf.MetricGPUMemFree, nvidiaGPU, 7*mib, perfT0),
 		tm(perf.MetricGPUTemp, amdGPU, 40, perfT0),
 	}
 	var b strings.Builder
@@ -97,6 +98,7 @@ func TestServer_WritePrometheus(t *testing.T) {
 		`fancylm_gpu_temperature_celsius{gpu="pci:0000:01:00.0",id="0",name="RTX 4090"} 65` + "\n",
 		`fancylm_gpu_temperature_celsius{gpu="pci:0000:03:00.0",id="0",name="R9700 \"AI\""} 40` + "\n",
 		`fancylm_gpu_memory_util_percent{gpu="pci:0000:01:00.0",id="0",name="RTX 4090"} 50` + "\n",
+		`fancylm_gpu_memory_free_bytes{gpu="pci:0000:01:00.0",id="0",name="RTX 4090"} 7340032` + "\n",
 	} {
 		assert.Contains(t, out, want)
 	}

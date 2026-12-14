@@ -55,7 +55,7 @@ func resolveDockerRuntime(ctx context.Context, engine config.DockerEngine, pytho
 
 // command keeps the attach stream open for the lifetime of the engine. A router
 // that dies before sending the frame cannot start an unattended worker.
-func (d *dockerRuntime) command(ctx context.Context, role string, argv, env []string, input []byte) (*exec.Cmd, func(), error) {
+func (d *dockerRuntime) command(ctx context.Context, role string, argv, env []string, input []byte) (*exec.Cmd, func(), string, error) {
 	name := "fancylm-" + role + "-" + strings.ToLower(rand.Text())
 	args := []string{"run", "--rm", "--pull=never", "--interactive", "--init", "--no-healthcheck", "--name", name,
 		"--label", "io.fancylm.router=" + d.parent, "--label", "io.fancylm.model=" + d.model, "--label", "io.fancylm.role=" + role,
@@ -76,11 +76,11 @@ func (d *dockerRuntime) command(ctx context.Context, role string, argv, env []st
 		Input string   `json:"input"`
 	}{env, string(input)})
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, "", err
 	}
 	reader, writer, err := os.Pipe()
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, "", err
 	}
 	cmd.Stdin = reader
 	go func() {
@@ -94,5 +94,5 @@ func (d *dockerRuntime) command(ctx context.Context, role string, argv, env []st
 		cleanup, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		_ = exec.CommandContext(cleanup, "docker", "rm", "--force", name).Run()
-	}, nil
+	}, name, nil
 }

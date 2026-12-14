@@ -114,10 +114,11 @@ For development, `./docker/build-container.sh` builds the checkout as
 or choose `rocm`, `cuda`, `vulkan`, `intel` or `vllm`. The
 [container tests](docs/development/testing.md#container-integration-tests)
 use separate engine containers on Blacksmith CPU runners. To check physical
-GPU selection, inference and teardown on a Linux AMD host, run
-`VULKAN_GPU=1 ./docker/test-integration.sh vulkan` for Mesa RADV or
-`ROCM_GPU=1 ./docker/test-integration.sh rocm` for ROCm. The published
-router stays engine-free.
+GPU selection, inference and teardown on Linux, run
+`CUDA_GPU=1 ./docker/test-integration.sh cuda` for NVIDIA,
+`VULKAN_GPU=1 ./docker/test-integration.sh vulkan` for Mesa RADV, or
+`ROCM_GPU=1 ./docker/test-integration.sh rocm` for ROCm. See the
+[hardware requirements and CUDA VRAM results](docs/development/testing.md#physical-nvidia-gpu-test).
 
 ## Try it without a GPU
 
