@@ -18,6 +18,17 @@ func TestPlacement_CUDAPIDNamespaces(t *testing.T) {
 	require.Empty(t, cudaNamespaceMemory(initial, nil, nil, localPIDs, cards, cards))
 }
 
+func TestPlacement_CUDAHostScope(t *testing.T) {
+	hostPIDs := []string{"100", "199"}
+	localPIDs := []string{"1", "100"}
+	const overlappingPID = "100, 00000000:02:00.0, 16"
+	const localOnly = "1, 00000000:02:00.0, 114"
+	const hostOnly = "199, 00000000:02:00.0, [N/A]"
+	require.False(t, cudaHostScope(cudaProcesses(overlappingPID+"\n"+localOnly), hostPIDs, localPIDs))
+	require.True(t, cudaHostScope(cudaProcesses(overlappingPID), hostPIDs, localPIDs))
+	require.True(t, cudaHostScope(cudaProcesses(hostOnly+"\n"+localOnly), hostPIDs, localPIDs))
+}
+
 func TestPlacement_CUDANativeWrapper(t *testing.T) {
 	parents := map[int32]int32{30: 20, 20: 10, 10: 1, 70: 60, 60: 1}
 	parent := func(pid int32) (int32, error) { return parents[pid], nil }

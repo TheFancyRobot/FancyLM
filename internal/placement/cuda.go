@@ -60,11 +60,10 @@ os.execvp(sys.argv[1], sys.argv[1:])
 	if len(hostPIDs) < 2 || hostPIDs[0] != "PID" {
 		return nil
 	}
-	// A host match establishes the scope even when a memory value is unavailable.
-	if slices.ContainsFunc(rows, func(row cudaProcess) bool { return slices.Contains(hostPIDs[1:], row.pid) }) {
+	localPIDs := strings.Fields(line)
+	if cudaHostScope(rows, hostPIDs[1:], localPIDs) {
 		return cudaProcessMemory(rows, hostPIDs[1:], l.CUDACards)
 	}
-	localPIDs := strings.Fields(line)
 	if slices.ContainsFunc(rows, func(row cudaProcess) bool { return !slices.Contains(localPIDs, row.pid) }) {
 		return nil
 	}
@@ -96,6 +95,20 @@ func (l *Launch) CUDAStartupVRAM() map[string]int {
 		return *vram
 	}
 	return nil
+}
+
+func cudaHostScope(rows []cudaProcess, hostPIDs, localPIDs []string) bool {
+	allHost := len(rows) > 0
+	for _, row := range rows {
+		host := slices.Contains(hostPIDs, row.pid)
+		if host && !slices.Contains(localPIDs, row.pid) {
+			return true
+		}
+		allHost = allHost && host
+	}
+	// If all rows belong to the worker's host list, either scope gives the
+	// same measurement. A partial match may be a namespace PID collision.
+	return allHost
 }
 
 func cudaNamespaceMemory(initial, confirmed, reference []cudaProcess, localPIDs, visible, cards []string) map[string]int {
