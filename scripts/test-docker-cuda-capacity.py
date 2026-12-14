@@ -208,12 +208,18 @@ def complete_together(resident, test):
         start.wait()
         complete(router_id, name, tokens=256)
 
+    def active(router_id, name):
+        return placement(router_id)["models"][name]["active"] > 0
+
+    def overlapping():
+        # Each router receives one request, so two active anchor samples
+        # prove it was still running when the candidate was sampled.
+        return active(resident, "anchor") and active(test, "candidate") and active(resident, "anchor")
+
     with ThreadPoolExecutor(2) as pool:
         anchor = pool.submit(request, resident, "anchor")
         candidate = pool.submit(request, test, "candidate")
-        wait_until("both models to have active requests",
-                   lambda: placement(resident)["models"]["anchor"]["active"] > 0
-                   and placement(test)["models"]["candidate"]["active"] > 0)
+        wait_until("both models to have active requests", overlapping)
         anchor.result()
         candidate.result()
 
