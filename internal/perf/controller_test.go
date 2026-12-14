@@ -184,8 +184,10 @@ func TestController_GPUMemorySnapshotKeepsDirectReadingTogether(t *testing.T) {
 	}, metrics)
 
 	old := now.Add(-20 * time.Second)
+	c.runners = []*runner{other, nvidia}
 	c.report(nvidia, nvidia.gen, []Metric{
 		NewCapturedMetric(MetricGPUMemTotal, gpu0, 16380<<20, UnitBytes, old),
+		NewCapturedMetric(MetricGPUMemUsed, gpu0, 0, UnitBytes, old),
 		NewCapturedMetric(MetricGPUMemFree, gpu0, 15999<<20, UnitBytes, old),
 	})
 	metrics, err = c.GPUMemorySnapshot(t.Context(), 15*time.Second)

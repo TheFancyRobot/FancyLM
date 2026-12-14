@@ -279,6 +279,7 @@ func (c *Controller) GPUMemorySnapshot(ctx context.Context, freshness time.Durat
 	cutoff := now.Add(-freshness)
 	type memory struct{ total, free Metric }
 	direct := map[string]memory{}
+	fresh := map[metricKey]Metric{}
 	for _, r := range c.runners {
 		if !r.fresh(now) {
 			continue
@@ -289,8 +290,15 @@ func (c *Controller) GPUMemorySnapshot(ctx context.Context, freshness time.Durat
 			if d.Kind != DeviceGPU {
 				continue
 			}
+			name := m.Name()
+			if (name == MetricGPUMemTotal || name == MetricGPUMemUsed) && !CaptureTime(m).Before(cutoff) {
+				key := keyOf(m)
+				if !c.prune.auto || fresh[key] == nil {
+					fresh[key] = m
+				}
+			}
 			reading := readings[d.ID]
-			switch m.Name() {
+			switch name {
 			case MetricGPUMemTotal:
 				reading.total = m
 			case MetricGPUMemFree:
@@ -314,6 +322,9 @@ func (c *Controller) GPUMemorySnapshot(ctx context.Context, freshness time.Durat
 	for _, m := range c.mergeLocked(now) {
 		if d := m.Device(); d.Kind == DeviceGPU && direct[d.ID].free == nil &&
 			(m.Name() == MetricGPUMemTotal || m.Name() == MetricGPUMemUsed) {
+			if current := fresh[keyOf(m)]; current != nil {
+				m = current
+			}
 			out = append(out, m)
 		}
 	}
