@@ -4,6 +4,7 @@ set -euo pipefail
 
 repo=ghcr.io/ggml-org/llama.cpp
 target=${1:-}
+image=${IMAGE:-ghcr.io/thefancyrobot/fancylm:latest}
 runtime=()
 mode=simulated
 offload=
@@ -16,8 +17,12 @@ case "$target" in
             offload=ROCm0
             mode=rocm-gpu
         fi ;;
-    cuda)
+    cuda|cuda-capacity)
         engine="$repo:server-cuda@sha256:1bee19406ea656879348cc0ac02cc5292d76a25e9d73afcc8c26e15871cca979"
+        if [[ $target == cuda-capacity ]]; then
+            : "${CUDA_FIT_IMAGE:?Set CUDA_FIT_IMAGE to a locally built server fitter image}"
+            exec python3 -E "$(dirname "$0")/../scripts/test-docker-cuda-capacity.py" "$image" "$engine" "$CUDA_FIT_IMAGE"
+        fi
         case ${CUDA_GPU:-0} in
             # Load the CUDA backend with NVIDIA's compatibility libraries on CPU runners.
             0) runtime=(-e LD_LIBRARY_PATH=/usr/local/cuda/compat:/usr/local/cuda/lib64) ;;
@@ -45,10 +50,9 @@ case "$target" in
         engine="vllm/vllm-openai-cpu:v0.35.0-x86_64@sha256:5af55dea0e78377c16e1c54d328e6a39134d62ea6c88374fd6bebe2918977a35"
         runtime=(--shm-size=1g -e VLLM_CPU_KVCACHE_SPACE=1 -e VLLM_CPU_OMP_THREADS_BIND=nobind
             -e OMP_NUM_THREADS=2 -e HF_HUB_OFFLINE=1 -e VLLM_NO_USAGE_STATS=1) ;;
-    *) echo "Usage: test-integration.sh cpu|rocm|cuda|vulkan|intel|vllm" >&2; exit 2 ;;
+    *) echo "Usage: test-integration.sh cpu|rocm|cuda|cuda-capacity|vulkan|intel|vllm" >&2; exit 2 ;;
 esac
 
-image=${IMAGE:-ghcr.io/thefancyrobot/fancylm:latest}
 tmp=$(mktemp -d)
 network=
 backend=
