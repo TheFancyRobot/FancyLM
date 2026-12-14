@@ -202,6 +202,25 @@ includeAliasesInList: false
 # pricing:
 #   local-chat: {input: 2, output: 8, cacheRead: 0.5, cacheWrite: 3}
 
+# GGUF generation uses automatic selection by default. An optional
+# ik_llama.cpp runtime needs Python 3 and the same mounts and accelerator
+# as the llama.cpp fitter. Select it explicitly in the model settings.
+# placement:
+#   engine: auto
+#   path: /models/chat.gguf
+#   context: 131072
+#   mtp: auto
+#   ikMtp: off
+#   draftModel: /models/chat-draft.gguf
+# Add gguf: /models/chat.gguf to a manual PolyStrata placement for
+# fallback. Set polystrataMtp: auto to follow its prepared profile.
+# Optional CPU fallback for a matching Gemma 4 E2B IT QAT INT4 GGUF
+#   openvinoPath: /model/openvino_language_model.xml
+# Use one text slot and configure a named CPU engine under engines
+#   intel:
+#     type: openvino
+#     image: local/fancylm-openvino:2026.5.1
+#     volumes: ["/data/models/gemma-4-e2b-it-qat-int4-ov:/model:ro"]
 # Use a named Docker engine by setting placement.engine to llama-vulkan.
 # engines:
 #   llama-vulkan:
@@ -221,6 +240,18 @@ includeAliasesInList: false
 #       image: ghcr.io/ggml-org/llama.cpp:server-rocm
 #       volumes: ["/srv/models:/models:ro"]
 #       devices: [/dev/kfd, /dev/dri]
+# For a llama.cpp model, placement.hybrid defaults to auto. Use gpu to
+# disable automatic offload or hybrid to require host layers. Set ramMiB
+# to cap estimated host memory and expertCacheMiB to cap the dynamic
+# expert cache across GPUs. Zero cache selects static offload.
+# In Models → Configure, managed workers support per-model context overrides.
+# These also update the advertised limit. For PolyStrata the worker receives
+# a temporary copy of its profile with the selected --max-context.
+# PolyStrata discovers GPUs and estimates the split at each cold start.
+# Set placement.engine: polystrata, path to the run JSON, executable to
+# server.py and context to the profile's --max-context. Optional overrides
+# include gpuCount: 3 to pin three cards, minGpuCount: 2 alongside it for
+# two or three, and vramMiB for a measured per-card reservation.
 # See kb/guides/routing/gpu-placement.md for engine configuration.
 
 # globalTTL: the default TTL in seconds before unloading a model

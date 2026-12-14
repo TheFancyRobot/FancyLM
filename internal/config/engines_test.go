@@ -56,3 +56,57 @@ func TestConfig_RejectInvalidEngines(t *testing.T) {
 		require.ErrorContains(t, err, want, example)
 	}
 }
+
+func TestConfig_EngineProfiles(t *testing.T) {
+	src := `
+engines:
+  fork: {type: ik_llama.cpp, image: custom, gpus: all}
+models:
+  dual:
+    placement: {engine: polystrata, path: /run.json, executable: /server.py, gguf: /src.gguf, mtp: off, ikMtp: on, draftModel: /draft.gguf, polystrataMtp: auto}
+  auto:
+    placement: {engine: auto, path: /chat.gguf}
+  embed:
+    placement: {path: /embedding.gguf, embedding: true}
+`
+	cfg, err := LoadConfigFromReader(strings.NewReader(src))
+	require.NoError(t, err)
+	require.ElementsMatch(t, []string{"polystrata", "fork", "llama.cpp"}, cfg.EngineOptions("dual"))
+	require.True(t, cfg.SupportsHybrid("dual"))
+	require.False(t, cfg.AllowsEngine("embed", "fork"))
+	require.True(t, cfg.AllowsEngine("auto", "fork"))
+	require.False(t, cfg.AllowsEngine("auto", "polystrata"))
+	require.Equal(t, "off", cfg.Models["dual"].Placement.MTP)
+	_, err = LoadConfigFromReader(strings.NewReader(strings.Replace(src, "ikMtp: on", "ikMtp: invalid", 1)))
+	require.ErrorContains(t, err, "MTP must")
+}
+
+func TestConfig_OpenVINOPlacement(t *testing.T) {
+	const engine = "engines: {intel: {type: openvino, image: local/ov}}\n"
+	const model = "models:\n  chat:\n    placement: "
+	const ir = "/model/openvino_language_model.xml"
+	for _, placement := range []string{
+		"{engine: auto, path: " + ir + ", context: 131072}",
+		"{path: /chat.gguf, openvinoPath: " + ir + "}",
+	} {
+		cfg, err := LoadConfigFromReader(strings.NewReader(engine + "performance: {monitors: [{use: sysmon}]}\n" + model + placement))
+		require.NoError(t, err)
+		require.True(t, cfg.AllowsEngine("chat", "auto"))
+		require.True(t, cfg.AllowsEngine("chat", "intel"))
+		require.Equal(t, ir, cfg.Models["chat"].Placement.OpenVINOPath)
+		require.Equal(t, !strings.Contains(placement, ".gguf"), cfg.Models["chat"].Placement.CPUOnly)
+	}
+	for _, invalid := range []string{
+		model + "{path: " + ir + "}",
+		model + "{engine: openvino, path: " + ir + "}",
+		model + "{path: /chat.gguf, openvinoPath: " + ir + "}",
+		engine + model + "{engine: intel, path: /chat.gguf}",
+		engine + model + "{path: " + ir + ", parallel: 2}",
+		engine + model + "{path: " + ir + ", context: 131073}",
+		engine + model + "{path: " + ir + ", embedding: true}",
+		strings.Replace(engine, "image:", "gpus: all, image:", 1) + model + "{path: " + ir + "}",
+	} {
+		_, err := LoadConfigFromReader(strings.NewReader(invalid))
+		require.ErrorContains(t, err, "OpenVINO", invalid)
+	}
+}

@@ -55,11 +55,15 @@ func resolveDockerRuntime(ctx context.Context, engine config.DockerEngine, pytho
 
 // command keeps the attach stream open for the lifetime of the engine. A router
 // that dies before sending the frame cannot start an unattended worker.
-func (d *dockerRuntime) command(ctx context.Context, role string, argv, env []string, input []byte) (*exec.Cmd, func(), string, error) {
+func (d *dockerRuntime) command(ctx context.Context, role string, argv, env []string, input []byte, memoryMiB int) (*exec.Cmd, func(), string, error) {
 	name := "fancylm-" + role + "-" + strings.ToLower(rand.Text())
 	args := []string{"run", "--rm", "--pull=never", "--interactive", "--init", "--no-healthcheck", "--name", name,
 		"--label", "io.fancylm.router=" + d.parent, "--label", "io.fancylm.model=" + d.model, "--label", "io.fancylm.role=" + role,
 		"--network", "container:" + d.parent}
+	if memoryMiB > 0 {
+		limit := fmt.Sprintf("%dm", memoryMiB)
+		args = append(args, "--memory", limit, "--memory-swap", limit)
+	}
 	for _, v := range d.engine.Volumes {
 		args = append(args, "--volume", v)
 	}

@@ -1,0 +1,87 @@
+package router
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/TheFancyRobot/FancyLM/internal/config"
+	"github.com/TheFancyRobot/FancyLM/internal/placement"
+	"github.com/stretchr/testify/require"
+)
+
+func TestPlacementQueue_OrderBackfillAndCancellation(t *testing.T) {
+	var q placementQueue
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	first := q.join("first", 0)
+	second := q.join("second", 0)
+	removed := q.join("removed", 1)
+	third := q.join("third", 0)
+	urgent := q.join("urgent", 1)
+	require.NoError(t, first.wait(ctx))
+	q.leave(removed)
+	require.Equal(t, 0, q.position("removed"))
+	require.Equal(t, 1, q.position("first"))
+	require.Equal(t, 2, q.position("urgent"))
+	q.yield(first)
+	require.NoError(t, urgent.wait(ctx))
+	q.leave(urgent)
+	require.NoError(t, second.wait(ctx))
+	q.yield(second)
+	require.NoError(t, third.wait(ctx))
+	q.leave(third)
+	require.NoError(t, first.wait(ctx))
+	q.leave(first)
+	require.NoError(t, second.wait(ctx))
+	q.leave(second)
+	require.Empty(t, q.pending)
+}
+
+func TestPlacement_ProtectReservationsAcrossEngineRestart(t *testing.T) {
+	cards := []placement.Card{
+		{ID: "03", Total: 30704, Free: 2237},
+		{ID: "43", Total: 30704, Free: 27286},
+		{ID: "83", Total: 30704, Free: 2324},
+		{ID: "c7", Total: 30704, Free: 30687},
+	}
+	large := &placement.Launch{Engine: "polystrata", Needs: map[string]int{"03": 28721, "43": 28721, "83": 28721}}
+	reserveLaunches(cards, map[string]*placement.Launch{"qwen38": large})
+	for _, card := range cards[:3] {
+		require.Equal(t, 1983, card.Free)
+		require.Equal(t, "qwen38", card.HeldBy)
+	}
+	require.Equal(t, 30687, cards[3].Free)
+	require.Empty(t, cards[3].HeldBy)
+	cfg := config.GPUPlacement{ReserveMiB: 1024}
+	m := config.ModelConfig{Proxy: "http://localhost:18100", Placement: &config.ModelPlacement{Engine: "simulated", SimulatedMiB: 48529}}
+	var planner placement.Planner
+	plan := func(idle ...placement.Resident) *placement.Launch {
+		t.Helper()
+		l, err := planner.Propose(t.Context(), cfg, "next", m, cards, idle)
+		require.NoError(t, err)
+		return l
+	}
+	require.Nil(t, plan(), "the two-card model must wait for the active split")
+	m.Placement.SimulatedMiB = 24642
+	require.Equal(t, map[string]int{"c7": 24642}, plan().Needs)
+	small := &placement.Launch{Engine: "llama.cpp", Needs: map[string]int{"c7": 24681}}
+	reserveLaunches(cards, map[string]*placement.Launch{"qwen36": small, "qwen38": large})
+	require.Nil(t, plan())
+	// Older large worker is idle, but the more recent small one suffices.
+	l := plan(placement.Resident{Model: "qwen38", Needs: large.Needs}, placement.Resident{Model: "qwen36", Needs: small.Needs})
+	require.Equal(t, []string{"qwen36"}, l.Evict)
+	require.Equal(t, map[string]int{"c7": 24642}, l.Needs)
+	m.Placement.SimulatedMiB = 48529
+	require.Equal(t, []string{"qwen38"}, plan(placement.Resident{Model: "qwen38", Needs: large.Needs}).Evict)
+}
+
+func TestPlacement_SharedReservationsRespectLowerReading(t *testing.T) {
+	cards := []placement.Card{{ID: "a", Total: 10000, Free: 9999}, {ID: "b", Total: 10000, Free: 100}}
+	reserveLaunches(cards, map[string]*placement.Launch{
+		"one": {Needs: map[string]int{"a": 4000, "b": 2000}},
+		"two": {Needs: map[string]int{"a": 3000}},
+	})
+	require.Equal(t, 3000, cards[0].Free)
+	require.Equal(t, 100, cards[1].Free)
+}

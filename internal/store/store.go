@@ -7,6 +7,7 @@ package store
 import (
 	"context"
 
+	"github.com/TheFancyRobot/FancyLM/internal/config"
 	"github.com/TheFancyRobot/FancyLM/internal/modellibrary"
 	"github.com/TheFancyRobot/FancyLM/internal/pricing"
 )
@@ -19,6 +20,7 @@ type Store interface {
 	SavePriceCatalog(context.Context, pricing.Snapshot) error
 	ModelPriceMappings(context.Context) (map[string]string, error)
 	ModelPricing(context.Context) (map[string]pricing.Rates, error)
+	PolyStrataOverrides(context.Context) (map[string]config.PolyStrataSplit, error)
 	ModelEngines(context.Context) (map[string]string, error)
 	ModelLabels(context.Context) (map[string]string, error)
 	SaveModelSettings(context.Context, string, ModelSettings) error
@@ -46,6 +48,8 @@ type Store interface {
 }
 
 type ModelSettings struct {
+	UpdatePolyStrata     bool
+	PolyStrata           *config.PolyStrataSplit
 	PriceMapping         *string
 	UpdatePricing        bool
 	Pricing              *pricing.Rates

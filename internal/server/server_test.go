@@ -98,12 +98,13 @@ func (s *stubRouter) Unload(timeout time.Duration, models ...string) {
 		s.onUnload()
 	}
 }
-func (*stubRouter) SetPerformance(*perf.Controller)           {}
-func (*stubRouter) SetEngineOverride(string, string)          {}
-func (*stubRouter) SetIdleTimeout(string, int)                {}
-func (*stubRouter) GPUCards(context.Context) []placement.Card { return nil }
-func (*stubRouter) ModelRuntime(string) router.ModelRuntime   { return router.ModelRuntime{} }
-func (s *stubRouter) SetStartGate(func() error)               {}
+func (*stubRouter) SetPerformance(*perf.Controller)                       {}
+func (*stubRouter) SetPolyStrataOverride(string, *config.PolyStrataSplit) {}
+func (*stubRouter) SetEngineOverride(string, string)                      {}
+func (*stubRouter) SetIdleTimeout(string, int)                            {}
+func (*stubRouter) GPUCards(context.Context) []placement.Card             { return nil }
+func (*stubRouter) ModelRuntime(string) router.ModelRuntime               { return router.ModelRuntime{} }
+func (s *stubRouter) SetStartGate(func() error)                           {}
 func (s *stubRouter) ProcessLogger(modelID string) (*logmon.Monitor, bool) {
 	if s.loggers != nil {
 		if lg, ok := s.loggers[modelID]; ok {

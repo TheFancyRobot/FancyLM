@@ -212,7 +212,7 @@ func TestBaseRouter_CancelSwapDuringEviction(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		b.doSwap(ctx, "target", 1, []string{"victim"})
+		b.doSwap(ctx, "target", 1, []string{"victim"}, nil)
 	}()
 	waitSignal(t, victim.stopStarted, "eviction started")
 

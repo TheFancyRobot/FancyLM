@@ -33,13 +33,15 @@ import (
 // dispatch. It supersedes router.Server: it builds the local and peer routers
 // directly and dispatches between them itself.
 type Server struct {
-	scanMu        sync.Mutex
-	catalogUse    sync.RWMutex
-	EditLibrary   LibraryEditor
-	labels        map[string]string
-	idleMu        sync.RWMutex
-	idleOverrides map[string]int
-	cfg           config.Config
+	scanMu         sync.Mutex
+	engineJob      setupJob
+	catalogUse     sync.RWMutex
+	EditLibrary    LibraryEditor
+	ModelEditorKey string
+	labels         map[string]string
+	idleMu         sync.RWMutex
+	idleOverrides  map[string]int
+	cfg            config.Config
 
 	logs *logmon.Group
 
@@ -266,6 +268,17 @@ type BuildInfo struct {
 // pause is shared across reloads too, so a reload keeps inference paused; nil
 // starts a fresh, unpaused state.
 func New(cfg config.Config, logs *logmon.Group, perfCtl *perf.Controller, st store.Store, build BuildInfo, hardware *hw.HardwareSnapshot, refs *docagent.Docs, code *sourcecode.Provider, pause *PauseState) (*Server, error) {
+	s, err := Prepare(cfg, logs, st, build, hardware, refs, code, pause)
+	if err != nil {
+		return nil, err
+	}
+	s.Start(perfCtl)
+	return s, nil
+}
+
+// Prepare validates and builds a replacement without starting model workers.
+// Call Start after the previous server has released its ports and GPUs.
+func Prepare(cfg config.Config, logs *logmon.Group, st store.Store, build BuildInfo, hardware *hw.HardwareSnapshot, refs *docagent.Docs, code *sourcecode.Provider, pause *PauseState) (*Server, error) {
 	var local router.LocalRouter
 	var err error
 
@@ -300,7 +313,6 @@ func New(cfg config.Config, logs *logmon.Group, perfCtl *perf.Controller, st sto
 		pause = NewPauseState()
 	}
 	local.SetStartGate(pause.startGate)
-	local.SetPerformance(perfCtl)
 	overrides, err := st.IdleTimeouts(context.Background())
 	if err != nil {
 		local.Shutdown(time.Second)
@@ -311,6 +323,16 @@ func New(cfg config.Config, logs *logmon.Group, perfCtl *perf.Controller, st sto
 		local.Shutdown(time.Second)
 		return nil, fmt.Errorf("loading model labels: %w", err)
 	}
+	splits, err := st.PolyStrataOverrides(context.Background())
+	if err != nil {
+		local.Shutdown(time.Second)
+		return nil, fmt.Errorf("loading PolyStrata settings: %w", err)
+	}
+	for id, split := range splits {
+		if p := cfg.Models[id].Placement; p != nil && p.Engine == "polystrata" && split.Validate(cfg.GPUPlacement) == nil {
+			local.SetPolyStrataOverride(id, &split)
+		}
+	}
 	engines, err := st.ModelEngines(context.Background())
 	if err != nil {
 		local.Shutdown(time.Second)
@@ -318,7 +340,7 @@ func New(cfg config.Config, logs *logmon.Group, perfCtl *perf.Controller, st sto
 	}
 	for id, name := range engines {
 		// A catalog edit can remove a runtime or change a model's format.
-		if slices.Contains(cfg.EngineOptions(id), name) {
+		if cfg.AllowsEngine(id, name) {
 			local.SetEngineOverride(id, name)
 		}
 	}
@@ -350,18 +372,12 @@ func New(cfg config.Config, logs *logmon.Group, perfCtl *perf.Controller, st sto
 	for id := range cfg.Models {
 		s.refreshIdleTimeout(id)
 	}
-	// a nil *perf.Controller must stay a nil interface
-	if perfCtl != nil {
-		s.perf = perfCtl
-	}
 	s.capcompat = capcompat.New(st.Cache(), logs.ProxyLogs)
 	peer.StartCatalog(st.Cache(), func(peerID string) {
 		event.Emit(swaputil.PeerCatalogChangedEvent{PeerID: peerID})
 	})
 	s.capcompatCancel = event.On(s.onUpstreamDetected)
 
-	// SysProvider is constructed here because this is where perf and hardware
-	// are in scope; wiring those in later is a change to internal/mcptools.
 	providers := []mcptools.Provider{
 		docagent.NewDocsProvider(refs),
 		mcptools.NewSysProvider(nil),
@@ -377,9 +393,18 @@ func New(cfg config.Config, logs *logmon.Group, perfCtl *perf.Controller, st sto
 	s.tools = tools
 
 	s.routes()
+	return s, nil
+}
+
+// Start enables background work once, before accepting requests.
+func (s *Server) Start(perfCtl *perf.Controller) {
+	// a nil *perf.Controller must stay a nil interface
+	if perfCtl != nil {
+		s.perf = perfCtl
+	}
+	s.local.SetPerformance(perfCtl)
 	s.startPriceSync()
 	s.startPreload()
-	return s, nil
 }
 
 // localPeerHandler dispatches a model-routed request to the local or peer
@@ -557,7 +582,13 @@ func (s *Server) routes() {
 	mux.Handle("GET /api/placement/events", apiChain.ThenFunc(s.handlePlacementEvents))
 	mux.Handle("GET /api/pricing/market", apiChain.ThenFunc(s.usingCatalog(s.handlePriceList)))
 	mux.Handle("GET /api/pricing/litellm", apiChain.ThenFunc(s.usingCatalog(s.handlePriceList)))
+	mux.Handle("GET /api/models/configuration/{model...}", apiChain.ThenFunc(s.handleModelConfiguration))
+	mux.Handle("PUT /api/models/configuration/{model...}", apiChain.ThenFunc(s.handleModelConfiguration))
 	mux.Handle("GET /api/placement", apiChain.ThenFunc(s.handlePlacement))
+	mux.Handle("GET /api/engines", apiChain.ThenFunc(s.handleEngines))
+	mux.Handle("POST /api/engines", apiChain.ThenFunc(s.handleEngines))
+	mux.Handle("GET /api/polystrata", apiChain.ThenFunc(s.handlePolyStrata))
+	mux.Handle("POST /api/polystrata", apiChain.ThenFunc(s.handlePolyStrata))
 	mux.Handle("GET /api/model-library", apiChain.ThenFunc(s.handleLibrary))
 	mux.Handle("PUT /api/model-library", apiChain.ThenFunc(s.handleSaveLibrary))
 	mux.Handle("GET /api/settings/idle-timeout", apiChain.ThenFunc(s.handleGlobalIdleTimeout))
@@ -739,6 +770,7 @@ func (s *Server) Shutdown(timeout time.Duration) error {
 	if !s.shuttingDown.CompareAndSwap(false, true) {
 		return nil
 	}
+	s.engineJob.status(true)
 	s.shutdownFn()
 	if s.capcompatCancel != nil {
 		s.capcompatCancel()

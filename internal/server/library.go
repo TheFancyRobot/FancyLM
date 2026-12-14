@@ -7,7 +7,6 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -167,6 +166,7 @@ func (s *Server) handleModelSettings(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		PriceMapping         *string         `json:"priceMapping"`
 		Pricing              json.RawMessage `json:"pricing"`
+		PolyStrata           json.RawMessage `json:"polystrata"`
 		Engine               json.RawMessage `json:"engine"`
 		Label                *string         `json:"label"`
 		Seconds              json.RawMessage `json:"seconds"`
@@ -207,9 +207,28 @@ func (s *Server) handleModelSettings(w http.ResponseWriter, r *http.Request) {
 		}
 		settings.Pricing = rates
 	}
+	if body.PolyStrata != nil {
+		if m.Placement == nil || m.Placement.Engine != "polystrata" {
+			http.Error(w, "GPU split overrides require a PolyStrata model", http.StatusBadRequest)
+			return
+		}
+		settings.UpdatePolyStrata = true
+		decoder := json.NewDecoder(bytes.NewReader(body.PolyStrata))
+		decoder.DisallowUnknownFields()
+		if decoder.Decode(&settings.PolyStrata) != nil {
+			http.Error(w, "provide integer PolyStrata settings or null to reset", http.StatusBadRequest)
+			return
+		}
+		if split := settings.PolyStrata; split != nil {
+			if err := split.Validate(s.cfg.GPUPlacement); err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+		}
+	}
 	if body.Engine != nil {
 		var name string
-		if json.Unmarshal(body.Engine, &name) != nil || (name != "" && !slices.Contains(s.cfg.EngineOptions(id), name)) {
+		if json.Unmarshal(body.Engine, &name) != nil || (name != "" && !s.cfg.AllowsEngine(id, name)) {
 			http.Error(w, "choose a compatible configured engine or reset to the default", http.StatusBadRequest)
 			return
 		}
@@ -246,6 +265,9 @@ func (s *Server) handleModelSettings(w http.ResponseWriter, r *http.Request) {
 			sel.Mapping = *settings.PriceMapping
 		}
 		s.metrics.prices.selections.Store(id, sel)
+	}
+	if settings.UpdatePolyStrata {
+		s.local.SetPolyStrataOverride(id, settings.PolyStrata)
 	}
 	if settings.Engine != nil {
 		s.local.SetEngineOverride(id, *settings.Engine)

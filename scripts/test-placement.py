@@ -166,6 +166,75 @@ def exercise(directory):
                 stop(proc)
 
 
+def exercise_whole_workers(directory):
+    """A three-card resident, a smaller neighbor and a queued replacement."""
+    port = ports(7)
+    base = f"http://127.0.0.1:{port}"
+    config = directory / "whole-workers.yaml"
+    worker = directory / "worker"
+    sizes = {"large": 22000, "small": 6400, "incoming": 6000, "impossible": 33000}
+    config.write_text(json.dumps({
+        "startPort": port + 1,
+        "store": {"path": str(directory / "whole-workers.sqlite")},
+        "gpuPlacement": {"simulatedGPUs": [8192] * 4, "reserveMiB": 512, "waitSeconds": 12},
+        "models": {name: {"placement": {"engine": "simulated", "simulatedMiB": size,
+                                       "executable": str(worker)}} for name, size in sizes.items()},
+    }))
+
+    def status():
+        return json.loads(urlopen(base + "/api/placement", timeout=3).read())["models"]
+
+    def load(name):
+        with urlopen(base + "/upstream/" + name + "/health", timeout=15) as response:
+            return response.read()
+
+    def stream(name):
+        body = json.dumps({"model": name, "stream": True, "messages": [{"role": "user", "content": "hi"}]}).encode()
+        req = Request(base + "/v1/chat/completions", body, {"Content-Type": "application/json"})
+        with urlopen(req, timeout=15) as response:
+            return response.read()
+
+    with (directory / "whole.log").open("w+") as log:
+        proc = subprocess.Popen([str(ROOT / "build/fancylm"), "-config", str(config), "-listen",
+                                 f"127.0.0.1:{port}"], stdout=log, stderr=subprocess.STDOUT)
+        blocked = http.client.HTTPConnection("127.0.0.1", port)
+        try:
+            wait_for(status)
+            load("large")
+            original = status()["large"]["cards"]
+            assert len(original) == 3
+            load("small")
+            # An older, impossible request must not block a feasible cold start.
+            blocked.request("GET", "/upstream/impossible/health")
+            wait_for(lambda: status()["impossible"].get("waiting"))
+            load("incoming")
+            snap = status()
+            assert snap["small"]["state"] == "stopped" and snap["large"]["cards"] == original, snap
+            blocked.close()
+            wait_for(lambda: not status()["impossible"].get("waiting"))
+
+            with ThreadPoolExecutor(4) as pool:
+                first = pool.submit(stream, "incoming")
+                wait_for(lambda: status()["incoming"]["active"] == 1)
+                second = pool.submit(stream, "large")
+                wait_for(lambda: status()["large"]["active"] == 1)
+                pending = [pool.submit(load, "small") for _ in range(2)]
+                wait_for(lambda: status()["small"].get("waiting"))
+                assert not any(f.done() for f in pending)
+                assert b"[DONE]" in first.result()
+                assert b"[DONE]" in second.result()
+                for f in pending:
+                    f.result()
+            snap = status()
+            assert snap["large"]["cards"] == original and snap["incoming"]["state"] == "stopped", snap
+            assert snap["small"]["state"] == "ready", snap
+            print("PASS: smallest whole worker, blocked queue backfill, cancellation, active streams and shared startup")
+        finally:
+            blocked.close()
+            proc.terminate()
+            proc.wait(12)
+
+
 def exercise_shared_gpu(directory):
     """An owner declines a stale eviction. Connected callers survive until a new memory sample."""
     port = ports(2)
@@ -252,4 +321,5 @@ os.execl(binary, binary, '-listen', '127.0.0.1:' + sys.argv[sys.argv.index('--po
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory(prefix="fancylm-test-") as tmp:
         exercise(Path(tmp))
+        exercise_whole_workers(Path(tmp))
         exercise_shared_gpu(Path(tmp))

@@ -11,6 +11,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/TheFancyRobot/FancyLM/internal/polystrata"
 )
 
 type Directory struct {
@@ -23,9 +25,32 @@ type Model struct {
 	Engine string `json:"engine"`
 }
 
+// ModelEdit stores only explicit overrides. Nil fields follow the source catalog.
+type ModelEdit struct {
+	MTP            string `json:"mtp,omitempty"`
+	IKMTP          string `json:"ikMtp,omitempty"`
+	PolyStrataMTP  string `json:"polystrataMtp,omitempty"`
+	Hybrid         string `json:"hybrid,omitempty"`
+	RAMMiB         *int   `json:"ramMiB,omitempty"`
+	ExpertCacheMiB *int   `json:"expertCacheMiB,omitempty"`
+	Context        *int   `json:"context,omitempty"`
+	Parallel       *int   `json:"parallel,omitempty"`
+	Concurrency    *int   `json:"concurrencyLimit,omitempty"`
+	UnloadTimeout  *int   `json:"unloadTimeout,omitempty"`
+	Connect        *int   `json:"connect,omitempty"`
+	KeepAlive      *int   `json:"keepalive,omitempty"`
+	TLSHandshake   *int   `json:"tlsHandshake,omitempty"`
+	ExpectContinue *int   `json:"expectContinue,omitempty"`
+	ResponseHeader *int   `json:"responseHeader,omitempty"`
+	IdleConn       *int   `json:"idleConn,omitempty"`
+	Advanced       string `json:"advanced,omitempty"`
+}
+
 type Library struct {
-	Directories []Directory `json:"directories"`
-	Models      []Model     `json:"models"`
+	PolyStrata  *polystrata.Runtime  `json:"polystrata,omitempty"`
+	Edits       map[string]ModelEdit `json:"edits,omitempty"`
+	Directories []Directory          `json:"directories"`
+	Models      []Model              `json:"models"`
 }
 
 var splitGGUF = regexp.MustCompile(`-(\d{5})-of-\d{5}\.gguf$`)

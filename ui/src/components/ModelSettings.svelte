@@ -1,6 +1,8 @@
 <script lang="ts">
   import { apiUrl } from "../lib/apiPath";
-  import type { ModelRuntime } from "../lib/placement";
+  import ModelConfiguration from "./ModelConfiguration.svelte";
+  import PolyStrataSettings from "./PolyStrataSettings.svelte";
+  import type { ModelRuntime, PolyStrataSplit } from "../lib/placement";
   import { Button } from "$lib/components/ui/button/index.js";
   import * as Dialog from "$lib/components/ui/dialog/index.js";
   import { formatUptime } from "../lib/format";
@@ -9,9 +11,12 @@
   import ThinkingTagSelect, { type ThinkingTagSettings } from "./ThinkingTagSelect.svelte";
 
   let { id, runtime, onSaved }: { id: string; runtime: ModelRuntime; onSaved: () => void } = $props();
+  let configuring = $state(false);
   let editing = $state(false);
   let engine = $state("");
   let originalEngine = $state("");
+  let split = $state<PolyStrataSplit>();
+  let originalSplit: PolyStrataSplit | undefined;
   let label = $state("");
   let seconds = $state<number | undefined>();
   let saving = $state(false);
@@ -26,7 +31,10 @@
   const settingsURL = $derived(apiUrl("/api/models/settings/" + encodeURIComponent(id)));
 
   function edit() {
+    configuring = false;
     engine = originalEngine = runtime.engineOverride ?? "";
+    originalSplit = runtime.polystrataOverride;
+    split = originalSplit ? { ...originalSplit } : undefined;
     label = runtime.labelOverride ?? "";
     seconds = runtime.source === "override" ? runtime.seconds : undefined;
     error = "";
@@ -75,6 +83,7 @@
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           label,
+          polystrata: JSON.stringify(split) === JSON.stringify(originalSplit) ? undefined : split ?? null,
           priceMapping: settingsData && priceMapping !== (settingsData.priceMapping ?? "") ? priceMapping : undefined,
           pricing: settingsData && JSON.stringify(pricing) !== JSON.stringify(settingsData.pricing) ? pricing ?? null : undefined,
           engine: engine === originalEngine ? undefined : engine || null,
@@ -111,10 +120,16 @@
     onInteractOutside={preventDismissWhileSaving}
   >
     <Dialog.Header class="min-w-0 pr-7">
-      <Dialog.Title>Model settings</Dialog.Title>
+      <Dialog.Title>{configuring ? "Model configuration" : "Model settings"}</Dialog.Title>
       <Dialog.Description class="wrap-anywhere">{id}</Dialog.Description>
     </Dialog.Header>
+    {#if configuring}
+      <ModelConfiguration {id} bind:saving onBack={() => configuring = false} onSaved={() => { onSaved(); close(); }} />
+    {:else}
     <form class="grid gap-4" onsubmit={(event) => { event.preventDefault(); void save(); }}>
+      <Button type="button" variant="outline" disabled={saving} onclick={() => configuring = true}>
+        {runtime.engine ? "Context and model configuration" : "Model configuration"}
+      </Button>
       <label class="grid gap-1.5 font-medium">Model label
         <input bind:value={label} maxlength="200" placeholder={runtime.defaultLabel || id} class="min-w-0 rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground" />
       </label>
@@ -122,15 +137,23 @@
         <label class="grid min-w-0 gap-1.5 font-medium">
           Inference engine
           <select bind:value={engine} disabled={saving} class="min-w-0 rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground">
-            <option value="">Use configured engine ({runtime.defaultEngine})</option>
+            <option value="">{runtime.automatic ? "Automatic" : "Use configured engine (" + runtime.defaultEngine + ")"}</option>
             {#each runtime.engineOptions as name (name)}
-              <option value={name}>{name}</option>
+              <option value={name}>{name === "auto" ? "Automatic" : name}</option>
             {/each}
           </select>
           <span class="text-xs font-normal text-muted-foreground">
-            Changes apply on the next load. Unload a running model to switch sooner.
+            {#if (!engine && runtime.automatic) || engine === "auto"}
+              {runtime.polystrataDefault ? "Prefers PolyStrata on ROCm and llama.cpp on CUDA. Checks memory before unloading an idle model." : "Checks compatible engines against the configured model, available hardware and memory."}
+            {:else if engine}
+              Only {engine} will be used on the next load.
+            {/if}
+            Running requests keep their current engine.
           </span>
         </label>
+      {/if}
+      {#if runtime.polystrataDefault}
+        <PolyStrataSettings defaults={runtime.polystrataDefault} bind:value={split} disabled={saving} />
       {/if}
       <label class="grid gap-1.5 font-medium">Idle timeout (seconds)
         <input type="number" bind:value={seconds} min="0" max="2147483647" step="1" placeholder={runtime.source === "override" ? "Configured timeout" : String(runtime.seconds)}
@@ -164,5 +187,6 @@
         <Button type="submit" disabled={saving}>{saving ? "Saving…" : "Save settings"}</Button>
       </Dialog.Footer>
     </form>
+    {/if}
   </Dialog.Content>
 </Dialog.Root>

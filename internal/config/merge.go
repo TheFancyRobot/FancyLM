@@ -34,6 +34,11 @@ var identityMapPaths = map[string]bool{
 // merged in sorted filename order. The merged document is passed through the
 // existing LoadConfigFromReader pipeline unchanged.
 func LoadConfigSources(configPath, configDir string, library ...modellibrary.Model) (Config, error) {
+	return LoadCatalog(configPath, configDir, modellibrary.Library{Models: library})
+}
+
+// LoadCatalog applies persisted dashboard edits without writing watched YAML.
+func LoadCatalog(configPath, configDir string, library modellibrary.Library) (Config, error) {
 	if configPath == "" && configDir == "" {
 		return Config{}, fmt.Errorf("at least one of -config or -config-dir must be provided")
 	}
@@ -94,14 +99,17 @@ func LoadConfigSources(configPath, configDir string, library ...modellibrary.Mod
 	if merged == nil {
 		// All sources were empty; run the pipeline on empty input so defaults
 		// and validation still apply (e.g. startPort, performance defaults).
-		return loadConfigFromReader(strings.NewReader(""), library)
+		return loadCatalog(strings.NewReader(""), library)
 	}
 
+	if err := applyModelYAML(merged, library.Edits); err != nil {
+		return Config{}, err
+	}
 	out, err := yaml.Marshal(merged)
 	if err != nil {
 		return Config{}, fmt.Errorf("failed to marshal merged config: %w", err)
 	}
-	return loadConfigFromReader(strings.NewReader(string(out)), library)
+	return loadCatalog(strings.NewReader(string(out)), library)
 }
 
 // listYAMLFiles returns the top-level *.yml and *.yaml files in dir, sorted by
