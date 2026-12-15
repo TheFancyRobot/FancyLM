@@ -424,11 +424,11 @@ func (b *baseRouter) attemptPlacement(ctx, waitCtx context.Context, id string, m
 			l.ExternalMiB[card.ID] = max(0, card.Total-card.Free-card.Reserved)
 		}
 		if card.HeldBy == "" && !card.Stale && card.Sampled.After(b.gpuFreshAfter) {
-			remaining[card.ID] = card.Free - b.config.GPUPlacement.ReserveMiB
+			remaining[card.ID] = card.Free
 		}
 	}
 	for card, need := range l.Needs {
-		if remaining[card] < need {
+		if remaining[card] < max(need+b.config.GPUPlacement.ReserveMiB, l.MinFreeMiB[card]) {
 			return false, "GPU memory changed during placement", nil
 		}
 	}

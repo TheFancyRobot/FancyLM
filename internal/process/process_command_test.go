@@ -876,3 +876,27 @@ func TestProcessCommand_ConcurrentRunStop(t *testing.T) {
 		}
 	}
 }
+
+func TestProcessCommand_PolyStrataSlotReadiness(t *testing.T) {
+	for _, tc := range []struct {
+		status int
+		body   string
+		want   string
+	}{
+		{200, `{"live":{"parallel":2}}`, ""},
+		{200, `{"live":{"parallel":1}}`, "expected 2"},
+		{200, `{"live":{}}`, "expected 2"},
+		{404, `{}`, "cannot verify"},
+	} {
+		err := checkPolyStrataSlots(t.Context(), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method != http.MethodGet || r.URL.Path != "/metrics" {
+				t.Fatalf("unexpected request %s %s", r.Method, r.URL.Path)
+			}
+			w.WriteHeader(tc.status)
+			io.WriteString(w, tc.body)
+		}))
+		if tc.want == "" && err != nil || tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)) {
+			t.Errorf("check for %d %s returned %v, want %q", tc.status, tc.body, err, tc.want)
+		}
+	}
+}

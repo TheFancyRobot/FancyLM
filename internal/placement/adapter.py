@@ -107,7 +107,7 @@ POLYSTRATA_CONTEXT = """
 import json, signal, subprocess, sys, tempfile
 from pathlib import Path
 
-context, mtp, *args = sys.argv[1:]
+context, mtp, parallel, reserve, *args = sys.argv[1:]
 index = args.index("--config") + 1
 profile = json.loads(Path(args[index]).read_text())
 options = profile["args"]
@@ -115,6 +115,14 @@ if mtp in ("on", "off"):
     profile["drafting"] = "mtp" if mtp == "on" else "off"
     profile["mtp"] = mtp == "on"
 options[options.index("--max-context") + 1] = context
+if parallel == "2":
+    profile["parallel"] = 2
+    profile["drafting"] = "off"
+    profile["mtp"] = False
+    if "--vram-reserve-mib" in options:
+        options[options.index("--vram-reserve-mib") + 1] = reserve
+    else:
+        options.extend(("--vram-reserve-mib", reserve))
 if profile.pop("fancylm_managed", False):
     import os
     options[options.index("--resident-budget-gib") + 1] = os.environ.pop("FANCYLM_RESIDENT_GIB")
@@ -143,10 +151,13 @@ def check_polystrata(model):
 
     args = profile.get("args", [])
 
-    if (profile.get("layer_split", "auto") != "auto" or profile.get("parallel", 1) != 1
-            or any(arg.split("=")[0] in ("--layer-split", "--peer-device", "--gpu", "--split-skip-if-fits")
-                   for arg in args) or profile.get("split_skip_if_fits")):
-        raise ValueError("PolyStrata requires automatic layer splitting and a single slot")
+    parallel = model.get("parallel", 1)
+    flags = {arg.split("=", 1)[0] for arg in args}
+    if (profile.get("layer_split", "auto") != "auto" or profile.get("parallel", 1) not in (1, parallel)
+            or flags.intersection(("--layer-split", "--peer-device", "--gpu", "--split-skip-if-fits",
+                                   "--batch", "--slots", "--parallel"))
+            or profile.get("split_skip_if_fits")):
+        raise ValueError("Use automatic layer splitting and configure slots with placement.parallel")
 
     def option(flag):
         if args.count(flag) != 1 or args[-1] == flag:
@@ -170,6 +181,22 @@ def check_polystrata(model):
         option("--mtp")
         if int(option("--spec")) < 2:
             raise ValueError("PolyStrata MTP requires --spec >= 2")
+    if parallel == 2:
+        if model.get("gpuCount", 0) > 1 or model.get("minGpuCount", 0) > 1:
+            raise ValueError("Two-slot PolyStrata requires one GPU")
+        if profile.get("fancylm_managed") or "--pack" in flags or profile.get("vision") or flags.intersection((
+                "--basinkv", "--kv-block-cache", "--kv-grow", "--kv-resident", "--vision",
+                "--draft-model", "--mtp", "--batch-mtp")) or model.get("mtp") == "on":
+            raise ValueError("Two-slot Qwen4 requires a native text profile without drafting or KV offload")
+        source = Path(profile.get("cwd") or ".") / option("--model")
+        meta = gguf_metadata(str(source)) or {}
+        if (meta.get(b"architecture"), meta.get(b"block_count"), meta.get(b"embedding_length"),
+                meta.get(b"expert_count")) != (b"qwen4exp", 41, 2048, 256):
+            raise ValueError("Two-slot PolyStrata requires a Qwen4-35B-A3B GGUF")
+        if option("--kv") != "q8_0" or "--kv-whole" not in args:
+            raise ValueError("Two-slot Qwen4 requires --kv q8_0 and --kv-whole")
+    elif parallel != 1:
+        raise ValueError("PolyStrata supports one or two slots")
     return profile
 
 
@@ -237,7 +264,15 @@ def checkpoint_files(weights):
     return seen
 
 
-def polystrata_size_mib(profile, context):
+def polystrata_kv_mib(context, parallel):
+    if parallel == 2:
+        # strata-poly allocates a solo sequence plus the two batch slots. Allow
+        # 16 KiB/token per sequence for Qwen4's q8_0 KV and sparse attention index.
+        return math.ceil(context * (parallel + 1) / 64)
+    return math.ceil(context / 32)
+
+
+def polystrata_size_mib(profile, context, parallel=1):
     args = profile["args"]
     cwd = Path(profile.get("cwd") or ".")
 
@@ -262,14 +297,24 @@ def polystrata_size_mib(profile, context):
             weights.append(pack / "experts.bin")
     if not weights:
         raise ValueError("automatic PolyStrata placement needs --pack or --model, or set placement.gpuCount")
-    for path in checkpoint_files(weights + files("--draft-model") + files("--mtp")):
+    weights += files("--draft-model") + files("--mtp")
+    ple = files("--ple-gguf")
+    if ple:
+        # The native Qwen4 loader skips automatic shard discovery with an
+        # external PLE table. Any additional trunk shards must be explicit.
+        weights = set(weights + ple)
+        if not all(path.is_file() and path.stat().st_size for path in weights):
+            raise ValueError("Missing Qwen4 trunk shard or external PLE table")
+    else:
+        weights = checkpoint_files(weights)
+    for path in weights:
         if path.is_dir():
             size += sum(f.stat().st_size for f in path.rglob("*") if f.is_file())
         else:
             size += path.stat().st_size
     # Approximate KV allowance for the compressed-cache profiles. The engine
     # makes the final layer and expert allocation at startup.
-    return math.ceil(size / MIB) + math.ceil(context / 32)
+    return math.ceil(size / MIB) + polystrata_kv_mib(context, parallel)
 
 
 def verify_env(profile, cards):
@@ -284,6 +329,12 @@ def verify_env(profile, cards):
     return {k: v for k, v in defaults.items() if k not in os.environ and k not in (profile.get("env") or {})}
 
 
+def polystrata_reserve(profile, total, need):
+    args = profile["args"]
+    reserve = int(args[args.index("--vram-reserve-mib") + 1]) if "--vram-reserve-mib" in args else 0
+    return max(reserve, total - need)
+
+
 def polystrata_plan(req):
     model = req["model"]
     profile = check_polystrata(model)
@@ -293,9 +344,17 @@ def polystrata_plan(req):
     margin = req["margin"]
     args = profile["args"]
     reserve = int(args[args.index("--vram-reserve-mib") + 1]) if "--vram-reserve-mib" in args else 0
-    if not maximum:
-        target = polystrata_size_mib(profile, model["context"])
+    parallel = model.get("parallel", 1)
+    if not maximum or parallel == 2:
+        target = polystrata_size_mib(profile, model["context"], parallel)
         offload = max(0, available_ram_mib() - 16 * 1024)
+    # Host offload can hold weights, but cannot satisfy the resident KV
+    # or Qwen4's fixed GPU allocations and workspace.
+    floor = 6144 + polystrata_kv_mib(model["context"], parallel) if parallel == 2 else 0
+
+    def min_free(card, need):
+        reserve = polystrata_reserve(profile, card["totalMiB"], need)
+        return max(need + margin, reserve + max(floor, target - offload))
 
     def select(cards):
         selected = []
@@ -305,8 +364,14 @@ def polystrata_plan(req):
             # footprint, but avoid sharing with a busy worker by default.
             total = card["totalMiB"]
             need = model.get("vramMiB") or total - margin - min(1024, total // 32)
+            if parallel == 2:
+                if card["freeMiB"] >= min_free(card, need):
+                    return [(card, need)]
+                continue
+            if card["freeMiB"] < need + margin:
+                continue
             usable = min(need, card["freeMiB"] - reserve)
-            if usable <= 0 or card["freeMiB"] < need + margin:
+            if usable <= 0:
                 continue
             selected.append((card, need))
             capacity += usable
@@ -319,7 +384,7 @@ def polystrata_plan(req):
             return []
         return selected
 
-    return mapping, select, profile
+    return mapping, select, profile, min_free if parallel == 2 else None
 
 
 def cuda_mask(devices):
@@ -373,7 +438,11 @@ def gguf_metadata(path):
                 key = f.read(size)
                 kind = integer(4)
                 if kind == 8:
-                    f.seek(integer(8), 1)
+                    length = integer(8)
+                    if key == b"general.architecture" and length <= 64:
+                        values[b"architecture"] = f.read(length)
+                    else:
+                        f.seek(length, 1)
                 elif kind == 9:
                     item, length = integer(4), integer(8)
                     if item == 8 and length <= 4096:
@@ -385,7 +454,7 @@ def gguf_metadata(path):
                     f.seek(widths[item] * length, 1)
                 elif kind < len(widths):
                     value = integer(widths[kind])
-                    if key.endswith((b".block_count", b".expert_count", b".nextn_predict_layers")):
+                    if key.endswith((b".block_count", b".expert_count", b".nextn_predict_layers", b".embedding_length")):
                         values[key.rsplit(b".", 1)[1]] = value
                 else:
                     break
@@ -713,7 +782,7 @@ def propose(req):
     if model["engine"] == "openvino":
         return openvino_plan(req)
     if model["engine"] == "polystrata":
-        mapping, select, profile = polystrata_plan(req)
+        mapping, select, profile, min_free = polystrata_plan(req)
     else:
         mapping, estimate = engine_plan(req)
     cards = [d for d in req["cards"] if d["id"] in mapping and not d["stale"]]
@@ -741,14 +810,21 @@ def propose(req):
                            and (not d.get("heldBy") or d["heldBy"] in released)),
                           key=lambda d: (-d["freeMiB"], d["id"]))
         if model["engine"] == "polystrata":
-            selected = {card["id"]: need for card, need in select(eligible)}
+            chosen = select(eligible)
+            selected = {card["id"]: need for card, need in chosen}
             if not selected:
                 continue
             devices = ",".join(mapping[key] for key in selected)
             argv = [sys.executable, model["executable"], "--engine", "strata", "--config", model["path"],
                     "--host", "127.0.0.1", "--port", str(req["port"]), "--gpu", devices, "--offline", "--idle-unload", "0"]
-            if model.get("overrideContext") or model.get("mtp") in ("on", "off"):
-                argv[1:1] = ["-c", POLYSTRATA_CONTEXT, str(model["context"]), model.get("mtp", "auto")]
+            parallel = model.get("parallel", 1)
+            reserve = 0
+            if parallel == 2:
+                card, need = chosen[0]
+                reserve = polystrata_reserve(profile, card["totalMiB"], need)
+            if parallel == 2 or model.get("overrideContext") or model.get("mtp") in ("on", "off"):
+                argv[1:1] = ["-c", POLYSTRATA_CONTEXT, str(model["context"]), model.get("mtp", "auto"),
+                             str(parallel), str(reserve)]
             env = verify_env(profile, [d for d in eligible if d["id"] in selected])
             if profile.get("fancylm_managed") and model.get("overrideContext"):
                 available = available_ram_mib() // 1024
@@ -788,6 +864,8 @@ def propose(req):
                     slack[key] -= needs.get(key, 0)
         relevant.reverse()
         launch = {"needs": selected, "argv": argv, "env": env, "evict": relevant}
+        if model["engine"] == "polystrata" and min_free is not None:
+            launch["minFreeMiB"] = {card["id"]: min_free(card, need) for card, need in chosen}
         if model["engine"] == "llama.cpp":
             if details:
                 launch["hybrid"] = details

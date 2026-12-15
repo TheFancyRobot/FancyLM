@@ -2,6 +2,7 @@ package process
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
@@ -684,6 +685,11 @@ func (p *ProcessCommand) doStart(startCtx context.Context, healthCheckTimeout ti
 		resp := rr.Result()
 		resp.Body.Close()
 		if resp.StatusCode == http.StatusOK {
+			if launch != nil && launch.Engine == "polystrata" && p.config.Placement != nil && p.config.Placement.Parallel == 2 {
+				if err := checkPolyStrataSlots(checkCtx, reverseProxy); err != nil {
+					return abort(err)
+				}
+			}
 			p.proxyLogger.Infof("<%s> Health check passed on %s%s", p.id, p.config.Proxy, p.config.CheckEndpoint)
 			break
 		} else if startCtx.Err() != nil {
@@ -722,6 +728,24 @@ func (p *ProcessCommand) doStart(startCtx context.Context, healthCheckTimeout ti
 	}
 
 	return startResult{cmd: cmd, cmdDone: cmdDone, cancel: cmdCancel, handlerFn: handlerFn}
+}
+
+func checkPolyStrataSlots(ctx context.Context, upstream http.Handler) error {
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, "/metrics", nil)
+	rec := httptest.NewRecorder()
+	upstream.ServeHTTP(rec, req)
+	var status struct {
+		Live struct {
+			Parallel int
+		}
+	}
+	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &status) != nil {
+		return fmt.Errorf("cannot verify two PolyStrata slots through /metrics (HTTP %d)", rec.Code)
+	}
+	if status.Live.Parallel != 2 {
+		return fmt.Errorf("PolyStrata started with %d batch slots, expected 2", status.Live.Parallel)
+	}
+	return nil
 }
 
 // sendStopSignal runs the configured CmdStop (if any) or sends SIGTERM to

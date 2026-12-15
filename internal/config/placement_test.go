@@ -33,7 +33,7 @@ models:
 	require.Equal(t, 29000, cfg.Models["chat"].Placement.VRAMMiB)
 
 	auto := src[strings.Index(src, "models:"):strings.Index(src, "      gpuCount:")]
-	for _, extra := range []string{"", "      minGpuCount: 2", "      gpuCount: 3", "      vramMiB: 29000"} {
+	for _, extra := range []string{"", "      minGpuCount: 2", "      gpuCount: 3", "      vramMiB: 29000", "      parallel: 2"} {
 		_, err := LoadConfigFromReader(strings.NewReader("startPort: 18100\n" + auto + extra))
 		require.NoError(t, err)
 	}
@@ -45,7 +45,8 @@ models:
 		{"minGpuCount: 1", "minGpuCount: -1", "minGpuCount"},
 		{"vramMiB: 29000", "vramMiB: -1", "vramMiB"},
 		{"executable: /opt/serve/server.py", "", "executable"},
-		{"context: 16384", "parallel: 2", "single-slot"},
+		{"context: 16384", "parallel: 2", "on one GPU"},
+		{"context: 16384", "parallel: 3", "two-slot"},
 		{`a: "2"`, `a: "00"`, "ordinal"},
 		{"engine: polystrata", "engine: llama.cpp", "only supported by polystrata"},
 	} {

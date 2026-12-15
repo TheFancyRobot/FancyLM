@@ -1044,6 +1044,7 @@
                             },
                             "parallel": {
                                 "type": "integer",
+                                "description": "Serving slots per worker. PolyStrata supports one slot or two slots for a native Qwen4-35B-A3B profile on one GPU.",
                                 "minimum": 1,
                                 "maximum": 1024,
                                 "default": 1

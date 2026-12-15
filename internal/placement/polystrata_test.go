@@ -1,6 +1,7 @@
 package placement
 
 import (
+	"encoding/binary"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -281,4 +282,91 @@ assert 1<=int(a[a.index("--resident-budget-gib")+1])<=52
 	data, err := os.ReadFile(profile)
 	require.NoError(t, err)
 	require.Equal(t, original, string(data))
+}
+
+func TestPlacement_PolyStrataQwen4TwoSlots(t *testing.T) {
+	dir := t.TempDir()
+	profile := filepath.Join(dir, "run.json")
+	server := filepath.Join(dir, "server.py")
+	weights := filepath.Join(dir, "model-00001-of-00002.gguf")
+	ple := filepath.Join(dir, "engram.gguf")
+	file, err := os.Create(weights)
+	require.NoError(t, err)
+	write := func(value any) { require.NoError(t, binary.Write(file, binary.LittleEndian, value)) }
+	str := func(s string) {
+		write(uint64(len(s)))
+		_, err := file.WriteString(s)
+		require.NoError(t, err)
+	}
+	_, err = file.WriteString("GGUF")
+	require.NoError(t, err)
+	write(uint32(3))
+	write(uint64(0))
+	write(uint64(4))
+	str("general.architecture")
+	write(uint32(8))
+	str("qwen4exp")
+	for _, field := range []struct {
+		key   string
+		value uint32
+	}{{"block_count", 41}, {"embedding_length", 2048}, {"expert_count", 256}} {
+		str("qwen4exp." + field.key)
+		write(uint32(4))
+		write(field.value)
+	}
+	require.NoError(t, file.Close())
+	require.NoError(t, os.WriteFile(ple, []byte("table"), 0600))
+	const source = `{"cwd":%q,"args":["--model","model-00001-of-00002.gguf","--ple-gguf","engram.gguf","--max-context","65536","--kv","q8_0","--kv-whole","--no-draft","--vram-reserve-mib","4096"]}`
+	original := fmt.Sprintf(source, dir)
+	require.NoError(t, os.WriteFile(profile, []byte(original), 0600))
+	require.NoError(t, os.WriteFile(server, []byte(`
+import json, sys
+from pathlib import Path
+p = json.loads(Path(sys.argv[sys.argv.index("--config")+1]).read_text())
+assert p["parallel"] == 2
+assert p["drafting"] == "off"
+args = p["args"]
+assert args[args.index("--vram-reserve-mib")+1] == "6000"
+assert sys.argv[sys.argv.index("--gpu")+1] == "0"
+`), 0600))
+
+	cfg := config.GPUPlacement{ReserveMiB: 1024, Devices: map[string]map[string]string{"polystrata": {"a": "0", "b": "1"}}}
+	p := &config.ModelPlacement{Engine: "polystrata", Path: profile, Executable: server, Parallel: 2,
+		Context: 65536, OverrideContext: true, GPUCount: 1, VRAMMiB: 10000}
+	model := config.ModelConfig{Proxy: "http://localhost:19234", Placement: p}
+	cards := []Card{{ID: "a", Free: 16000, Total: 16000}, {ID: "b", Free: 16000, Total: 16000}}
+	plan := func() (*Launch, error) {
+		var planner Planner
+		return planner.Propose(t.Context(), cfg, "qwen4", model, cards, nil)
+	}
+	launch, err := plan()
+	require.NoError(t, err)
+	require.NotNil(t, launch)
+	require.Equal(t, map[string]int{"a": 10000}, launch.Needs)
+	require.Equal(t, map[string]int{"a": 15216}, launch.MinFreeMiB)
+	cmd, cleanup, _, err := launch.WorkerCommand(t.Context(), nil)
+	require.NoError(t, err)
+	defer cleanup()
+	output, err := cmd.CombinedOutput()
+	require.NoError(t, err, string(output))
+	data, err := os.ReadFile(profile)
+	require.NoError(t, err)
+	require.Equal(t, original, string(data))
+
+	cards[0].Free = 14000
+	launch, err = plan()
+	require.NoError(t, err)
+	require.NotNil(t, launch)
+	require.Equal(t, map[string]int{"b": 15216}, launch.MinFreeMiB)
+	cards[0].Free = 16000
+
+	p.Context = 131072
+	launch, err = plan()
+	require.NoError(t, err)
+	require.Nil(t, launch, "two cards and host offload cannot supply one card's resident KV")
+	p.Context = 65536
+
+	require.NoError(t, os.Remove(ple))
+	_, err = plan()
+	require.ErrorContains(t, err, "external PLE table")
 }

@@ -118,6 +118,7 @@ type Launch struct {
 	Argv            []string          `json:"argv"`
 	Env             map[string]string `json:"env"`
 	Needs           map[string]int    `json:"needs"`
+	MinFreeMiB      map[string]int    `json:"minFreeMiB,omitempty"`
 	Evict           []string          `json:"evict"`
 	CUDACards       []string          `json:"cudaCards"`
 }

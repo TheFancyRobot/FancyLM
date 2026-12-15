@@ -321,8 +321,11 @@ func (c *Config) preparePlacement() error {
 			return fmt.Errorf("%s: unknown placement engine %q", id, p.Engine)
 		}
 		if family == "polystrata" {
-			if p.Executable == "" || p.Parallel != 1 || p.Embedding || p.FitExecutable != "" {
-				return fmt.Errorf("%s: polystrata requires placement.executable pointing to server.py and supports single-slot generation only", id)
+			if p.Executable == "" || p.Embedding || p.FitExecutable != "" {
+				return fmt.Errorf("%s: polystrata requires placement.executable pointing to server.py and supports text generation", id)
+			}
+			if p.Parallel > 2 || (p.Parallel == 2 && (p.GPUCount > 1 || p.MinGPUCount > 1)) {
+				return fmt.Errorf("%s: polystrata supports one slot or a two-slot Qwen4 profile on one GPU", id)
 			}
 			if err := p.Split().Validate(c.GPUPlacement); err != nil {
 				return fmt.Errorf("%s: %w", id, err)
