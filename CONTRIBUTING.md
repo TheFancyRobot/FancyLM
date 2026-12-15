@@ -45,11 +45,9 @@ of this project.
 
 Push a reviewed `vNNN` tag with a matching `changelog/vNNN.md` entry to publish
 the FancyLM archives. GitHub Actions needs contents write access for releases
-and packages write access for GHCR. The chart workflow runs the
-[container integration tests](docs/development/testing.md#container-integration-tests)
-against separate upstream engine containers, then publishes
-the engine-free router as `vNNN` and packages chart `NNN.0.0` from the same
-checkout. Main builds publish the tested router as `latest`.
+and packages write access for GHCR. The [release checks](docs/development/testing.md#pull-request-and-release-checks)
+must pass before CI publishes the router as `vNNN` and `latest`, packages
+chart `NNN.0.0` and publishes the archives from the same commit.
 
 `make release` ignores upstream tags when calculating the next version.
 If a local upstream tag already uses that version, tagging stops. Run

@@ -8,6 +8,22 @@ This project has a lot of tests that can take time to run. Reduce the time human
 - When synthetic metrics data is needed follow `docs/development/synthetic-data.md`.
 - Only when the user asks use `make eval-docs-agent` to score the Help page's Docs Agent against a local model after changing its system prompt, `docs/kb/` content, the MCP tool descriptions, or the docs search ranking. See `evals/docs-agent/README.md` for the tuning loop.
 
+## Pull request and release checks
+
+Pull requests targeting `main` and pushes to `main` run Linux and UI tests,
+a Semgrep source scan and all six container integration jobs on standard
+GitHub-hosted runners. Review scan findings in the Security Review job log.
+Schema validation also runs when its inputs change. Each container job
+builds a router image locally on its runner for testing. You can run
+individual test workflows manually from GitHub Actions.
+
+Pushing a `vNNN` tag runs Linux, Windows, UI, schema and all six container
+checks against the tagged commit. Once they pass, CI publishes the versioned
+image, updates `:latest`, publishes the Helm chart and then runs GoReleaser.
+Manual releases run the same checks. The Release workflow publishes only
+binaries and the Homebrew cask on a manual run. The chart workflow publishes
+only the versioned image and chart. Neither manual run updates `:latest`.
+
 ## Container integration tests
 
 On a Linux x86-64 Docker host, build the router once from the repository root
@@ -21,8 +37,8 @@ access to the Docker socket. Use a trusted checkout on a test host.
 
 Each job starts the router offline, checks for bundled engines and models,
 then routes a completion to a separate upstream server. The tests require
-generated text and token usage. CI runs all six jobs on Blacksmith CPU
-runners before publishing the engine-free router.
+generated text and token usage. CI runs all six jobs on GitHub-hosted
+Ubuntu CPU runners before publishing the engine-free router.
 
 | Argument | What the peer test exercises |
 | --- | --- |

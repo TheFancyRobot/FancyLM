@@ -1,13 +1,8 @@
-name: Publish Helm chart
+name: Release checks and Helm chart
 
 # Build the versioned engine-free router and package the chart from the same commit.
 
 on:
-  push:
-    tags:
-      - "v*"
-
-  # Allows manual triggering of the workflow
   workflow_dispatch:
     inputs:
       ref:
@@ -18,9 +13,17 @@ on:
         description: "Release number for the chart (e.g. 256). Required unless ref is a vNNN tag."
         required: false
 
+  workflow_call:
+    inputs:
+      tag:
+        description: Existing tag for a manual binary-only release
+        type: string
+    outputs:
+      sha:
+        value: ${{ jobs.prepare.outputs.sha }}
+
 permissions:
   contents: read
-  packages: write
 
 jobs:
   prepare:
@@ -46,7 +49,7 @@ jobs:
       - name: Check out the requested ref
         if: github.event_name == 'workflow_dispatch'
         env:
-          REF: ${{ inputs.ref }}
+          REF: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || inputs.ref }}
         run: |
           SHA=""
           for candidate in "$REF" "origin/$REF"; do
@@ -61,54 +64,98 @@ jobs:
             exit 1
           fi
           git checkout --detach "$SHA"
-          git --no-pager log -1 --format='publishing the chart from %H (%s)'
+          git --no-pager log -1 --format='checking release from %H (%s)'
 
-      # The release number drives everything version-shaped here: the
-      # chart version NNN.0.0, the app version vNNN, and the image tag
-      # vNNN. The version input wins; otherwise it is
-      # taken from a vNNN ref. A branch or commit carries no release
-      # number, so publishing from one requires the version input rather
-      # than a guess -- guessing would quietly republish over an existing
-      # chart version.
+      - name: Check release notes before starting the test matrix
+        if: github.event_name == 'push' || inputs.tag != ''
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          [[ "$TAG" =~ ^v[1-9][0-9]*$ ]] || { echo "::error::Expected a vNNN release tag"; exit 1; }
+          if ! tail -n +2 "changelog/${TAG}.md" | grep '[^[:space:]]' >/dev/null; then
+            echo "::error::Add release notes to changelog/${TAG}.md before tagging"
+            exit 1
+          fi
+
       - name: Resolve version
         id: version
         env:
-          REF: ${{ inputs.ref || github.ref_name }}
+          REF: ${{ inputs.tag || inputs.ref || github.ref_name }}
           INPUT_VERSION: ${{ inputs.version }}
         run: |
-          if [[ -n "$INPUT_VERSION" ]]; then
-            # A leading v is accepted so either 256 or v256 works.
-            VER="${INPUT_VERSION#v}"
-            if [[ ! "$VER" =~ ^[0-9]+$ ]]; then
-              echo "version input '$INPUT_VERSION' is not a release number;" \
-                "expected 256 or v256" >&2
-              exit 1
-            fi
-          else
-            # A vNNN tag carries the release number: v256 -> 256. This is
-            # the tag-push path, where there is no version input to fall
-            # back on, so the message has to make sense for both.
-            VER="${REF#v}"
-            if [[ ! "$VER" =~ ^[0-9]+$ ]]; then
-              echo "no release number can be taken from ref '$REF': it does" \
-                "not follow the vNNN release convention. On a manual run," \
-                "set the version input; a tag push must use a vNNN tag." >&2
-              exit 1
-            fi
+          VER=${INPUT_VERSION:-$REF}
+          VER=${VER#v}
+          if [[ ! "$VER" =~ ^[0-9]+$ ]]; then
+            echo "::error::Expected a vNNN tag or an explicit release number for '$REF'"
+            exit 1
           fi
-          echo "publishing chart ${VER}.0.0 with app version v${VER}"
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           echo "version=${VER}" >> "$GITHUB_OUTPUT"
           echo "chart-version=${VER}.0.0" >> "$GITHUB_OUTPUT"
 
-  images:
+  linux:
+    needs: prepare
+    uses: ./.github/workflows/go-ci.yml
+    with:
+      source_sha: ${{ needs.prepare.outputs.sha }}
+
+  windows:
+    needs: prepare
+    uses: ./.github/workflows/go-ci-windows.yml
+    with:
+      source_sha: ${{ needs.prepare.outputs.sha }}
+
+  ui:
+    needs: prepare
+    uses: ./.github/workflows/ui-tests.yml
+    with:
+      source_sha: ${{ needs.prepare.outputs.sha }}
+
+  schema:
+    needs: prepare
+    uses: ./.github/workflows/config-schema.yml
+    with:
+      source_sha: ${{ needs.prepare.outputs.sha }}
+
+  integration:
     needs: prepare
     uses: ./.github/workflows/containers.yml
     with:
       source_sha: ${{ needs.prepare.outputs.sha }}
-      release_number: ${{ needs.prepare.outputs.version }}
 
-  publish:
+  images:
+    needs: [prepare, linux, windows, ui, schema, integration]
+    if: inputs.tag == ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # 6.0.2
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+      - uses: docker/setup-qemu-action@ce360397dd3f832beb865e1373c09c0e9f86d70a # v4.0.0
+      - uses: docker/setup-buildx-action@4d04d5d9486b7bd6fa91e7baf45bbb4f8b9deedd # v4.0.0
+      - uses: docker/login-action@4907a6ddec9925e35a0a9e82d7399ccc52663121 # v4.1.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: Publish the engine-free router
+        env:
+          FANCYLM_VERSION: v${{ needs.prepare.outputs.version }}
+        run: |
+          repo="ghcr.io/${GITHUB_REPOSITORY,,}"
+          export IMAGE="$repo:$FANCYLM_VERSION"
+          ./docker/build-container.sh --push
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            docker buildx imagetools create -t "$repo:latest" "$IMAGE"
+          fi
+
+  publish-chart:
+    permissions:
+      contents: read
+      packages: write
     needs: [prepare, images]
     runs-on: blacksmith-4vcpu-ubuntu-2604
     steps:

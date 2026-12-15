@@ -1,37 +1,23 @@
 name: Windows CI
 
 on:
-  push:
-    branches: [ "main" ]
-    # only run when backend source changes
-    # cmd/ is excluded because it contains utilities without tests
-    paths:
-      - '**/*.go'
-      - '!cmd/**'
-      - 'go.mod'
-      - 'go.sum'
-      - 'Makefile'
-      - '.github/workflows/go-ci-windows.yml'
-
-  pull_request:
-    branches: [ "main" ]
-    paths:
-      - '**/*.go'
-      - '!cmd/**'
-      - 'go.mod'
-      - 'go.sum'
-      - 'Makefile'
-      - '.github/workflows/go-ci-windows.yml'
-
-  # Allows manual triggering of the workflow
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      source_sha:
+        required: true
+        type: string
+
+permissions:
+  contents: read
 
 jobs:
-
   run-tests:
     runs-on: blacksmith-4vcpu-windows-2025
     steps:
     - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # 6.0.2
+      with:
+        ref: ${{ inputs.source_sha || github.sha }}
 
     - name: Set up Go
       uses: actions/setup-go@4a3601121dd01d1626a1e23e37211e3254c1c06c #6.4.0
