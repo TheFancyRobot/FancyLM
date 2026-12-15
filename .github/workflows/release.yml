@@ -1,11 +1,11 @@
-name: goreleaser
+name: Release
 
 on:
   push:
     tags:
       - "v*"
 
-  # Allows manual triggering of the workflow
+  # Rebuild only the release binaries for an existing tag.
   workflow_dispatch:
     inputs:
       tag:
@@ -13,37 +13,38 @@ on:
         required: true
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
+  checks:
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/publish-chart.yml
+    with:
+      tag: ${{ inputs.tag }}
+
   goreleaser:
+    needs: checks
+    permissions:
+      contents: write
     runs-on: blacksmith-4vcpu-ubuntu-2604
     steps:
       - name: Checkout
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # 6.0.2
         with:
           fetch-depth: 0
-          ref: ${{ github.event.inputs.tag || github.ref }}
+          ref: ${{ needs.checks.outputs.sha }}
       - name: Set up Go
         uses: actions/setup-go@4a3601121dd01d1626a1e23e37211e3254c1c06c #6.4.0
         with:
           go-version-file: go.mod
-      - name: Extract release notes from changelog/${{ github.event.inputs.tag || github.ref_name }}.md
+      - name: Extract release notes from changelog/${{ inputs.tag || github.ref_name }}.md
         env:
-          TAG: ${{ github.event.inputs.tag || github.ref_name }}
+          TAG: ${{ inputs.tag || github.ref_name }}
           NOTES: ${{ runner.temp }}/release-notes.md
         run: |
-          [[ "$TAG" =~ ^v[1-9][0-9]*$ ]] || { echo "::error::Expected a vNNN release tag"; exit 1; }
-          if [ -f "changelog/${TAG}.md" ]; then
-            tail -n +2 "changelog/${TAG}.md" > "${NOTES}"
-          else
-            : > "${NOTES}"
-          fi
-
-          if ! grep -q '[^[:space:]]' "${NOTES}"; then
-            echo "::error::no changelog/${TAG}.md entry for ${TAG}, add release notes before tagging"
-            exit 1
-          fi
+          tail -n +2 "changelog/${TAG}.md" > "${NOTES}"
       - name: Set up Node.js
         uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # 6.4.0
         with:
@@ -70,5 +71,5 @@ jobs:
       - name: Attach the Homebrew cask to this release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.event.inputs.tag || github.ref_name }}
+          TAG: ${{ inputs.tag || github.ref_name }}
         run: gh release upload "$TAG" dist/homebrew/Casks/fancylm.rb --clobber

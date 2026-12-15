@@ -119,6 +119,9 @@ peers:
   engine:
     proxy: http://backend:8080
     models: [stories]
+    timeouts:
+      # The first completion can take over a minute on CPU with vLLM.
+      responseHeader: 180
 YAML
 chmod 644 "$tmp/config.yaml"
 network=$(docker network create --internal "fancylm-test-${tmp##*/}")

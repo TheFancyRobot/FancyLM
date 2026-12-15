@@ -2,6 +2,7 @@ name: FancyLM container
 
 on:
   pull_request:
+    branches: [main]
   push:
     branches: [main]
   workflow_dispatch:
@@ -10,16 +11,13 @@ on:
       source_sha:
         required: true
         type: string
-      release_number:
-        required: true
-        type: string
 
 permissions:
   contents: read
 
 jobs:
   integration:
-    runs-on: blacksmith-4vcpu-ubuntu-2604
+    runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
@@ -28,37 +26,19 @@ jobs:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # 6.0.2
         with:
           ref: ${{ inputs.source_sha || github.sha }}
+          persist-credentials: false
       - name: Make room for the upstream ROCm runtime
         if: matrix.engine == 'rocm'
-        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/share/swift /usr/local/lib/android \
+            /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache
+          docker image prune --all --force
       - name: Build the router locally
         run: ./docker/build-container.sh
+      - name: Free build cache before pulling large engine images
+        if: matrix.engine == 'rocm' || matrix.engine == 'cuda' || matrix.engine == 'vllm'
+        run: |
+          docker builder prune --all --force
+          df -h /
       - name: Test inference through the engine-free router
         run: ./docker/test-integration.sh ${{ matrix.engine }}
-
-  publish:
-    needs: integration
-    if: inputs.release_number != '' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
-    runs-on: blacksmith-4vcpu-ubuntu-2604
-    permissions:
-      contents: read
-      packages: write
-    steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # 6.0.2
-        with:
-          ref: ${{ inputs.source_sha || github.sha }}
-      - uses: docker/setup-qemu-action@ce360397dd3f832beb865e1373c09c0e9f86d70a # v4.0.0
-      - uses: docker/setup-buildx-action@4d04d5d9486b7bd6fa91e7baf45bbb4f8b9deedd # v4.0.0
-      - uses: docker/login-action@4907a6ddec9925e35a0a9e82d7399ccc52663121 # v4.1.0
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ github.token }}
-      - name: Publish the engine-free router
-        env:
-          RELEASE_NUMBER: ${{ inputs.release_number }}
-        run: |
-          tag=${RELEASE_NUMBER:+v$RELEASE_NUMBER}
-          export IMAGE="ghcr.io/${GITHUB_REPOSITORY,,}:${tag:-latest}"
-          export FANCYLM_VERSION="${tag:-$GITHUB_SHA}"
-          ./docker/build-container.sh --push

@@ -128,7 +128,7 @@ For development, `./docker/build-container.sh` builds the checkout as
 `ghcr.io/thefancyrobot/fancylm:latest`. Run `./docker/test-integration.sh cpu`
 or choose `rocm`, `cuda`, `vulkan`, `intel` or `vllm`. The
 [container tests](docs/development/testing.md#container-integration-tests)
-use separate engine containers on Blacksmith CPU runners. To check physical
+use separate engine containers on GitHub-hosted CPU runners. To check physical
 GPU selection, inference and teardown on Linux, run
 `CUDA_GPU=1 ./docker/test-integration.sh cuda` for NVIDIA,
 `VULKAN_GPU=1 ./docker/test-integration.sh vulkan` for Mesa RADV, or
