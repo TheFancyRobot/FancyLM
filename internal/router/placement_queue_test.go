@@ -2,13 +2,53 @@ package router
 
 import (
 	"context"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os/exec"
 	"testing"
 	"time"
 
 	"github.com/TheFancyRobot/FancyLM/internal/config"
+	"github.com/TheFancyRobot/FancyLM/internal/logmon"
 	"github.com/TheFancyRobot/FancyLM/internal/placement"
+	"github.com/TheFancyRobot/FancyLM/internal/process"
 	"github.com/stretchr/testify/require"
 )
+
+func TestPlacement_ReclaimsWorkerAfterRequestFinishesDuringProbe(t *testing.T) {
+	if _, err := exec.LookPath("sleep"); err != nil {
+		t.Skip("test requires sleep")
+	}
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer upstream.Close()
+	model := config.ModelConfig{Cmd: "sleep 30", Proxy: upstream.URL, CheckEndpoint: "/health", UnloadTimeout: 1}
+	logs := logmon.NewGroup(io.Discard, true, true, true)
+	p, err := process.New(t.Context(), "resident", model, logs.UpstreamLogs, logs.ProxyLogs)
+	require.NoError(t, err)
+	b := newTestBaseWithConfig(t, config.Config{Models: map[string]config.ModelConfig{"resident": model}},
+		map[string]process.Process{"resident": p}, &stubPlanner{})
+	require.NoError(t, p.EnsureReady(t.Context(), 5*time.Second))
+	p.SetLaunch(&placement.Launch{Needs: map[string]int{"gpu": 100}})
+
+	inventory := make(chan []placement.Resident, 1)
+	b.inventoryCh <- inventory
+	victims := <-inventory
+	require.Len(t, victims, 1)
+
+	w := httptest.NewRecorder()
+	p.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/completion", nil))
+	require.Equal(t, http.StatusOK, w.Code)
+	_, last, _ := p.Idle()
+	require.True(t, last.After(victims[0].LastUse))
+
+	done := make(chan bool, 1)
+	b.idleCh <- idleEviction{ctx: t.Context(), target: "next", victims: victims, done: done}
+	require.True(t, <-done)
+	require.Equal(t, process.StateStopped, p.State())
+}
 
 func TestPlacementQueue_OrderBackfillAndCancellation(t *testing.T) {
 	var q placementQueue

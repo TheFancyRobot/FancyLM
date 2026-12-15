@@ -3,6 +3,7 @@ package router
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -250,8 +251,9 @@ func (b *baseRouter) reclaimIdle(req idleEviction) bool {
 		if !ok || p.State() != process.StateReady || !b.schedule.Idle(v.Model) {
 			return false
 		}
-		_, last, n := p.Idle()
-		if n != 0 || !last.Equal(v.LastUse) || p.Launch() == nil {
+		_, _, n := p.Idle()
+		launch := p.Launch()
+		if n != 0 || launch == nil || !maps.Equal(launch.Needs, v.Needs) {
 			return false
 		}
 	}
