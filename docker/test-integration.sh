@@ -136,7 +136,8 @@ elif [[ $target == vllm ]]; then
     docker exec "$router" curl -fsS http://backend:8080/v1/models |
         jq -e 'any(.data[]; .id == "stories" and .owned_by == "vllm")'
 fi
-docker exec "$router" curl -fsS http://localhost:8080/v1/models | jq -e 'any(.data[]; .id == "engine/stories")'
+docker exec "$router" curl -fsS --retry 15 --retry-delay 1 --retry-connrefused http://localhost:8080/v1/models |
+    jq -e 'any(.data[]; .id == "engine/stories")'
 docker exec "$router" curl -fsS --max-time 240 http://localhost:8080/v1/completions \
     -H 'Content-Type: application/json' \
     -d '{"model":"engine/stories","prompt":"Once upon a time","max_tokens":4,"temperature":0}' |
