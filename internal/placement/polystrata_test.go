@@ -397,3 +397,34 @@ func TestPlacement_PolyStrataExternalPLEWithDraftDirectory(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, launch)
 }
+
+func TestPlacement_XolotlPack(t *testing.T) {
+	dir := t.TempDir()
+	write := func(name, data string) string {
+		p := filepath.Join(dir, name)
+		require.NoError(t, os.WriteFile(p, []byte(data), 0600))
+		return p
+	}
+	write("ds4.txt", "format gguf\nmodel_dir "+dir+"\n")
+	write("tensors.txt", "file 0 data.gguf\nt layers.1.engram.embed.weight IQ4_NL 0 0 1073741824 256\nt norm.weight F32 0 1073741824 1024 256\n")
+	shard := write("data.gguf", "")
+	require.NoError(t, os.Truncate(shard, (1<<30)+1024))
+	profile := write("profile.json", fmt.Sprintf(`{"arch":"deepseek41","args":["--pack",%q,"--max-context","4096","--reserve-mib","32"]}`, dir))
+	model := config.ModelConfig{Proxy: "http://localhost:18100", Placement: &config.ModelPlacement{Engine: "xolotl", Executable: write("server.py", ""), Path: profile, Parallel: 1, Context: 4096}}
+	cfg := config.GPUPlacement{Devices: map[string]map[string]string{"xolotl": {"a": "3", "b": "2"}}}
+	cards := []Card{{ID: "a", Total: 1024, Free: 1024}, {ID: "b", Total: 1024, Free: 1024}}
+	var planner Planner
+	launch, err := planner.Propose(t.Context(), cfg, "chat", model, cards, nil)
+	require.NoError(t, err)
+	require.NotNil(t, launch)
+	require.Len(t, launch.Needs, 1)
+	require.Equal(t, "xolotl", launch.Engine)
+	require.Contains(t, strings.Join(launch.Argv, " "), "--engine xolotl")
+	model.Placement.GPUCount = 2
+	require.NoError(t, os.Truncate(shard, 1024))
+	_, err = planner.Propose(t.Context(), cfg, "chat", model, cards, nil)
+	require.ErrorContains(t, err, "exceeds shard")
+	require.NoError(t, os.Remove(shard))
+	_, err = planner.Propose(t.Context(), cfg, "chat", model, cards, nil)
+	require.ErrorContains(t, err, "missing or empty Xolotl shard")
+}

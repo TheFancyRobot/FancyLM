@@ -406,7 +406,16 @@ models:
 }
 
 func TestServer_PolyStrataSettings(t *testing.T) {
-	cfg, err := config.LoadConfigFromReader(strings.NewReader(`
+	testStrataSettings(t, "polystrata")
+}
+
+func TestServer_XolotlSettings(t *testing.T) {
+	testStrataSettings(t, "xolotl")
+}
+
+func testStrataSettings(t *testing.T, engine string) {
+	t.Helper()
+	cfg, err := config.LoadConfigFromReader(strings.NewReader(strings.ReplaceAll(`
 startPort: 18100
 gpuPlacement:
   devices:
@@ -421,7 +430,7 @@ models:
       gpuCount: 3
   other:
     cmd: fake --port ${PORT}
-`))
+`, "polystrata", engine)))
 	require.NoError(t, err)
 	st, err := sqlite.New("", "")
 	require.NoError(t, err)
@@ -439,6 +448,7 @@ models:
 		s.ServeHTTP(w, httptest.NewRequest(http.MethodPut, "/api/models/settings/"+id, strings.NewReader(`{"label":"","seconds":null`+extra+"}")))
 		require.Equal(t, code, w.Code, w.Body.String())
 	}
+	require.Equal(t, engine, s.local.ModelRuntime("chat").SplitEngine)
 	require.Equal(t, 3, s.local.ModelRuntime("chat").PolyStrataDefault.GPUCount)
 	require.Nil(t, s.local.ModelRuntime("other").PolyStrataDefault)
 	save("other", `,"polystrata":{}`, 400)

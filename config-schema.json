@@ -220,7 +220,7 @@
             "description": "Named Docker runtimes for managed models. Choose a name in placement.engine or in the dashboard.",
             "propertyNames": {
                 "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.-]*$",
-                "not": {"enum": ["auto", "llama.cpp", "vllm", "sglang", "polystrata", "simulated"]}
+                "not": {"enum": ["auto", "llama.cpp", "vllm", "sglang", "polystrata", "xolotl", "simulated"]}
             },
             "additionalProperties": {
                 "type": "object",
@@ -267,7 +267,7 @@
                 "docker": {
                     "type": "object",
                     "description": "Launch placement probes and workers as sibling containers for the configured engines.",
-                    "propertyNames": {"enum": ["llama.cpp", "vllm", "sglang", "polystrata", "simulated"]},
+                    "propertyNames": {"enum": ["llama.cpp", "vllm", "sglang", "polystrata", "xolotl", "simulated"]},
                     "additionalProperties": {
                         "type": "object",
                         "additionalProperties": false,
@@ -1024,7 +1024,7 @@
                         "properties": {
                             "engine": {
                                 "type": "string",
-                                "description": "Automatic GGUF or OpenVINO IR placement (auto), a name from engines or a built-in adapter (llama.cpp, vllm, sglang, polystrata or simulated).",
+                                "description": "Automatic GGUF or OpenVINO IR placement (auto), a name from engines or a built-in adapter (llama.cpp, vllm, sglang, polystrata, xolotl or simulated).",
                                 "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.-]*$",
                                 "default": "auto"
                             },
@@ -1073,7 +1073,7 @@
                                 "maximum": 2147483647,
                                 "description": "Maximum estimated host memory for a hybrid llama.cpp worker in MiB. Zero uses available RAM with headroom."
                             },
-                            "gguf": {"type": "string", "description": "Original GGUF for automatic selection alongside a manual PolyStrata profile."},
+                            "gguf": {"type": "string", "description": "Original GGUF for automatic selection alongside a manual PolyStrata or Xolotl profile."},
                             "draftModel": {"type": "string", "description": "Absolute GGUF draft path in the llama.cpp probe and worker mounts."},
                             "mtp": {"enum": ["auto", "on", "off"], "description": "llama.cpp multi-token prediction."},
                             "ikMtp": {"enum": ["auto", "on", "off"], "description": "ik_llama.cpp multi-token prediction."},
@@ -1087,18 +1087,18 @@
                             "gpuCount": {
                                 "type": "integer",
                                 "minimum": 1,
-                                "description": "Override automatic PolyStrata placement with a fixed GPU count, or a maximum when minGpuCount is positive."
+                                "description": "Override automatic PolyStrata or Xolotl placement with a fixed GPU count, or a maximum when minGpuCount is positive."
                             },
                             "minGpuCount": {
                                 "type": "integer",
                                 "minimum": 0,
                                 "default": 0,
-                                "description": "Minimum GPU count for PolyStrata. With a configured gpuCount, a positive minimum selects the widest available split in the range."
+                                "description": "Minimum GPU count for PolyStrata or Xolotl. With a configured gpuCount, a positive minimum selects the widest available split in the range."
                             },
                             "vramMiB": {
                                 "type": "integer",
                                 "minimum": 1,
-                                "description": "Override the automatic per-card PolyStrata reservation in MiB, excluding gpuPlacement.reserveMiB."
+                                "description": "Override the automatic per-card PolyStrata or Xolotl reservation in MiB, excluding gpuPlacement.reserveMiB."
                             },
                             "simulatedMiB": {
                                 "type": "integer",

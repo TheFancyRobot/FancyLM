@@ -10,6 +10,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 
 MIB = 1024 ** 2
 CUDA_RUNTIME_MIB = 128
@@ -137,17 +138,43 @@ with tempfile.TemporaryDirectory(prefix="fancylm-") as directory:
 """
 
 
-def check_polystrata(model):
-    # Validate before requesting any idle worker eviction. PolyStrata can otherwise
+# The probe and worker have separate temporary filesystems. Rebuild the small
+# metadata pack in each, using the same pinned image and read-only shards.
+XOLOTL_PACK = """
+import json, os, subprocess, sys, tempfile
+from pathlib import Path
+
+source, name, context, shards, directory, *server = sys.argv[1:]
+root = Path(directory or tempfile.mkdtemp(prefix="fancylm-xolotl-"))
+pack = root / "pack"
+subprocess.run([sys.executable, "/xolotl/tools/dsv41/pack_gguf.py", "--model",
+                str(Path(source).parent), "--out", str(pack), "--shards", *json.loads(shards)],
+               stdout=sys.stderr, check=True)
+profile = json.loads(Path("/xolotl/fancylm.json").read_text())
+args = profile["args"]
+args[args.index("--pack") + 1] = str(pack)
+args[args.index("--max-context") + 1] = context
+profile.update(model_name=name, tokenizer=str(pack / "tokenizer"))
+path = root / "run.json"
+path.write_text(json.dumps(profile))
+if server:
+    server[server.index("--config") + 1] = str(path)
+    os.execv(sys.executable, [sys.executable, *server])
+"""
+
+
+def check_strata(model):
+    label = "Xolotl" if model["engine"] == "xolotl" else "PolyStrata"
+    # Validate before requesting any idle worker eviction. The profile can otherwise
     # override --gpu or change models after admission, invalidating the reservation.
     if not Path(model["executable"]).is_file():
-        raise ValueError("placement.executable must point to PolyStrata server.py")
+        raise ValueError(f"placement.executable must point to {label} server.py")
     profile = json.loads(Path(model["path"]).read_text())
     conflicts = ("gpu_roles", "split_serve", "split_fallback", "user_args", "lazy_load", "switch_on_request")
     masks = ("HIP_VISIBLE_DEVICES", "ROCR_VISIBLE_DEVICES", "CUDA_VISIBLE_DEVICES")
     if (any(profile.get(k) for k in conflicts) or profile.get("hip_ordinal") is not None
             or profile.get("replicas", 1) != 1 or any(k in profile.get("env", {}) for k in masks)):
-        raise ValueError("use a single PolyStrata profile without device, replica or launch overrides")
+        raise ValueError(f"use a single {label} profile without device, replica or launch overrides")
 
     args = profile.get("args", [])
 
@@ -160,14 +187,19 @@ def check_polystrata(model):
 
     def option(flag):
         if args.count(flag) != 1 or args[-1] == flag:
-            raise ValueError(f"PolyStrata profile requires one {flag} value")
+            raise ValueError(f"{label} profile requires one {flag} value")
         value = args[args.index(flag) + 1]
         if not value or value.startswith("--"):
-            raise ValueError(f"missing PolyStrata {flag} value")
+            raise ValueError(f"missing {label} {flag} value")
         return value
 
     if int(option("--max-context")) != model["context"] and not model.get("overrideContext"):
-        raise ValueError("PolyStrata --max-context must match placement.context")
+        raise ValueError(f"{label} --max-context must match placement.context")
+    if model["engine"] == "xolotl":
+        option("--pack")
+        if profile.get("arch") != "deepseek41":
+            raise ValueError("Xolotl requires a deepseek41 run profile")
+        return profile
     if model.get("mtp") == "on" and "--mtp" not in args and "--model" not in args:
         raise ValueError("PolyStrata MTP needs a prepared draft")
     if "--model" in args:
@@ -201,7 +233,7 @@ def check_polystrata(model):
     return profile
 
 
-def polystrata_devices(profile):
+def strata_devices(profile, engine):
     # Resolve ordinals inside the worker environment. Monitor indices can be
     # reversed relative to the order reported by the HIP runtime.
     backend = profile.get("backend", "cuda")
@@ -226,7 +258,7 @@ def polystrata_devices(profile):
                         devices[key] = str(ordinal)
             if devices:
                 return devices
-    raise ValueError("cannot discover PolyStrata GPUs, check the runtime or set gpuPlacement.devices.polystrata")
+    raise ValueError(f"cannot discover {engine} GPUs, check the runtime or set gpuPlacement.devices.{engine}")
 
 
 def available_ram_mib():
@@ -263,6 +295,37 @@ def checkpoint_files(weights):
                 raise ValueError(f"missing or empty GGUF shard: {shard.name}")
             seen.add(shard)
     return seen
+
+
+def xolotl_size_mib(profile, context):
+    args = profile["args"]
+    pack = Path(profile.get("cwd") or ".") / args[args.index("--pack") + 1]
+    metadata = dict(line.split(maxsplit=1) for line in (pack / "ds4.txt").read_text().splitlines()
+                    if line.startswith(("model_dir ", "format ")))
+    if metadata.get("format") != "gguf" or not metadata.get("model_dir"):
+        raise ValueError("Xolotl needs a DeepSeek GGUF pack with model_dir in ds4.txt")
+    root = Path(metadata["model_dir"])
+    sizes = {}
+    total = 0
+    with (pack / "tensors.txt").open() as stream:
+        for line in stream:
+            if line.startswith("file "):
+                _, index, name = line.strip().split(maxsplit=2)
+                path = root / name
+                if not path.is_file() or not (size := path.stat().st_size):
+                    raise ValueError(f"missing or empty Xolotl shard: {path}")
+                sizes[index] = size
+            elif line.startswith("t "):
+                _, name, _, index, offset, length, *_ = line.split()
+                start, size = int(offset), int(length)
+                if start < 0 or size <= 0 or start + size > sizes.get(index, 0):
+                    raise ValueError(f"Xolotl tensor {name} exceeds shard {index}, check the pack and shards")
+                # Engram rows are fetched on demand, even with CPU experts in RAM.
+                if not name.endswith(".engram.embed.weight"):
+                    total += size
+    if not total:
+        raise ValueError("empty Xolotl tensor manifest")
+    return math.ceil(total / MIB) + math.ceil(context / 32)
 
 
 def polystrata_kv_mib(context, parallel):
@@ -337,18 +400,23 @@ def polystrata_reserve(profile, total, need):
     return max(reserve, total - need)
 
 
-def polystrata_plan(req):
+def strata_plan(req):
     model = req["model"]
-    profile = check_polystrata(model)
-    mapping = req.get("mapping") or polystrata_devices(profile)
+    profile = check_strata(model)
+    mapping = req.get("mapping") or strata_devices(profile, model["engine"])
     maximum = model.get("gpuCount", 0)
     minimum = model.get("minGpuCount") or maximum or 1
     margin = req["margin"]
     args = profile["args"]
-    reserve = int(args[args.index("--vram-reserve-mib") + 1]) if "--vram-reserve-mib" in args else 0
     parallel = model.get("parallel", 1)
-    if not maximum or parallel == 2:
+    xolotl = model["engine"] == "xolotl"
+    flag = "--reserve-mib" if xolotl else "--vram-reserve-mib"
+    reserve = int(args[args.index(flag) + 1]) if flag in args else 0
+    if xolotl:
+        target = xolotl_size_mib(profile, model["context"])
+    elif not maximum or parallel == 2:
         target = polystrata_size_mib(profile, model["context"], parallel)
+    if not maximum or parallel == 2:
         offload = max(0, available_ram_mib() - 16 * 1024)
     # Host offload can hold weights, but cannot satisfy the resident KV
     # or Qwen4's fixed GPU allocations and workspace.
@@ -781,10 +849,29 @@ def openvino_plan(req):
 
 def propose(req):
     model = req["model"]
+    if model["engine"] == "xolotl" and model["path"].lower().endswith(".gguf"):
+        first = Path(model["path"])
+        shards = sorted(p.name for p in checkpoint_files([first]))
+        prepare = ["-c", XOLOTL_PACK, str(first), req["name"], str(model["context"]), json.dumps(shards)]
+        with tempfile.TemporaryDirectory() as directory:
+            subprocess.run([sys.executable, *prepare, directory], check=True)
+            prepared = dict(model, path=str(Path(directory) / "run.json"), overrideContext=False)
+            launch = plan_worker(dict(req, model=prepared))
+            if launch:
+                argv = launch["argv"]
+                argv[argv.index("--config") + 1] = str(first)
+                argv[1:1] = [*prepare, ""]
+            return launch
+    return plan_worker(req)
+
+
+def plan_worker(req):
+    model = req["model"]
     if model["engine"] == "openvino":
         return openvino_plan(req)
-    if model["engine"] == "polystrata":
-        mapping, select, profile, min_free = polystrata_plan(req)
+    strata = model["engine"] in ("polystrata", "xolotl")
+    if strata:
+        mapping, select, profile, min_free = strata_plan(req)
     else:
         mapping, estimate = engine_plan(req)
     cards = [d for d in req["cards"] if d["id"] in mapping and not d["stale"]]
@@ -811,13 +898,14 @@ def propose(req):
         eligible = sorted((d for d in cards if d["freeMiB"] > req["margin"]
                            and (not d.get("heldBy") or d["heldBy"] in released)),
                           key=lambda d: (-d["freeMiB"], d["id"]))
-        if model["engine"] == "polystrata":
+        if strata:
             chosen = select(eligible)
             selected = {card["id"]: need for card, need in chosen}
             if not selected:
                 continue
             devices = ",".join(mapping[key] for key in selected)
-            argv = [sys.executable, model["executable"], "--engine", "strata", "--config", model["path"],
+            backend = "xolotl" if model["engine"] == "xolotl" else "strata"
+            argv = [sys.executable, model["executable"], "--engine", backend, "--config", model["path"],
                     "--host", "127.0.0.1", "--port", str(req["port"]), "--gpu", devices, "--offline", "--idle-unload", "0"]
             parallel = model.get("parallel", 1)
             reserve = 0
@@ -852,7 +940,7 @@ def propose(req):
         for worker in reversed(victims):
             needs = worker["needs"]
             keep = worker["model"] in owners or any(needs.get(k, 0) > v for k, v in slack.items())
-            if not keep and model["engine"] == "polystrata":
+            if not keep and strata:
                 # A per-card margin is insufficient for profiles with a larger
                 # reserve or an aggregate weight budget across the split.
                 trial = [dict(d, freeMiB=min(d["totalMiB"], selected[d["id"]] + req["margin"]

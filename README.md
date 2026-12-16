@@ -162,6 +162,7 @@ Build FancyLM with `make native`. The dashboard is embedded in the binary. Insta
 | Engine | Model files | Runtime requirements |
 | --- | --- | --- |
 | llama.cpp | GGUF | Matching `llama-server` and `llama-fit-params` builds with device selection and memory estimation. |
+| [Xolotl](docs/kb/guides/routing/xolotl.md) | DeepSeek V4.1 Flash GGUF | Prepared run profile or a [Docker worker with the Xolotl packer](docs/development/xolotl-v620.md). |
 | vLLM or SGLang | Local dense, unquantized Llama, Mistral, Qwen2, or Qwen3 safetensors checkpoints | A Linux Python environment with PyTorch and the selected engine. Multi-GPU workers use tensor parallelism on matching cards. |
 
 For an optional runtime, check its artifact and hardware requirements first.

@@ -56,6 +56,9 @@ For engine selection, use names from `engineOptions` in the placement
 snapshot. An empty engine string restores the configured behavior. A pin
 takes effect on the next launch. Compare the running `engine` to
 `engineOverride` before diagnosing a mismatch.
+For models with `splitEngine` set to `xolotl` or `polystrata`, the shared
+`polystrata` settings object accepts `gpuCount`, `minGpuCount` and `vramMiB`.
+Send `null` to restore the configured split.
 
 ## Engine management
 

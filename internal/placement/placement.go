@@ -176,9 +176,9 @@ func (p *enginePlanner) propose(ctx context.Context, cfg config.GPUPlacement, id
 	if named, ok := p.engines[family]; ok {
 		family = named.Type
 	}
-	ramSensitive := family == "ik_llama.cpp" || family == "polystrata" || (family == "llama.cpp" && !m.Placement.Embedding && m.Placement.Hybrid != "gpu")
+	ramSensitive := family == "ik_llama.cpp" || config.IsStrata(family) || (family == "llama.cpp" && !m.Placement.Embedding && m.Placement.Hybrid != "gpu")
 	var latest time.Time
-	if family != "polystrata" {
+	if !config.IsStrata(family) {
 		cards = slices.Clone(cards)
 		for i := range cards {
 			if cards[i].Sampled.After(latest) {

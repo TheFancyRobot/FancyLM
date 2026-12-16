@@ -208,19 +208,20 @@ func (s *Server) handleModelSettings(w http.ResponseWriter, r *http.Request) {
 		settings.Pricing = rates
 	}
 	if body.PolyStrata != nil {
-		if m.Placement == nil || m.Placement.Engine != "polystrata" {
-			http.Error(w, "GPU split overrides require a PolyStrata model", http.StatusBadRequest)
+		engine := s.cfg.SplitEngine(id)
+		if engine == "" {
+			http.Error(w, "GPU split overrides require a PolyStrata or Xolotl model", http.StatusBadRequest)
 			return
 		}
 		settings.UpdatePolyStrata = true
 		decoder := json.NewDecoder(bytes.NewReader(body.PolyStrata))
 		decoder.DisallowUnknownFields()
 		if decoder.Decode(&settings.PolyStrata) != nil {
-			http.Error(w, "provide integer PolyStrata settings or null to reset", http.StatusBadRequest)
+			http.Error(w, "provide integer GPU split settings or null to reset", http.StatusBadRequest)
 			return
 		}
 		if split := settings.PolyStrata; split != nil {
-			if err := split.Validate(s.cfg.GPUPlacement, m.Placement.Parallel); err != nil {
+			if err := split.Validate(s.cfg.GPUPlacement, engine, m.Placement.Parallel); err != nil {
 				http.Error(w, err.Error(), http.StatusBadRequest)
 				return
 			}

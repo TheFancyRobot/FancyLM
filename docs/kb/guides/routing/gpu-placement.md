@@ -38,7 +38,7 @@ models:
       python: /opt/sglang/bin/python
 ```
 
-The default router for managed models uses fresh physical device readings. When configuring monitors explicitly, enable idle sampling on at least one physical GPU monitor. It tries one card first, then sets of cards with sufficient headroom. A cold start holds admission until readiness, and the next start requires a newer memory sample. Live reservations cap available memory even when an engine temporarily frees buffers. Multi-GPU PolyStrata workers keep their cards together until the whole worker stops. Other processes contribute to measured use. External allocations can still change between sampling and engine startup.
+The default router for managed models uses fresh physical device readings. When configuring monitors explicitly, enable idle sampling on at least one physical GPU monitor. It tries one card first, then sets of cards with sufficient headroom. A cold start holds admission until readiness, and the next start requires a newer memory sample. Live reservations cap available memory even when an engine temporarily frees buffers. Multi-GPU PolyStrata and Xolotl workers keep their cards together until the whole worker stops. Other processes contribute to measured use. External allocations can still change between sampling and engine startup.
 
 For NVIDIA cards, placement uses the free-memory value reported by `nvidia-smi` when available. The driver can reserve part of the card even when no worker is running, so allocated VRAM and available VRAM are separate readings.
 
@@ -194,6 +194,7 @@ missing there.
 
 ## Automatic engine selection
 
+For DeepSeek V4.1 Flash see [Xolotl setup and GPU splits](xolotl.md).
 See [PolyStrata setup and GPU splits](polystrata.md) for managed weights
 and manual run profiles. See [OpenVINO on Intel CPUs](openvino.md) for
 the supported CPU export and a complete CPU-only configuration.

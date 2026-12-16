@@ -15,6 +15,7 @@ export type PolyStrataSplit = {
 
 export type ModelRuntime = {
   hybrid?: { cpuLayers: number; hostMiB: number; cacheMiB: number; moe: boolean };
+  splitEngine?: string;
   polystrataDefault?: PolyStrataSplit;
   polystrataOverride?: PolyStrataSplit;
   state?: string;

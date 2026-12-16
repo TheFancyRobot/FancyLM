@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/TheFancyRobot/FancyLM/internal/config"
 	"github.com/TheFancyRobot/FancyLM/internal/modellibrary"
 )
 
@@ -65,7 +66,7 @@ func (s *Server) handleModelConfiguration(w http.ResponseWriter, r *http.Request
 				current["ramMiB"] = p.RAMMiB
 				current["expertCacheMiB"] = p.ExpertCacheMiB
 			}
-			if p.Engine != "polystrata" && p.OpenVINOPath == "" {
+			if !config.IsStrata(p.Engine) && p.OpenVINOPath == "" {
 				current["parallel"] = p.Parallel
 			}
 		}
