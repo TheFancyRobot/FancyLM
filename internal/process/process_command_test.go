@@ -876,3 +876,41 @@ func TestProcessCommand_ConcurrentRunStop(t *testing.T) {
 		}
 	}
 }
+
+func TestProcessCommand_PolyStrataSlotReadiness(t *testing.T) {
+	for _, tc := range []struct {
+		status int
+		body   string
+		want   string
+	}{
+		{200, `{"live":{"parallel":2}}`, ""},
+		{200, `{"live":{"parallel":1}}`, "expected 2"},
+		{200, `{"live":{}}`, "expected 2"},
+		{404, `{}`, "cannot verify"},
+	} {
+		err := checkPolyStrataSlots(t.Context(), time.Now().Add(testStartTimeout), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method != http.MethodGet || r.URL.Path != "/metrics" {
+				t.Fatalf("unexpected request %s %s", r.Method, r.URL.Path)
+			}
+			w.WriteHeader(tc.status)
+			io.WriteString(w, tc.body)
+		}))
+		if tc.want == "" && err != nil || tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)) {
+			t.Errorf("check for %d %s returned %v, want %q", tc.status, tc.body, err, tc.want)
+		}
+	}
+}
+
+func TestProcessCommand_PolyStrataSlotReadinessDeadline(t *testing.T) {
+	deadline := time.Now().Add(testPollInterval)
+	err := checkPolyStrataSlots(t.Context(), deadline, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if got, ok := r.Context().Deadline(); !ok || !got.Equal(deadline) {
+			t.Fatalf("metrics deadline = %v (%t), want %v", got, ok, deadline)
+		}
+		w.WriteHeader(http.StatusOK)
+		<-r.Context().Done()
+	}))
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("metrics check returned %v, want deadline exceeded", err)
+	}
+}

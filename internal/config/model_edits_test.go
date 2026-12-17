@@ -39,7 +39,11 @@ models:
 	require.Equal(t, context, cfg.Models[file.ID()].Placement.Context)
 	require.Contains(t, cfg.Models["other"].Cmd, "new-command")
 	require.NotContains(t, cfg.Models["other"].Cmd, "${PORT}")
-	for _, bad := range []modellibrary.ModelEdit{{Context: &zero}, {Advanced: "unknown: true"}, {Advanced: "placement: {parallel: 2}"}, {Advanced: "cmd: bad"}, {Advanced: "description: test\n---\nname: other"}} {
+	lib.Edits["chat"] = modellibrary.ModelEdit{Advanced: "placement: {parallel: 2}"}
+	cfg, err = LoadCatalog(path, "", lib)
+	require.NoError(t, err)
+	require.Equal(t, 2, cfg.Models["chat"].Placement.Parallel)
+	for _, bad := range []modellibrary.ModelEdit{{Context: &zero}, {Advanced: "unknown: true"}, {Advanced: "placement: {parallel: 3}"}, {Advanced: "cmd: bad"}, {Advanced: "description: test\n---\nname: other"}} {
 		lib.Edits["chat"] = bad
 		_, err = LoadCatalog(path, "", lib)
 		require.Error(t, err)

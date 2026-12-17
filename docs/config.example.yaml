@@ -252,6 +252,8 @@ includeAliasesInList: false
 # server.py and context to the profile's --max-context. Optional overrides
 # include gpuCount: 3 to pin three cards, minGpuCount: 2 alongside it for
 # two or three, and vramMiB for a measured per-card reservation.
+# Native Qwen4-35B-A3B profiles can use parallel: 2 on one GPU with
+# resident q8_0 KV. See kb/guides/routing/polystrata.md for the profile.
 # See kb/guides/routing/gpu-placement.md for engine configuration.
 
 # globalTTL: the default TTL in seconds before unloading a model

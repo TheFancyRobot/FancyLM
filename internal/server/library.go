@@ -220,7 +220,7 @@ func (s *Server) handleModelSettings(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if split := settings.PolyStrata; split != nil {
-			if err := split.Validate(s.cfg.GPUPlacement); err != nil {
+			if err := split.Validate(s.cfg.GPUPlacement, m.Placement.Parallel); err != nil {
 				http.Error(w, err.Error(), http.StatusBadRequest)
 				return
 			}

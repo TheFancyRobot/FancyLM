@@ -1,9 +1,9 @@
 ---
 title: PolyStrata on demand
-summary: Install an optional runtime, prepare weights and control the GPU split for a single worker.
+summary: Install an optional runtime, prepare weights and control GPU placement and serve two Qwen4 requests on one card.
 category: guides
 tags: [polystrata, mtp, gpu, placement, draft, shards]
-config_keys: [gpuPlacement.docker, gpuPlacement.devices, gpuPlacement.reserveMiB, gpuPlacement.waitSeconds, models.*.placement, models.*.placement.gpuCount, models.*.placement.minGpuCount, models.*.placement.vramMiB, models.*.placement.polystrataMtp]
+config_keys: [gpuPlacement.docker, gpuPlacement.devices, gpuPlacement.reserveMiB, gpuPlacement.waitSeconds, models.*.placement, models.*.placement.gpuCount, models.*.placement.minGpuCount, models.*.placement.vramMiB, models.*.placement.polystrataMtp, models.*.placement.parallel]
 updated: 2026-12-14
 ---
 
@@ -103,7 +103,7 @@ If discovery fails or you want to restrict devices, set
 Keep the automatic layer split and match `--max-context` to `placement.context`.
 For a pack with MTP use `--mtp` and `--spec` of at least 2. For strata-poly
 use `--model` and include `--draft-model` for a separate draft GGUF.
-Use one serving slot, absolute paths and a writable log location. Leave
+Use absolute paths and a writable log location. Leave
 GPU roles, visibility masks, replicas, lazy loading, model switching and
 `user_args` unset. Keep the model ID in sync with `model_name` if strict
 matching is enabled. In Docker, use `gpuPlacement.docker.polystrata` with
@@ -117,6 +117,47 @@ reduce throughput. If a request stalls, check the PolyStrata log for the
 last verification step. Explicit profile `env` or worker environment values
 for `STRATA_VERIFY_COHERENT`, `STRATA_DOORBELL_STORE`,
 `STRATA_VERIFY_ALL_RESIDENT` and `STRATA_VERIFY_TRACE` take precedence.
+
+## Run two Qwen4-35B-A3B requests on one GPU
+
+Use a native Qwen4-35B-A3B `strata-poly` run profile and let FancyLM
+start the worker on demand. Prepare the Qwen4 weights, runtime and
+tokenizer with [PolyStrata's Qwen4 setup](https://github.com/simplexai-labs/PolyStrata/blob/main/docs/models/qwen4.md).
+The **Install runtime** and **Prepare model** dashboard flow above is for Qwen3.8 Flash Next.
+
+```yaml
+models:
+  qwen4-35b:
+    ttl: 300
+    placement:
+      engine: polystrata
+      executable: /opt/PolyStrata/terminal/serve/server.py
+      python: /opt/PolyStrata/terminal/.venv/bin/python
+      path: /models/qwen4/run.json
+      parallel: 2
+      context: 65536
+      gpuCount: 1
+```
+
+In the run profile, point `exe` to `strata-poly` and set these engine
+arguments, with paths and tokenizer configuration from PolyStrata setup:
+
+```json
+["--model", "/models/qwen4/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf",
+ "--max-context", "65536", "--kv", "q8_0", "--kv-whole",
+ "--no-draft", "--vram-reserve-mib", "4096"]
+```
+
+FancyLM sets the slot count from `placement.parallel` and checks that the
+worker reports two slots before it serves requests. The context limit
+applies to each request. Placement budgets resident KV for both batch
+slots and the engine's solo sequence, plus fixed GPU allocations.
+The profile uses text generation with drafting disabled. If no single GPU
+can fit the reservation, choose a smaller context or use one slot.
+Dashboard GPU overrides for two slots accept automatic selection or one
+GPU. FancyLM ignores saved multi-GPU overrides when loading this profile.
+If the model uses a separate PLE table, supply `--ple-gguf` and any
+additional trunk shards as `--shard` arguments.
 
 If [PolyStrata](https://github.com/simplexai-labs/PolyStrata) already serves
 the model, configure a [peer](../connectivity/remote-peers.md) instead.
