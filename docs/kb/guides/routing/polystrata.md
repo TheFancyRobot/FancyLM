@@ -1,10 +1,10 @@
 ---
 title: PolyStrata on demand
-summary: Install an optional runtime, prepare weights and control GPU placement and serve two Qwen4 requests on one card.
+summary: Prepare weights, control GPU placement and run Qwen4 on one card alone or alongside DeepSeek.
 category: guides
 tags: [polystrata, mtp, gpu, placement, draft, shards]
 config_keys: [gpuPlacement.docker, gpuPlacement.devices, gpuPlacement.reserveMiB, gpuPlacement.waitSeconds, models.*.placement, models.*.placement.gpuCount, models.*.placement.minGpuCount, models.*.placement.vramMiB, models.*.placement.polystrataMtp, models.*.placement.parallel]
-updated: 2026-12-14
+updated: 2026-12-17
 ---
 
 # PolyStrata on demand
@@ -118,6 +118,19 @@ last verification step. Explicit profile `env` or worker environment values
 for `STRATA_VERIFY_COHERENT`, `STRATA_DOORBELL_STORE`,
 `STRATA_VERIFY_ALL_RESIDENT` and `STRATA_VERIFY_TRACE` take precedence.
 
+## Run Qwen4 alongside DeepSeek on four V620s
+
+Use `gpuCount: 1`, `parallel: 1` and `context: 131072` under Qwen4's
+`placement`. Give [Xolotl](xolotl.md) three GPUs. The two-slot setup
+below is a separate configuration.
+
+If a cached follow-up triggers an AMDGPU page fault in
+`i8m_kernel<8, 4, 64, false>`, see the
+[V620 workaround](../../../development/v620-3plus1/README.md).
+It requires a patched PolyStrata binary and a manual profile. The
+workaround keeps the Q8_0 KV cache and slows uncached prompt processing.
+Check the worker log for `HIP Q8_0 prompt fallback enabled`.
+
 ## Run two Qwen4-35B-A3B requests on one GPU
 
 Use a native Qwen4-35B-A3B `strata-poly` run profile and let FancyLM
@@ -135,7 +148,7 @@ models:
       python: /opt/PolyStrata/terminal/.venv/bin/python
       path: /models/qwen4/run.json
       parallel: 2
-      context: 65536
+      context: 131072
       gpuCount: 1
 ```
 
@@ -144,7 +157,7 @@ arguments, with paths and tokenizer configuration from PolyStrata setup:
 
 ```json
 ["--model", "/models/qwen4/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf",
- "--max-context", "65536", "--kv", "q8_0", "--kv-whole",
+ "--max-context", "131072", "--kv", "q8_0", "--kv-whole",
  "--no-draft", "--vram-reserve-mib", "4096"]
 ```
 

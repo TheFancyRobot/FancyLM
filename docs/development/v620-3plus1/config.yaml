@@ -1,0 +1,63 @@
+routing:
+  router:
+    use: gpu
+performance:
+  every: 5s
+  disableIdlePause: true
+  monitors:
+    - use: sysfs
+    - use: sysmon
+
+gpuPlacement:
+  reserveMiB: 1024
+  waitSeconds: 120
+  docker:
+    xolotl:
+      image: local/xolotl:129e13f-gfx1030
+      devices: [/dev/kfd, /dev/dri]
+      volumes: ["/srv/deepseek:/models:ro"]
+    polystrata:
+      image: python:3.12-slim
+      devices: [/dev/kfd, /dev/dri]
+      volumes:
+        - /srv/polystrata:/runtime:ro
+        - /srv/qwen4:/models:ro
+
+models:
+  deepseek-flash:
+    ttl: 300
+    unloadTimeout: 45
+    capabilities:
+      in: [text]
+      out: [text]
+      context: 262144
+    timeouts:
+      connect: 30
+      keepalive: 1800
+      responseHeader: 1800
+      idleConn: 1800
+    placement:
+      engine: xolotl
+      path: /models/DeepSeek-V4.1-Flash-1214-GSQ-RCO-IQ2_XXS-00001-of-00007.gguf
+      context: 262144
+      gpuCount: 3
+      parallel: 1
+
+  qwen4:
+    ttl: 300
+    unloadTimeout: 45
+    capabilities:
+      in: [text]
+      out: [text]
+      context: 131072
+    placement:
+      engine: polystrata
+      executable: /runtime/PolyStrata/terminal/serve/server.py
+      path: /runtime/qwen4.json
+      context: 131072
+      gpuCount: 1
+      parallel: 1
+    env:
+      - PYTHONPATH=/runtime/py312
+      - PYTHONDONTWRITEBYTECODE=1
+      - LD_LIBRARY_PATH=/runtime/hip73

@@ -53,6 +53,12 @@ directory. FancyLM supplies the pack and tokenizer paths, model ID and
 configured context. Updating a local build requires rebuilding the image.
 The dashboard's image update action pulls from a registry.
 
+## Choose a GPU split
+
+The standalone example uses four cards. For concurrent serving, use the
+[three-card DeepSeek and one-card Qwen4 setup](v620-3plus1/README.md).
+It uses the same Xolotl worker image and a separate PolyStrata worker.
+
 ## Verify placement and prefix reuse
 
 Check the four PCI entries under `/api/placement`, then the worker's

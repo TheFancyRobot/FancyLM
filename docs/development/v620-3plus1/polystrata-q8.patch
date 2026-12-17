@@ -1,0 +1,20 @@
+--- a/engine/src/poly/mmq_own.cu
++++ b/engine/src/poly/mmq_own.cu
+@@ -51,2 +51,3 @@
+ #include <cctype>
++#include <cstdio>
+ #include <cstdlib>
+@@ -310,2 +311,13 @@
+ #ifdef STRATA_MMQ_OWN_HIP
++    // V620: avoid the faulting Q8_0 i8m kernel. Work sizing, input packing and
++    // execution must all agree on the fallback, including mixed-quant models.
++    if (t == 8) {
++        static const bool fallback = [] {
++            const char* v = std::getenv("STRATA_POLY_HIP_Q8_FALLBACK");
++            if (!v || std::string(v) != "1") return false;
++            std::fprintf(stderr, "strata-poly: HIP Q8_0 prompt fallback enabled (i8m disabled for Q8_0)\n");
++            return true;
++        }();
++        if (fallback) return false;
++    }
+     const bool nv4 = nvfp4_w4a8() || nvfp4_default();

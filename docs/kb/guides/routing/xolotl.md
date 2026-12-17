@@ -69,3 +69,15 @@ On four Radeon Pro V620s, prefill stalled with idle GPUs until we used
 `HSA_ENABLE_SDMA=0` in the profile environment and `--prefill-chunk 2048`.
 Inspect worker logs for prompt progress and reused tokens. A nonzero
 `engine_silence_s` bounds the wait for engine output.
+
+## Share four V620s with Qwen4
+
+Set DeepSeek's `placement.gpuCount` to 3 and keep its 262,144-token
+context. Set [Qwen4](polystrata.md) to one GPU and 131,072 tokens.
+Use `placement.parallel: 1` for both models. Clear saved split overrides
+in Models. Check `/api/placement` while both workers are ready to verify
+the counts and ensure the PCI addresses do not overlap.
+
+The [3+1 example](../../../development/v620-3plus1/README.md) includes
+both model entries, an optional PolyStrata HIP patch and measurements
+for cached follow-ups and fresh prompts.
