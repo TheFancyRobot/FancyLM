@@ -2,7 +2,7 @@
   import { apiUrl } from "../lib/apiPath";
   import ModelConfiguration from "./ModelConfiguration.svelte";
   import PolyStrataSettings from "./PolyStrataSettings.svelte";
-  import { showSplitSettings, type ModelRuntime, type PolyStrataSplit } from "../lib/placement";
+  import { isAutomaticEngine, showSplitSettings, type ModelRuntime, type PolyStrataSplit } from "../lib/placement";
   import { Button } from "$lib/components/ui/button/index.js";
   import * as Dialog from "$lib/components/ui/dialog/index.js";
   import { formatUptime } from "../lib/format";
@@ -144,7 +144,7 @@
             {/each}
           </select>
           <span class="text-xs font-normal text-muted-foreground">
-            {#if (!engine && runtime.automatic) || engine === "auto"}
+            {#if isAutomaticEngine(runtime, engine)}
               {runtime.splitEngine && runtime.defaultEngine === runtime.splitEngine ? `Prefers ${strataName} on ROCm and llama.cpp on CUDA. Checks memory before unloading an idle model.` : "Checks compatible engines against the configured model, available hardware and memory."}
             {:else if engine}
               Only {engine} will be used on the next load.

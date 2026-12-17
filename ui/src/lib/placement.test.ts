@@ -15,6 +15,18 @@ describe("showSplitSettings", () => {
     expect(showSplitSettings(runtime, "llama.cpp")).toBe(false);
   });
 
+  it("shows the split for explicit Automatic on a named llama.cpp runtime", () => {
+    const named = {
+      ...runtime,
+      defaultEngine: "llama-rocm",
+      automatic: false,
+      engineOptions: ["auto", "llama-rocm", "xolotl"],
+    };
+    expect(showSplitSettings(named, "auto")).toBe(true);
+    expect(showSplitSettings(named, "")).toBe(false);
+    expect(showSplitSettings({ ...named, engineOptions: ["auto", "llama-rocm"] }, "auto")).toBe(false);
+  });
+
   it("requires the split engine to be available in Automatic mode", () => {
     expect(showSplitSettings({ ...runtime, engineOptions: ["llama.cpp"] }, "")).toBe(false);
     expect(showSplitSettings({ ...runtime, automatic: false }, "")).toBe(false);
