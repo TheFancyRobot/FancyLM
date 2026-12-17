@@ -66,9 +66,14 @@ func (c *Config) SplitEngine(id string) string {
 	if c.engineType(p.Engine) != "llama.cpp" || p.Embedding || p.Parallel != 1 || !path.IsAbs(p.Path) || !deepSeekGGUF.MatchString(path.Base(p.Path)) {
 		return ""
 	}
+	file := path.Clean(p.Path)
 	for _, mount := range c.GPUPlacement.Docker["xolotl"].Volumes {
 		parts := strings.Split(mount, ":")
-		if len(parts) >= 2 && path.IsAbs(parts[1]) && strings.HasPrefix(path.Clean(p.Path), path.Clean(parts[1])+"/") {
+		if len(parts) < 2 || !path.IsAbs(parts[1]) {
+			continue
+		}
+		dst := path.Clean(parts[1])
+		if file == dst || strings.HasPrefix(file, dst+"/") {
 			return "xolotl"
 		}
 	}

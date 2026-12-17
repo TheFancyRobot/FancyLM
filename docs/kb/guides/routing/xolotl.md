@@ -4,7 +4,7 @@ summary: Run a DeepSeek GGUF pack on demand, choose Xolotl in Models and check G
 category: guides
 tags: [xolotl, deepseek, gguf, gpu, hip, placement]
 config_keys: [gpuPlacement.docker, gpuPlacement.devices, models.*.placement.engine, models.*.placement.path, models.*.placement.context, models.*.placement.gpuCount, models.*.placement.minGpuCount, models.*.placement.vramMiB]
-updated: 2026-12-16
+updated: 2026-12-17
 ---
 
 # Xolotl for DeepSeek V4.1 Flash
@@ -40,8 +40,12 @@ models:
       gpuCount: 4
 ```
 
-For an existing single-slot llama.cpp entry, mount the same first shard at
-the same worker path. Open **Models → Inference engines → xolotl** and
+For an existing single-slot llama.cpp entry, mount the shard directory or
+each shard individually. Keep the first shard at the same worker path.
+You can edit the Xolotl GPU split while the engine selector shows
+**Automatic**. Saving the split leaves the engine selection unchanged.
+
+Open **Models → Inference engines → xolotl** and
 configure the associated model. Select **xolotl** and save. Restore the
 configured engine to switch back. The selector recognizes split
 `DeepSeek-V4.1-Flash-…-00001-of-….gguf` files. Each cold start prepares

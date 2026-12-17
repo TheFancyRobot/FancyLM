@@ -2,7 +2,7 @@
   import { apiUrl } from "../lib/apiPath";
   import ModelConfiguration from "./ModelConfiguration.svelte";
   import PolyStrataSettings from "./PolyStrataSettings.svelte";
-  import type { ModelRuntime, PolyStrataSplit } from "../lib/placement";
+  import { showSplitSettings, type ModelRuntime, type PolyStrataSplit } from "../lib/placement";
   import { Button } from "$lib/components/ui/button/index.js";
   import * as Dialog from "$lib/components/ui/dialog/index.js";
   import { formatUptime } from "../lib/format";
@@ -154,7 +154,7 @@
           </span>
         </label>
       {/if}
-      {#if runtime.polystrataDefault && (!runtime.engineOptions || runtime.defaultEngine === runtime.splitEngine || engine === runtime.splitEngine)}
+      {#if runtime.polystrataDefault && showSplitSettings(runtime, engine)}
         <PolyStrataSettings engine={strataName} defaults={runtime.polystrataDefault} bind:value={split} disabled={saving} />
       {/if}
       <label class="grid gap-1.5 font-medium">Idle timeout (seconds)

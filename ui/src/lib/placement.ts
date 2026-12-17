@@ -44,3 +44,9 @@ export type Placement = {
 };
 
 export const gib = (mib: number) => (mib / 1024).toLocaleString(undefined, {maximumFractionDigits: 2});
+
+export function showSplitSettings(runtime: ModelRuntime, engine: string): boolean {
+  const { engineOptions, defaultEngine, splitEngine, automatic } = runtime;
+  if (!engineOptions || defaultEngine === splitEngine || engine === splitEngine) return true;
+  return engine === "" && !!automatic && !!splitEngine && engineOptions.includes(splitEngine);
+}

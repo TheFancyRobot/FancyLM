@@ -84,6 +84,12 @@ models:
 	require.False(t, cfg.AllowsEngine("existing", "polystrata"))
 	cfg.Models["existing"].Placement.Path = "/models2/DeepSeek-V4.1-Flash-1214-IQ2_XXS-00001-of-00007.gguf"
 	require.False(t, cfg.AllowsEngine("existing", "xolotl"))
+
+	fileMount := "/weights/first.gguf:/tmp/.." + cfg.Models["chat"].Placement.Path + ":ro"
+	cfg, err = LoadConfigFromReader(strings.NewReader(strings.Replace(src, "/weights:/models:ro", fileMount, 1)))
+	require.NoError(t, err)
+	require.True(t, cfg.AllowsEngine("existing", "xolotl"))
+
 	for _, tc := range []struct{ old, new, want string }{
 		{"gpuCount: 2", "gpuCount: 3", "devices.xolotl"},
 		{"gpuCount: 2", "parallel: 2", "single-slot"},
