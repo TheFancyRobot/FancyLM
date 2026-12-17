@@ -11,6 +11,9 @@ updated: 2026-12-14
 
 By default FancyLM unloads local models after 300 seconds (5 minutes) of inactivity.
 The idle period begins when a worker is ready and starts again when its last active request finishes.
+GET and HEAD requests to `/upstream/<model>/metrics` and to managed PolyStrata's
+`/upstream/<model>/mcp` status endpoint leave the idle timer alone.
+These polls can query a ready worker and return HTTP 409 while the worker is unloaded.
 
 A managed `placement` worker uses FancyLM's own stop mechanism. Omit
 `cmdStop` for this mode. Under memory pressure the placement scheduler can

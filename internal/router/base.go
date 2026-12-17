@@ -601,21 +601,23 @@ func (b *baseRouter) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 
-	// Ignored websocket connections are deliberately kept outside the
-	// scheduler: they cannot start or queue a model, consume concurrency, or
-	// prevent another request from swapping the process out. A process may stop
-	// immediately after this readiness check; dropping that websocket is the
-	// intended tradeoff of opting out of lifecycle tracking.
-	if swaputil.ShouldIgnoreWebsocket(req, b.config) {
-		swaputil.ReleaseIgnoredWebsocket(req)
+	ignoredWebsocket := swaputil.ShouldIgnoreWebsocket(req, b.config)
+	if data.UpstreamStatus || ignoredWebsocket {
+		if ignoredWebsocket {
+			swaputil.ReleaseIgnoredWebsocket(req)
+		}
 		p, ok := b.processes[data.ModelID]
 		if !ok {
 			swaputil.SendError(w, req, scheduler.ErrModelNotFound)
 			return
 		}
 		if p.State() != process.StateReady {
+			kind := "upstream status"
+			if ignoredWebsocket {
+				kind = "ignored websocket"
+			}
 			swaputil.SendResponse(w, req, http.StatusConflict,
-				fmt.Sprintf("model %s is not loaded; ignored websocket requests cannot start it", data.ModelID))
+				fmt.Sprintf("model %s is not loaded; %s requests cannot start it", data.ModelID, kind))
 			return
 		}
 		setLocalHint(req, p)

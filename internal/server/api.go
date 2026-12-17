@@ -511,8 +511,19 @@ func (s *Server) handleUpstream(w http.ResponseWriter, r *http.Request) {
 	escapedRemaining := swaputil.EscapedPathSuffix(r.URL.EscapedPath(), "/upstream/"+searchName)
 	r.URL.Path = remainingPath
 	r.URL.RawPath = escapedRemaining
+	statusPoll := false
+	if r.Method == http.MethodGet || r.Method == http.MethodHead {
+		// PolyStrata serves the Monitor's tool inventory at /mcp.
+		statusPoll = remainingPath == "/metrics" ||
+			(remainingPath == "/mcp" && s.local.ModelRuntime(modelID).Engine == "polystrata")
+	}
 	// Pin the resolved model so the router skips body/query extraction.
-	*r = *r.WithContext(swaputil.SetContext(r.Context(), swaputil.ReqContextData{Model: searchName, ModelID: modelID, Metadata: make(map[string]string)}))
+	*r = *r.WithContext(swaputil.SetContext(r.Context(), swaputil.ReqContextData{
+		Model:          searchName,
+		ModelID:        modelID,
+		UpstreamStatus: statusPoll,
+		Metadata:       make(map[string]string),
+	}))
 
 	// If the path matches an upstream.ignorePaths entry and the model is
 	// not already loaded, refuse the request without triggering a swap. The

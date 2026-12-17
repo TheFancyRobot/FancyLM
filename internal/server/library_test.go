@@ -15,6 +15,7 @@ import (
 
 	"github.com/TheFancyRobot/FancyLM/internal/config"
 	"github.com/TheFancyRobot/FancyLM/internal/logmon"
+	"github.com/TheFancyRobot/FancyLM/internal/router"
 	"github.com/TheFancyRobot/FancyLM/internal/store/sqlite"
 	"github.com/stretchr/testify/require"
 	"github.com/tidwall/gjson"
@@ -56,6 +57,64 @@ func TestServer_ModelSettingsSurviveRebuild(t *testing.T) {
 	check(s, "My label", 19)
 	save(s, `{"label":"","seconds":null}`, 204)
 	check(s, "Original", 31)
+}
+
+type upstreamStatusTestRouter struct {
+	router.LocalRouter
+	engine string
+}
+
+func (r *upstreamStatusTestRouter) ModelRuntime(id string) router.ModelRuntime {
+	runtime := r.LocalRouter.ModelRuntime(id)
+	runtime.Engine = r.engine
+	return runtime
+}
+
+func TestProxy_UpstreamStatusDoesNotKeepWorkerLoaded(t *testing.T) {
+	if _, err := exec.LookPath("sleep"); err != nil {
+		t.Skip("test requires sleep")
+	}
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer upstream.Close()
+	cfg, err := config.LoadConfigFromReader(strings.NewReader("models:\n  chat:\n    cmd: sleep 30\n    proxy: " + upstream.URL + "\n    ttl: 2\n"))
+	require.NoError(t, err)
+	st, err := sqlite.New("", "")
+	require.NoError(t, err)
+	defer st.Close()
+	s, err := New(cfg, logmon.NewGroup(io.Discard, true, true, true), nil, st, BuildInfo{}, nil, nil, nil, nil)
+	require.NoError(t, err)
+	defer s.Shutdown(time.Second)
+	local := &upstreamStatusTestRouter{LocalRouter: s.local, engine: "polystrata"}
+	s.local = local
+
+	request := func(method, path string) int {
+		w := httptest.NewRecorder()
+		s.ServeHTTP(w, httptest.NewRequest(method, path, nil))
+		return w.Code
+	}
+	const metricsPath = "/upstream/chat/metrics"
+	const mcpPath = "/upstream/chat/mcp"
+	require.Equal(t, http.StatusConflict, request(http.MethodGet, metricsPath))
+	require.Equal(t, http.StatusConflict, request(http.MethodGet, mcpPath))
+	require.Equal(t, http.StatusOK, request(http.MethodPost, mcpPath))
+	deadline := s.local.ModelRuntime("chat").ExpiresAt
+	require.NotNil(t, deadline)
+	require.Equal(t, http.StatusOK, request(http.MethodGet, metricsPath))
+	require.Equal(t, http.StatusOK, request(http.MethodHead, metricsPath))
+	require.Equal(t, http.StatusOK, request(http.MethodGet, mcpPath))
+	require.Equal(t, http.StatusOK, request(http.MethodHead, mcpPath))
+	require.Equal(t, deadline, s.local.ModelRuntime("chat").ExpiresAt)
+	require.Eventually(t, func() bool {
+		request(http.MethodGet, metricsPath)
+		request(http.MethodGet, mcpPath)
+		return len(s.local.RunningModels()) == 0
+	}, 5*time.Second, 100*time.Millisecond)
+	require.Equal(t, http.StatusConflict, request(http.MethodGet, metricsPath))
+	require.Equal(t, http.StatusConflict, request(http.MethodGet, mcpPath))
+	local.engine = "llama.cpp"
+	require.Equal(t, http.StatusOK, request(http.MethodGet, mcpPath))
 }
 
 func TestServer_GlobalIdleTimeout(t *testing.T) {

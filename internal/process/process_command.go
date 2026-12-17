@@ -984,7 +984,8 @@ func (p *ProcessCommand) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		swaputil.SendResponse(w, r, http.StatusServiceUnavailable, fmt.Sprintf("[%s] process is not ready", p.id))
 		return
 	}
-	if p.config.Compat.IgnoreWebsockets && swaputil.IsWebSocketUpgrade(r) {
+	data, _ := swaputil.ReadContext(r.Context())
+	if data.UpstreamStatus || (p.config.Compat.IgnoreWebsockets && swaputil.IsWebSocketUpgrade(r)) {
 		(*fn)(w, r)
 		return
 	}
