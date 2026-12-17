@@ -686,7 +686,7 @@ func (p *ProcessCommand) doStart(startCtx context.Context, healthCheckTimeout ti
 		resp.Body.Close()
 		if resp.StatusCode == http.StatusOK {
 			if launch != nil && launch.Engine == "polystrata" && p.config.Placement != nil && p.config.Placement.Parallel == 2 {
-				if err := checkPolyStrataSlots(checkCtx, reverseProxy); err != nil {
+				if err := checkPolyStrataSlots(checkCtx, deadline, reverseProxy); err != nil {
 					return abort(err)
 				}
 			}
@@ -730,10 +730,15 @@ func (p *ProcessCommand) doStart(startCtx context.Context, healthCheckTimeout ti
 	return startResult{cmd: cmd, cmdDone: cmdDone, cancel: cmdCancel, handlerFn: handlerFn}
 }
 
-func checkPolyStrataSlots(ctx context.Context, upstream http.Handler) error {
+func checkPolyStrataSlots(ctx context.Context, deadline time.Time, upstream http.Handler) error {
+	ctx, cancel := context.WithDeadline(ctx, deadline)
+	defer cancel()
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, "/metrics", nil)
 	rec := httptest.NewRecorder()
 	upstream.ServeHTTP(rec, req)
+	if err := ctx.Err(); err != nil {
+		return fmt.Errorf("verifying PolyStrata slots through /metrics: %w", err)
+	}
 	var status struct {
 		Live struct {
 			Parallel int

@@ -366,7 +366,34 @@ assert sys.argv[sys.argv.index("--gpu")+1] == "0"
 	require.Nil(t, launch, "two cards and host offload cannot supply one card's resident KV")
 	p.Context = 65536
 
+	withBatchFlag := strings.Replace(original, `"--no-draft"`, `"--no-draft","--batch","1"`, 1)
+	require.NoError(t, os.WriteFile(profile, []byte(withBatchFlag), 0600))
+	_, err = plan()
+	require.ErrorContains(t, err, "placement.parallel")
+	require.NoError(t, os.WriteFile(profile, []byte(original), 0600))
+
 	require.NoError(t, os.Remove(ple))
 	_, err = plan()
 	require.ErrorContains(t, err, "external PLE table")
+}
+
+func TestPlacement_PolyStrataExternalPLEWithDraftDirectory(t *testing.T) {
+	dir := t.TempDir()
+	profile := filepath.Join(dir, "run.json")
+	server := filepath.Join(dir, "server.py")
+	require.NoError(t, os.Mkdir(filepath.Join(dir, "draft"), 0700))
+	for _, path := range []string{"trunk.gguf", "engram.gguf", "draft/model.safetensors", "server.py"} {
+		require.NoError(t, os.WriteFile(filepath.Join(dir, path), []byte("fixture"), 0600))
+	}
+	const source = `{"cwd":%q,"args":["--model","trunk.gguf","--ple-gguf","engram.gguf","--max-context","4096","--draft-model","draft","--batch","1"]}`
+	require.NoError(t, os.WriteFile(profile, []byte(fmt.Sprintf(source, dir)), 0600))
+
+	cfg := config.GPUPlacement{ReserveMiB: 1024, Devices: map[string]map[string]string{"polystrata": {"a": "0"}}}
+	model := config.ModelConfig{Proxy: "http://localhost:19234", Placement: &config.ModelPlacement{
+		Engine: "polystrata", Path: profile, Executable: server, Parallel: 1, Context: 4096,
+	}}
+	var planner Planner
+	launch, err := planner.Propose(t.Context(), cfg, "qwen4", model, []Card{{ID: "a", Free: 16000, Total: 16000}}, nil)
+	require.NoError(t, err)
+	require.NotNil(t, launch)
 }

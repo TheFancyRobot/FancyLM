@@ -3,6 +3,7 @@ package router
 import (
 	"context"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/TheFancyRobot/FancyLM/internal/config"
@@ -90,4 +91,30 @@ func TestPlacement_ExternalUsageDuringRestart(t *testing.T) {
 	cards := []placement.Card{{ID: "a", Total: 10000, Free: 8000}}
 	reserveLaunches(cards, map[string]*placement.Launch{"busy": {Needs: map[string]int{"a": 6000}, ExternalMiB: map[string]int{"a": 2000}}})
 	require.Equal(t, 2000, cards[0].Free)
+}
+
+func TestPlacement_WaitsForPostProbeGPUReading(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		b := &baseRouter{}
+		probeDone := time.Now()
+		needs := map[string]int{"a": 15216}
+		var calls int
+		cards, err := b.waitForGPUCards(t.Context(), probeDone, needs, func(context.Context) []placement.Card {
+			calls++
+			if calls == 1 {
+				return []placement.Card{{ID: "a", Sampled: probeDone.Add(-time.Millisecond), Free: 16000}}
+			}
+			return []placement.Card{{ID: "a", Sampled: time.Now(), Free: 14000}}
+		})
+		require.NoError(t, err)
+		require.Equal(t, 2, calls)
+		require.Len(t, cards, 1)
+		require.Equal(t, 14000, cards[0].Free)
+
+		cards, err = b.waitForGPUCards(t.Context(), probeDone, needs, func(context.Context) []placement.Card {
+			return []placement.Card{{ID: "a", Sampled: probeDone, Free: 16000}}
+		})
+		require.NoError(t, err)
+		require.Nil(t, cards)
+	})
 }

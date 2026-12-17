@@ -47,6 +47,7 @@ models:
 		{"executable: /opt/serve/server.py", "", "executable"},
 		{"context: 16384", "parallel: 2", "on one GPU"},
 		{"context: 16384", "parallel: 3", "two-slot"},
+		{"    placement:", "    checkEndpoint: \" none \"\n    placement:", "requires a readiness endpoint"},
 		{`a: "2"`, `a: "00"`, "ordinal"},
 		{"engine: polystrata", "engine: llama.cpp", "only supported by polystrata"},
 	} {

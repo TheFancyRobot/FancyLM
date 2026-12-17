@@ -158,9 +158,12 @@ func (p ModelPlacement) Split() PolyStrataSplit {
 	return PolyStrataSplit{GPUCount: p.GPUCount, MinGPUCount: p.MinGPUCount, VRAMMiB: p.VRAMMiB}
 }
 
-func (p PolyStrataSplit) Validate(cfg GPUPlacement) error {
+func (p PolyStrataSplit) Validate(cfg GPUPlacement, parallel int) error {
 	if p.GPUCount < 0 || p.VRAMMiB < 0 {
 		return fmt.Errorf("gpuCount and vramMiB cannot be negative")
+	}
+	if parallel == 2 && max(p.GPUCount, p.MinGPUCount) > 1 {
+		return fmt.Errorf("two-slot Qwen4 requires placement on one GPU")
 	}
 	if n := len(cfg.Devices["polystrata"]); n > 0 && max(p.GPUCount, p.MinGPUCount) > n {
 		return fmt.Errorf("gpuCount or minGpuCount exceeds gpuPlacement.devices.polystrata")
@@ -324,10 +327,10 @@ func (c *Config) preparePlacement() error {
 			if p.Executable == "" || p.Embedding || p.FitExecutable != "" {
 				return fmt.Errorf("%s: polystrata requires placement.executable pointing to server.py and supports text generation", id)
 			}
-			if p.Parallel > 2 || (p.Parallel == 2 && (p.GPUCount > 1 || p.MinGPUCount > 1)) {
+			if p.Parallel > 2 {
 				return fmt.Errorf("%s: polystrata supports one slot or a two-slot Qwen4 profile on one GPU", id)
 			}
-			if err := p.Split().Validate(c.GPUPlacement); err != nil {
+			if err := p.Split().Validate(c.GPUPlacement, p.Parallel); err != nil {
 				return fmt.Errorf("%s: %w", id, err)
 			}
 		} else if p.GPUCount != 0 || p.MinGPUCount != 0 || p.VRAMMiB != 0 {
@@ -336,7 +339,7 @@ func (c *Config) preparePlacement() error {
 		if (family == "vllm" || family == "sglang") && (p.Embedding || p.Executable != "" || p.FitExecutable != "") {
 			return fmt.Errorf("%s: this engine uses placement.python and supports generation only", id)
 		}
-		if m.Cmd != "" || m.CmdStop != "" || m.CheckEndpoint == "none" {
+		if m.Cmd != "" || m.CmdStop != "" || strings.TrimSpace(m.CheckEndpoint) == "none" {
 			return fmt.Errorf("%s: placement manages the foreground command and requires a readiness endpoint", id)
 		}
 	}

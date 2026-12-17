@@ -154,8 +154,7 @@ def check_polystrata(model):
     parallel = model.get("parallel", 1)
     flags = {arg.split("=", 1)[0] for arg in args}
     if (profile.get("layer_split", "auto") != "auto" or profile.get("parallel", 1) not in (1, parallel)
-            or flags.intersection(("--layer-split", "--peer-device", "--gpu", "--split-skip-if-fits",
-                                   "--batch", "--slots", "--parallel"))
+            or flags.intersection(("--layer-split", "--peer-device", "--gpu", "--split-skip-if-fits"))
             or profile.get("split_skip_if_fits")):
         raise ValueError("Use automatic layer splitting and configure slots with placement.parallel")
 
@@ -182,6 +181,8 @@ def check_polystrata(model):
         if int(option("--spec")) < 2:
             raise ValueError("PolyStrata MTP requires --spec >= 2")
     if parallel == 2:
+        if flags.intersection(("--batch", "--slots", "--parallel")):
+            raise ValueError("Configure Qwen4 slots with placement.parallel")
         if model.get("gpuCount", 0) > 1 or model.get("minGpuCount", 0) > 1:
             raise ValueError("Two-slot PolyStrata requires one GPU")
         if profile.get("fancylm_managed") or "--pack" in flags or profile.get("vision") or flags.intersection((
@@ -297,7 +298,7 @@ def polystrata_size_mib(profile, context, parallel=1):
             weights.append(pack / "experts.bin")
     if not weights:
         raise ValueError("automatic PolyStrata placement needs --pack or --model, or set placement.gpuCount")
-    weights += files("--draft-model") + files("--mtp")
+    drafts = files("--draft-model") + files("--mtp")
     ple = files("--ple-gguf")
     if ple:
         # The native Qwen4 loader skips automatic shard discovery with an
@@ -305,8 +306,9 @@ def polystrata_size_mib(profile, context, parallel=1):
         weights = set(weights + ple)
         if not all(path.is_file() and path.stat().st_size for path in weights):
             raise ValueError("Missing Qwen4 trunk shard or external PLE table")
+        weights.update(checkpoint_files(drafts))
     else:
-        weights = checkpoint_files(weights)
+        weights = checkpoint_files(weights + drafts)
     for path in weights:
         if path.is_dir():
             size += sum(f.stat().st_size for f in path.rglob("*") if f.is_file())

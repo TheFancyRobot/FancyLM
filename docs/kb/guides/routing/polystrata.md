@@ -154,6 +154,8 @@ applies to each request. Placement budgets resident KV for both batch
 slots and the engine's solo sequence, plus fixed GPU allocations.
 The profile uses text generation with drafting disabled. If no single GPU
 can fit the reservation, choose a smaller context or use one slot.
+Dashboard GPU overrides for two slots accept automatic selection or one
+GPU. FancyLM ignores saved multi-GPU overrides when loading this profile.
 If the model uses a separate PLE table, supply `--ple-gguf` and any
 additional trunk shards as `--shard` arguments.
 

@@ -415,9 +415,23 @@ func (b *baseRouter) attemptPlacement(ctx, waitCtx context.Context, id string, m
 	}
 	// A real fit probe can take several seconds. An external workload may have
 	// claimed the observed memory while the probe was running.
+	var verifiedCards []placement.Card
+	if len(l.MinFreeMiB) > 0 {
+		const reason = "Waiting for GPU memory readings after the fit probe"
+		p.SetWaitReason(reason)
+		verifiedCards, err = b.waitForGPUCards(waitCtx, time.Now(), l.MinFreeMiB, b.placementCards)
+		if err != nil {
+			return false, "", err
+		}
+		if verifiedCards == nil {
+			return false, reason, nil
+		}
+	} else {
+		verifiedCards = b.placementCards(waitCtx)
+	}
 	remaining := make(map[string]int)
 	l.ExternalMiB = make(map[string]int)
-	for _, card := range b.placementCards(waitCtx) {
+	for _, card := range verifiedCards {
 		// Preserve unrelated allocations observed before this worker started,
 		// even while the engine temporarily releases its own GPU buffers.
 		if l.Needs[card.ID] > 0 {
@@ -463,25 +477,37 @@ func (b *baseRouter) afterReclaim(ctx context.Context, p *process.ProcessCommand
 	b.gpuFreshAfter = time.Now()
 	const reason = "Waiting for fresh GPU memory readings after unload"
 	p.SetWaitReason(reason)
+	cards, err := b.waitForGPUCards(ctx, b.gpuFreshAfter, needs, b.GPUCards)
+	if err != nil {
+		return false, "", err
+	}
+	if cards == nil {
+		return false, reason, nil
+	}
+	return false, "", nil
+}
+
+func (b *baseRouter) waitForGPUCards(ctx context.Context, after time.Time, needs map[string]int, sample func(context.Context) []placement.Card) ([]placement.Card, error) {
 	limit := time.NewTimer(max(15*time.Second, 3*b.config.Performance.Every))
 	defer limit.Stop()
 	poll := time.NewTicker(350 * time.Millisecond)
 	defer poll.Stop()
 	for {
 		fresh := 0
-		for _, card := range b.GPUCards(ctx) {
-			if needs[card.ID] > 0 && !card.Stale && card.Sampled.After(b.gpuFreshAfter) {
+		cards := sample(ctx)
+		for _, card := range cards {
+			if needs[card.ID] > 0 && !card.Stale && card.Sampled.After(after) {
 				fresh++
 			}
 		}
 		if fresh == len(needs) {
-			return false, "", nil
+			return cards, nil
 		}
 		select {
 		case <-ctx.Done():
-			return false, "", fmt.Errorf("%w: %w", swaputil.ErrPlacementUnavailable, ctx.Err())
+			return nil, fmt.Errorf("%w: %w", swaputil.ErrPlacementUnavailable, ctx.Err())
 		case <-limit.C:
-			return false, reason, nil
+			return nil, nil
 		case <-poll.C:
 		}
 	}
