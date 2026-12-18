@@ -1,5 +1,9 @@
 # Qwen4-35B-A3B slots on one V620
 
+For the 128K single-slot Qwen4 profile alongside 256K DeepSeek, see the
+[3+1 guide and benchmark](v620-3plus1/README.md). The earlier comparison
+below used shorter windows to evaluate slot counts.
+
 Measured December 15, 2026 on Radeon Pro V620 PCI device `83:00.0`
 (30,704 MiB reported by AMD sysfs). The model was Unsloth UD-Q4_K_XL with
 the separate Q8_0 PLE table, using PolyStrata frontend `2bf0c4a` and the
