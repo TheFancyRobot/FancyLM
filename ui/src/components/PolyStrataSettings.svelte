@@ -1,7 +1,8 @@
 <script lang="ts">
   import type { PolyStrataSplit } from "../lib/placement";
 
-  let { defaults, value = $bindable(), disabled }: {
+  let { engine, defaults, value = $bindable(), disabled }: {
+    engine: string;
     defaults: PolyStrataSplit;
     value: PolyStrataSplit | undefined;
     disabled: boolean;
@@ -42,7 +43,7 @@
 </script>
 
 <fieldset disabled={disabled} class="grid min-w-0 gap-3 rounded-lg border p-3">
-  <legend class="px-1 text-sm font-medium">PolyStrata GPU placement</legend>
+  <legend class="px-1 text-sm font-medium">{engine} GPU placement</legend>
   <label class="grid min-w-0 gap-1.5 text-sm font-medium">
     GPU selection
     <select class={control} value={mode} onchange={(event) => changeMode(event.currentTarget.value as Mode)}>

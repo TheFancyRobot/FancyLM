@@ -3,6 +3,7 @@ package config
 import (
 	"fmt"
 	"net/url"
+	"path"
 	"regexp"
 	"slices"
 	"strings"
@@ -40,12 +41,46 @@ var engineName = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]*$`)
 var gpuOrdinal = regexp.MustCompile(`^(0|[1-9][0-9]*)$`)
 var engineEnv = regexp.MustCompile(`^[a-zA-Z_][a-zA-Z0-9_]*=`)
 
+// IsStrata identifies engines using the single-slot Strata server protocol.
+func IsStrata(engine string) bool {
+	return engine == "polystrata" || engine == "xolotl"
+}
+
 func (c *Config) engineType(name string) string {
 	if engine, ok := c.Engines[name]; ok {
 		return engine.Type
 	}
 	return name
 }
+
+// SplitEngine selects the device map used by the dashboard's saved GPU split.
+// An ordinary GGUF must also be visible in the Xolotl worker before offering it.
+func (c *Config) SplitEngine(id string) string {
+	p := c.Models[id].Placement
+	if p == nil {
+		return ""
+	}
+	if IsStrata(p.Engine) {
+		return p.Engine
+	}
+	if c.engineType(p.Engine) != "llama.cpp" || p.Embedding || p.Parallel != 1 || !path.IsAbs(p.Path) || !deepSeekGGUF.MatchString(path.Base(p.Path)) {
+		return ""
+	}
+	file := path.Clean(p.Path)
+	for _, mount := range c.GPUPlacement.Docker["xolotl"].Volumes {
+		parts := strings.Split(mount, ":")
+		if len(parts) < 2 || !path.IsAbs(parts[1]) {
+			continue
+		}
+		dst := path.Clean(parts[1])
+		if file == dst || strings.HasPrefix(file, dst+"/") {
+			return "xolotl"
+		}
+	}
+	return ""
+}
+
+var deepSeekGGUF = regexp.MustCompile(`(?i)^deepseek-v4[.]1-flash-.*-00001-of-[0-9]{5}[.]gguf$`)
 
 // EngineOptions returns only configured names compatible with the model's
 // artifact. vLLM and SGLang share the same checkpoint and launch settings.
@@ -56,12 +91,15 @@ func (c *Config) EngineOptions(id string) []string {
 	}
 	family := c.engineType(p.Engine)
 	var names []string
+	if family == "llama.cpp" && c.SplitEngine(id) == "xolotl" {
+		names = append(names, "xolotl")
+	}
 	if family == "ik_llama.cpp" {
 		family = "llama.cpp"
 		names = append(names, "llama.cpp")
 	}
 	if p.GGUF != "" {
-		names = append(names, "polystrata", "llama.cpp")
+		names = append(names, p.Engine, "llama.cpp")
 		family = "llama.cpp"
 	}
 	for name, engine := range c.Engines {
@@ -86,7 +124,7 @@ func (c *Config) AllowsEngine(id, name string) bool {
 
 func (c *Config) validateEngines() error {
 	for name, e := range c.Engines {
-		if !engineName.MatchString(name) || name == "auto" || name == "llama.cpp" || name == "vllm" || name == "sglang" || name == "simulated" || name == "polystrata" {
+		if !engineName.MatchString(name) || name == "auto" || name == "llama.cpp" || name == "vllm" || name == "sglang" || name == "simulated" || IsStrata(name) {
 			return fmt.Errorf("invalid or reserved engine name %q", name)
 		}
 		switch e.Type {
@@ -158,15 +196,15 @@ func (p ModelPlacement) Split() PolyStrataSplit {
 	return PolyStrataSplit{GPUCount: p.GPUCount, MinGPUCount: p.MinGPUCount, VRAMMiB: p.VRAMMiB}
 }
 
-func (p PolyStrataSplit) Validate(cfg GPUPlacement, parallel int) error {
+func (p PolyStrataSplit) Validate(cfg GPUPlacement, engine string, parallel int) error {
 	if p.GPUCount < 0 || p.VRAMMiB < 0 {
 		return fmt.Errorf("gpuCount and vramMiB cannot be negative")
 	}
 	if parallel == 2 && max(p.GPUCount, p.MinGPUCount) > 1 {
 		return fmt.Errorf("two-slot Qwen4 requires placement on one GPU")
 	}
-	if n := len(cfg.Devices["polystrata"]); n > 0 && max(p.GPUCount, p.MinGPUCount) > n {
-		return fmt.Errorf("gpuCount or minGpuCount exceeds gpuPlacement.devices.polystrata")
+	if n := len(cfg.Devices[engine]); n > 0 && max(p.GPUCount, p.MinGPUCount) > n {
+		return fmt.Errorf("gpuCount or minGpuCount exceeds gpuPlacement.devices.%s", engine)
 	}
 	if p.MinGPUCount < 0 || (p.GPUCount > 0 && p.MinGPUCount > p.GPUCount) {
 		return fmt.Errorf("minGpuCount cannot be negative or exceed a configured gpuCount")
@@ -195,7 +233,7 @@ func (c *Config) preparePlacement() error {
 	}
 	for engine, d := range c.GPUPlacement.Docker {
 		switch engine {
-		case "llama.cpp", "vllm", "sglang", "simulated", "polystrata":
+		case "llama.cpp", "vllm", "sglang", "simulated", "polystrata", "xolotl":
 		default:
 			return fmt.Errorf("gpuPlacement.docker: unknown engine %q", engine)
 		}
@@ -205,7 +243,7 @@ func (c *Config) preparePlacement() error {
 	}
 	for engine, mapping := range c.GPUPlacement.Devices {
 		switch c.engineType(engine) {
-		case "llama.cpp", "sglang", "vllm", "polystrata":
+		case "llama.cpp", "sglang", "vllm", "polystrata", "xolotl":
 		default:
 			return fmt.Errorf("gpuPlacement.devices: unknown engine %q", engine)
 		}
@@ -214,8 +252,8 @@ func (c *Config) preparePlacement() error {
 			if strings.TrimSpace(id) == "" || strings.TrimSpace(name) == "" || names[name] || strings.Contains(name, ",") {
 				return fmt.Errorf("gpuPlacement.devices.%s: each physical GPU must name a distinct engine device", engine)
 			}
-			if engine == "polystrata" && !gpuOrdinal.MatchString(name) {
-				return fmt.Errorf("gpuPlacement.devices.polystrata: expected a numeric GPU ordinal, got %q", name)
+			if IsStrata(engine) && !gpuOrdinal.MatchString(name) {
+				return fmt.Errorf("gpuPlacement.devices.%s: expected a numeric GPU ordinal, got %q", engine, name)
 			}
 			names[name] = true
 		}
@@ -280,8 +318,8 @@ func (c *Config) preparePlacement() error {
 			c.Performance.DisableIdlePause = true
 		}
 		needsGPU = needsGPU || (!p.CPUOnly && (p.OpenVINOPath == "" || (!p.Auto && p.Engine != "llama.cpp")))
-		if p.GGUF != "" && (family != "polystrata" || !strings.HasSuffix(strings.ToLower(p.GGUF), ".gguf")) {
-			return fmt.Errorf("%s: gguf requires a PolyStrata profile and a .gguf source", id)
+		if p.GGUF != "" && (!IsStrata(family) || !strings.HasSuffix(strings.ToLower(p.GGUF), ".gguf")) {
+			return fmt.Errorf("%s: gguf requires a PolyStrata or Xolotl profile and a .gguf source", id)
 		}
 		if family == "ik_llama.cpp" && (p.Embedding || p.Parallel != 1) {
 			return fmt.Errorf("%s: ik_llama.cpp requires single-slot generation", id)
@@ -294,7 +332,7 @@ func (c *Config) preparePlacement() error {
 		if (p.MTP != "" || p.IKMTP != "" || p.DraftModel != "") && !c.SupportsHybrid(id) {
 			return fmt.Errorf("%s: GGUF drafting requires a generation model", id)
 		}
-		if p.PolyStrataMTP != "" && family != "polystrata" && !c.SupportsHybrid(id) {
+		if p.PolyStrataMTP != "" && family != "polystrata" && (family == "xolotl" || !c.SupportsHybrid(id)) {
 			return fmt.Errorf("%s: polystrataMtp requires PolyStrata", id)
 		}
 		if p.DraftModel != "" && (!strings.HasPrefix(p.DraftModel, "/") || !strings.HasSuffix(strings.ToLower(p.DraftModel), ".gguf")) {
@@ -316,25 +354,36 @@ func (c *Config) preparePlacement() error {
 			if p.SimulatedMiB <= 0 {
 				return fmt.Errorf("%s: simulatedMiB must be positive", id)
 			}
-		case "llama.cpp", "ik_llama.cpp", "openvino", "vllm", "sglang", "polystrata":
+		case "llama.cpp", "ik_llama.cpp", "openvino", "vllm", "sglang", "polystrata", "xolotl":
 			if p.Path == "" {
 				return fmt.Errorf("%s: placement.path is required", id)
 			}
 		default:
 			return fmt.Errorf("%s: unknown placement engine %q", id, p.Engine)
 		}
-		if family == "polystrata" {
+		if IsStrata(family) {
+			if family == "xolotl" && strings.HasSuffix(strings.ToLower(p.Path), ".gguf") {
+				if c.GPUPlacement.Docker[family].Image == "" || p.GGUF != "" || !path.IsAbs(p.Path) {
+					return fmt.Errorf("%s: direct Xolotl GGUF preparation requires Docker, an absolute path and no separate gguf", id)
+				}
+				if p.Executable == "" {
+					p.Executable = "/xolotl/serve/server.py"
+				}
+			}
+			if family == "xolotl" && p.Parallel != 1 {
+				return fmt.Errorf("%s: xolotl supports single-slot generation only", id)
+			}
 			if p.Executable == "" || p.Embedding || p.FitExecutable != "" {
-				return fmt.Errorf("%s: polystrata requires placement.executable pointing to server.py and supports text generation", id)
+				return fmt.Errorf("%s: %s requires placement.executable pointing to server.py and supports text generation", id, family)
 			}
 			if p.Parallel > 2 {
 				return fmt.Errorf("%s: polystrata supports one slot or a two-slot Qwen4 profile on one GPU", id)
 			}
-			if err := p.Split().Validate(c.GPUPlacement, p.Parallel); err != nil {
+			if err := p.Split().Validate(c.GPUPlacement, p.Engine, p.Parallel); err != nil {
 				return fmt.Errorf("%s: %w", id, err)
 			}
 		} else if p.GPUCount != 0 || p.MinGPUCount != 0 || p.VRAMMiB != 0 {
-			return fmt.Errorf("%s: gpuCount, minGpuCount and vramMiB are only supported by polystrata", id)
+			return fmt.Errorf("%s: gpuCount, minGpuCount and vramMiB are only supported by polystrata or xolotl", id)
 		}
 		if (family == "vllm" || family == "sglang") && (p.Embedding || p.Executable != "" || p.FitExecutable != "") {
 			return fmt.Errorf("%s: this engine uses placement.python and supports generation only", id)

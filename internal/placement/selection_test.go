@@ -162,3 +162,47 @@ with tempfile.TemporaryDirectory() as tmp:
 	out, err := exec.CommandContext(t.Context(), "python3", "-c", "__name__='test'\n"+adapter+checks).CombinedOutput()
 	require.NoError(t, err, string(out))
 }
+
+func TestPlacement_XolotlDirectGGUF(t *testing.T) {
+	const checks = `
+with tempfile.TemporaryDirectory() as tmp:
+    root = Path(tmp)
+    server = root / "server.py"
+    server.write_text("import json,sys; print(open(sys.argv[sys.argv.index('--config')+1]).read())")
+    packer = root / "tools/dsv41/pack_gguf.py"
+    packer.parent.mkdir(parents=True)
+    packer.write_text("""
+from pathlib import Path
+import sys
+pack=Path(sys.argv[sys.argv.index('--out')+1])
+pack.mkdir()
+assert sys.argv[-2:] == ['ds-00001-of-00002.gguf', 'ds-00002-of-00002.gguf']
+(pack/'ds4.txt').write_text('format gguf\\nmodel_dir '+sys.argv[2]+'\\n')
+(pack/'tensors.txt').write_text('file 0 '+sys.argv[-1]+'\\nt norm.weight F32 0 0 4 1\\n')
+""")
+    template = root / "fancylm.json"
+    template.write_text(json.dumps(dict(arch="deepseek41", args=["--max-context","512","--pack","old"])))
+    XOLOTL_PACK = XOLOTL_PACK.replace("/xolotl/",tmp+"/")
+    first = root / "ds-00001-of-00002.gguf"
+    first.write_bytes(b'TEST')
+    req = dict(model=dict(engine="xolotl",context=4096,executable=str(server),path=str(first),gpuCount=1),
+               mapping={"a":"2"},cards=[dict(id="a",name="GPU",totalMiB=32768,freeMiB=31744,stale=False)],
+               margin=1024,port=18222,name="test")
+    try:
+        propose(req)
+    except ValueError as exc:
+        assert "missing or empty GGUF shard" in str(exc)
+    else:
+        raise AssertionError("missing shard admitted")
+    (root/"ds-00002-of-00002.gguf").write_bytes(b'TEST')
+    launch = propose(req)
+    assert launch["argv"][-4:] == ["2", "--offline", "--idle-unload", "0"]
+    profile = json.loads(subprocess.check_output(launch["argv"], env=dict(os.environ, TMPDIR=tmp)))
+    assert profile["model_name"] == "test" and profile["args"][1] == "4096"
+    assert Path(profile["tokenizer"]).parent == Path(profile["args"][3])
+    assert (Path(profile["args"][3]) / "ds4.txt").is_file()
+    assert json.loads(template.read_text())["args"][1] == "512"
+`
+	out, err := exec.CommandContext(t.Context(), "python3", "-c", "__name__='test'\n"+adapter+checks).CombinedOutput()
+	require.NoError(t, err, string(out))
+}

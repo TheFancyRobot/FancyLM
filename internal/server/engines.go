@@ -109,7 +109,11 @@ func (s *Server) engineEntries(ctx context.Context) []engineEntry {
 		}
 		entries[name].Models = append(entries[name].Models, id)
 		r := s.local.ModelRuntime(id)
-		for _, used := range []string{r.Engine, r.EngineOverride} {
+		usedEngines := []string{r.Engine, r.EngineOverride}
+		if r.SplitEngine == "xolotl" {
+			usedEngines = append(usedEngines, r.SplitEngine)
+		}
+		for _, used := range usedEngines {
 			if e := entries[used]; e != nil && !slices.Contains(e.Models, id) && (p.ManagedDocker == nil || used != "polystrata") {
 				e.Models = append(e.Models, id)
 			}

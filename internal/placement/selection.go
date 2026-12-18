@@ -83,8 +83,9 @@ func (p *Planner) candidates(cfg config.GPUPlacement, m *config.ModelPlacement, 
 			rest = append(rest, name)
 		}
 	}
-	if m.GGUF != "" && (!nvidia || amd) && accelerator(docker("polystrata")) != "cuda" {
-		add("polystrata")
+	strata := m.Engine
+	if m.GGUF != "" && (!nvidia || amd) && accelerator(docker(strata)) != "cuda" {
+		add(strata)
 	}
 	add(base)
 	if base != "llama.cpp" && cfg.Docker["llama.cpp"].Image != "" {
@@ -100,8 +101,8 @@ func (p *Planner) candidates(cfg config.GPUPlacement, m *config.ModelPlacement, 
 	for _, name := range names {
 		add(name)
 	}
-	if m.GGUF != "" && !slices.Contains(preferred, "polystrata") && !slices.Contains(rest, "polystrata") {
-		add("polystrata")
+	if m.GGUF != "" && !slices.Contains(preferred, strata) && !slices.Contains(rest, strata) {
+		add(strata)
 	}
 	return slices.Concat(preferred, rest, cpu)
 }
@@ -132,6 +133,12 @@ func (p *Planner) Propose(ctx context.Context, cfg config.GPUPlacement, id strin
 		if p.Engines[name].Type == "openvino" {
 			profile.Path, profile.Python = profile.OpenVINOPath, "python3"
 			candidate.Env = nil
+		} else if name == "xolotl" {
+			profile.MTP, profile.DraftModel = "", ""
+			if m.Placement.Engine != name {
+				profile.Executable, profile.Python, profile.FitExecutable = "/xolotl/serve/server.py", "python3", ""
+				candidate.Env = nil
+			}
 		} else if name == "polystrata" {
 			profile.MTP = profile.PolyStrataMTP
 			profile.DraftModel = ""

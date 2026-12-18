@@ -1,0 +1,11 @@
+**
+!hip73/
+!py312/
+!build-v620/strata-dsv41
+!serve/
+!strata_control/
+!strata_cli/
+!tools/
+!LICENSE
+!fancylm.json
+**/__pycache__

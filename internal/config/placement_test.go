@@ -55,3 +55,48 @@ models:
 		require.ErrorContains(t, err, tc.want)
 	}
 }
+
+func TestConfig_XolotlPlacement(t *testing.T) {
+	const src = `
+gpuPlacement:
+  devices:
+    polystrata: {a: "0"}
+    xolotl: {a: "1", b: "0"}
+  docker:
+    xolotl:
+      image: local/xolotl
+      volumes: ["/weights:/models:ro"]
+models:
+  chat:
+    placement:
+      engine: xolotl
+      gpuCount: 2
+      path: /models/DeepSeek-V4.1-Flash-1214-IQ2_XXS-00001-of-00007.gguf
+  existing:
+    placement:
+      engine: llama.cpp
+      path: /models/DeepSeek-V4.1-Flash-1214-IQ2_XXS-00001-of-00007.gguf
+`
+	cfg, err := LoadConfigFromReader(strings.NewReader(src))
+	require.NoError(t, err)
+	require.Equal(t, "/xolotl/serve/server.py", cfg.Models["chat"].Placement.Executable)
+	require.True(t, cfg.AllowsEngine("existing", "xolotl"))
+	require.False(t, cfg.AllowsEngine("existing", "polystrata"))
+	cfg.Models["existing"].Placement.Path = "/models2/DeepSeek-V4.1-Flash-1214-IQ2_XXS-00001-of-00007.gguf"
+	require.False(t, cfg.AllowsEngine("existing", "xolotl"))
+
+	fileMount := "/weights/first.gguf:/tmp/.." + cfg.Models["chat"].Placement.Path + ":ro"
+	cfg, err = LoadConfigFromReader(strings.NewReader(strings.Replace(src, "/weights:/models:ro", fileMount, 1)))
+	require.NoError(t, err)
+	require.True(t, cfg.AllowsEngine("existing", "xolotl"))
+
+	for _, tc := range []struct{ old, new, want string }{
+		{"gpuCount: 2", "gpuCount: 3", "devices.xolotl"},
+		{"gpuCount: 2", "parallel: 2", "single-slot"},
+		{"gpuCount: 2", "polystrataMtp: on", "requires PolyStrata"},
+		{"a: \"1\"", "a: \"-1\"", "ordinal"},
+	} {
+		_, err := LoadConfigFromReader(strings.NewReader(strings.Replace(src, tc.old, tc.new, 1)))
+		require.ErrorContains(t, err, tc.want)
+	}
+}

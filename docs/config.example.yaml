@@ -247,7 +247,10 @@ includeAliasesInList: false
 # In Models → Configure, managed workers support per-model context overrides.
 # These also update the advertised limit. For PolyStrata the worker receives
 # a temporary copy of its profile with the selected --max-context.
-# PolyStrata discovers GPUs and estimates the split at each cold start.
+# For DeepSeek V4.1 Flash use placement.engine: xolotl with a prepared
+# run profile or a first GGUF shard and gpuPlacement.docker.xolotl.
+# See kb/guides/routing/xolotl.md for the worker image layout.
+# PolyStrata and Xolotl discover GPUs and estimate the split at each cold start.
 # Set placement.engine: polystrata, path to the run JSON, executable to
 # server.py and context to the profile's --max-context. Optional overrides
 # include gpuCount: 3 to pin three cards, minGpuCount: 2 alongside it for

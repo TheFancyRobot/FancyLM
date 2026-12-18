@@ -513,9 +513,9 @@ func (s *Server) handleUpstream(w http.ResponseWriter, r *http.Request) {
 	r.URL.RawPath = escapedRemaining
 	statusPoll := false
 	if r.Method == http.MethodGet || r.Method == http.MethodHead {
-		// PolyStrata serves the Monitor's tool inventory at /mcp.
+		// Strata servers expose the Monitor's tool inventory at /mcp.
 		statusPoll = remainingPath == "/metrics" ||
-			(remainingPath == "/mcp" && s.local.ModelRuntime(modelID).Engine == "polystrata")
+			(remainingPath == "/mcp" && config.IsStrata(s.local.ModelRuntime(modelID).Engine))
 	}
 	// Pin the resolved model so the router skips body/query extraction.
 	*r = *r.WithContext(swaputil.SetContext(r.Context(), swaputil.ReqContextData{

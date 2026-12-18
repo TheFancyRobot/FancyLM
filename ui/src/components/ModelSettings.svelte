@@ -2,7 +2,7 @@
   import { apiUrl } from "../lib/apiPath";
   import ModelConfiguration from "./ModelConfiguration.svelte";
   import PolyStrataSettings from "./PolyStrataSettings.svelte";
-  import type { ModelRuntime, PolyStrataSplit } from "../lib/placement";
+  import { isAutomaticEngine, showSplitSettings, type ModelRuntime, type PolyStrataSplit } from "../lib/placement";
   import { Button } from "$lib/components/ui/button/index.js";
   import * as Dialog from "$lib/components/ui/dialog/index.js";
   import { formatUptime } from "../lib/format";
@@ -15,6 +15,7 @@
   let editing = $state(false);
   let engine = $state("");
   let originalEngine = $state("");
+  const strataName = $derived(runtime.splitEngine === "xolotl" ? "Xolotl" : "PolyStrata");
   let split = $state<PolyStrataSplit>();
   let originalSplit: PolyStrataSplit | undefined;
   let label = $state("");
@@ -143,17 +144,18 @@
             {/each}
           </select>
           <span class="text-xs font-normal text-muted-foreground">
-            {#if (!engine && runtime.automatic) || engine === "auto"}
-              {runtime.polystrataDefault ? "Prefers PolyStrata on ROCm and llama.cpp on CUDA. Checks memory before unloading an idle model." : "Checks compatible engines against the configured model, available hardware and memory."}
+            {#if isAutomaticEngine(runtime, engine)}
+              {runtime.splitEngine && runtime.defaultEngine === runtime.splitEngine ? `Prefers ${strataName} on ROCm and llama.cpp on CUDA. Checks memory before unloading an idle model.` : "Checks compatible engines against the configured model, available hardware and memory."}
             {:else if engine}
               Only {engine} will be used on the next load.
+              {#if engine === "xolotl" && runtime.defaultEngine !== "xolotl"}FancyLM prepares a temporary DeepSeek pack from the mounted GGUF shards.{/if}
             {/if}
             Running requests keep their current engine.
           </span>
         </label>
       {/if}
-      {#if runtime.polystrataDefault}
-        <PolyStrataSettings defaults={runtime.polystrataDefault} bind:value={split} disabled={saving} />
+      {#if runtime.polystrataDefault && showSplitSettings(runtime, engine)}
+        <PolyStrataSettings engine={strataName} defaults={runtime.polystrataDefault} bind:value={split} disabled={saving} />
       {/if}
       <label class="grid gap-1.5 font-medium">Idle timeout (seconds)
         <input type="number" bind:value={seconds} min="0" max="2147483647" step="1" placeholder={runtime.source === "override" ? "Configured timeout" : String(runtime.seconds)}

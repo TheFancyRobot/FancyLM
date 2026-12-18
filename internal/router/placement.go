@@ -24,6 +24,7 @@ type idleEviction struct {
 
 type ModelRuntime struct {
 	Hybrid             *placement.HybridPlan   `json:"hybrid,omitempty"`
+	SplitEngine        string                  `json:"splitEngine,omitempty"`
 	PolyStrataDefault  *config.PolyStrataSplit `json:"polystrataDefault,omitempty"`
 	PolyStrataOverride *config.PolyStrataSplit `json:"polystrataOverride,omitempty"`
 	DefaultEngine      string                  `json:"defaultEngine,omitempty"`
@@ -121,7 +122,8 @@ func (b *baseRouter) ModelRuntime(id string) ModelRuntime {
 	if cfg := b.config.Models[id].Placement; cfg != nil {
 		r.Engine = cfg.Engine
 		r.Automatic = cfg.Auto || cfg.GGUF != "" || cfg.Engine == "llama.cpp"
-		if cfg.Engine == "polystrata" {
+		r.SplitEngine = b.config.SplitEngine(id)
+		if r.SplitEngine != "" {
 			split := cfg.Split()
 			r.PolyStrataDefault = &split
 			r.PolyStrataOverride = b.polyStrataOverride(id)
@@ -211,7 +213,7 @@ func reserveLaunches(cards []placement.Card, launches map[string]*placement.Laun
 			need := l.Needs[card.ID]
 			card.Reserved += need
 			external = max(external, l.ExternalMiB[card.ID])
-			if need > 0 && l.Engine == "polystrata" && len(l.Needs) > 1 {
+			if need > 0 && config.IsStrata(l.Engine) && len(l.Needs) > 1 {
 				card.HeldBy = id
 			}
 		}
@@ -279,7 +281,7 @@ func (b *baseRouter) startPlaced(ctx context.Context, id string, startup time.Du
 	defer p.SetWaitReason("")
 	// A setting change cannot mix probes from one image with a worker from another.
 	model := b.config.Models[id]
-	if model.Placement.Engine == "polystrata" {
+	if b.config.SplitEngine(id) != "" {
 		if split := b.polyStrataOverride(id); split != nil {
 			profile := *model.Placement
 			profile.GPUCount, profile.MinGPUCount, profile.VRAMMiB = split.GPUCount, split.MinGPUCount, split.VRAMMiB
@@ -370,8 +372,12 @@ func (b *baseRouter) attemptPlacement(ctx, waitCtx context.Context, id string, m
 		if model.Placement.GGUF != "" && (planner.Override == "" || planner.Override == "auto") {
 			return false, "Waiting for a compatible engine to fit available GPU and host memory", nil
 		}
-		if model.Placement.Engine == "polystrata" && (planner.Override == "" || planner.Override == "polystrata") {
-			return false, "Waiting for enough GPUs and available memory for PolyStrata", nil
+		if splitEngine := b.config.SplitEngine(id); splitEngine != "" && (planner.Override == splitEngine || planner.Override == "" && model.Placement.Engine == splitEngine) {
+			engine := "PolyStrata"
+			if splitEngine == "xolotl" {
+				engine = "Xolotl"
+			}
+			return false, "Waiting for enough GPUs and available memory for " + engine, nil
 		}
 		if b.config.SupportsHybrid(id) && model.Placement.Hybrid != "gpu" {
 			return false, "Waiting for a llama.cpp fit within GPU and host memory limits", nil

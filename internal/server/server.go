@@ -329,7 +329,7 @@ func Prepare(cfg config.Config, logs *logmon.Group, st store.Store, build BuildI
 		return nil, fmt.Errorf("loading PolyStrata settings: %w", err)
 	}
 	for id, split := range splits {
-		if p := cfg.Models[id].Placement; p != nil && p.Engine == "polystrata" && split.Validate(cfg.GPUPlacement, p.Parallel) == nil {
+		if engine := cfg.SplitEngine(id); engine != "" && split.Validate(cfg.GPUPlacement, engine, cfg.Models[id].Placement.Parallel) == nil {
 			local.SetPolyStrataOverride(id, &split)
 		}
 	}

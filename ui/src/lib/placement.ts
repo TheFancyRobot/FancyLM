@@ -15,6 +15,7 @@ export type PolyStrataSplit = {
 
 export type ModelRuntime = {
   hybrid?: { cpuLayers: number; hostMiB: number; cacheMiB: number; moe: boolean };
+  splitEngine?: string;
   polystrataDefault?: PolyStrataSplit;
   polystrataOverride?: PolyStrataSplit;
   state?: string;
@@ -43,3 +44,13 @@ export type Placement = {
 };
 
 export const gib = (mib: number) => (mib / 1024).toLocaleString(undefined, {maximumFractionDigits: 2});
+
+export function isAutomaticEngine(runtime: ModelRuntime, engine: string): boolean {
+  return engine === "auto" || (engine === "" && runtime.automatic === true);
+}
+
+export function showSplitSettings(runtime: ModelRuntime, engine: string): boolean {
+  const { engineOptions, defaultEngine, splitEngine } = runtime;
+  if (!engineOptions || defaultEngine === splitEngine || engine === splitEngine) return true;
+  return isAutomaticEngine(runtime, engine) && !!splitEngine && engineOptions.includes(splitEngine);
+}

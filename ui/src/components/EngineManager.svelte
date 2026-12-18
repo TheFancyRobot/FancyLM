@@ -103,7 +103,7 @@
                     <span class="rounded bg-muted px-1.5 py-0.5 text-xs">{states[e.state]}</span>
                   </div>
                   <p class="text-muted-foreground mt-1 text-xs wrap-anywhere">
-                    {e.family === "llama.cpp" ? "GGUF · GPU and hybrid" : e.family === "polystrata" ? "PolyStrata · MTP" : e.family + " · safetensors"}
+                    {e.family === "llama.cpp" ? "GGUF · GPU and hybrid" : e.family === "xolotl" ? "Xolotl · DeepSeek V4.1" : e.family === "polystrata" ? "PolyStrata · MTP" : e.family + " · safetensors"}
                     {#if e.image} · {e.image}{#if e.imageID} · {e.imageID.slice(7,19)}{/if}{/if}
                   </p>
                 </div>
@@ -127,6 +127,9 @@
                   <Button variant={intent.action === "remove" ? "destructive" : "default"} size="sm" disabled={loading || data.busy || (data.keyRequired && !key)}
                     onclick={() => refresh(intent.action,intent.engine)}>{intent.action === "remove" ? "Confirm removal" : "Pull image"}</Button>
                 </div>
+              {/if}
+              {#if e.family === "xolotl" && e.models.length}
+                <p class="mt-2 text-xs text-muted-foreground">Configure a compatible model below to select Xolotl. The worker prepares mounted GGUF shards on demand and keeps the originals unchanged.</p>
               {/if}
               {#if e.models.length}
                 <details class="mt-2 text-xs">
