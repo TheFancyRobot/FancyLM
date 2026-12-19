@@ -1,10 +1,13 @@
 package config
 
 import (
+	"encoding/json"
+	"os"
 	"strings"
 	"testing"
 
 	"github.com/TheFancyRobot/FancyLM/internal/modellibrary"
+	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/stretchr/testify/require"
 )
 
@@ -86,7 +89,7 @@ func TestLoadConfigSources_DuplicateTopLevelAliases(t *testing.T) {
 
 func TestConfig_TopLevelAliasLibraryDiscovery(t *testing.T) {
 	model := modellibrary.Model{Engine: "llama.cpp", Path: "/models/Chat.gguf"}
-	path := writeYAML(t, t.TempDir(), "config.yaml", "aliases:\n  chat: "+model.ID()+"\n")
+	path := writeYAML(t, t.TempDir(), "config.yaml", "aliases:\n  chat: "+model.ID()+"\nselectors:\n  pick:\n    strategy: warm\n    targets: [chat]\n")
 	_, err := LoadConfigSources(path, "")
 	require.NoError(t, err)
 	cfg, err := LoadConfigSources(path, "", model)
@@ -94,4 +97,17 @@ func TestConfig_TopLevelAliasLibraryDiscovery(t *testing.T) {
 	_, id, found := cfg.FindConfig("chat")
 	require.True(t, found)
 	require.Equal(t, model.ID(), id)
+}
+
+func TestConfig_AliasNameSchema(t *testing.T) {
+	data, err := os.ReadFile("../../config-schema.json")
+	require.NoError(t, err)
+	var schema jsonschema.Schema
+	require.NoError(t, json.Unmarshal(data, &schema))
+	names, err := schema.Properties["aliases"].PropertyNames.Resolve(nil)
+	require.NoError(t, err)
+	require.NoError(t, names.Validate("chat fast"))
+	for _, name := range []string{"bad\tname", "bad\nname", "bad\x7fname", "bad\u0085name", " bad", "bad "} {
+		require.Error(t, names.Validate(name), "%q", name)
+	}
 }

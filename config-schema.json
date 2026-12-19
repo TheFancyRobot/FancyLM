@@ -891,7 +891,8 @@
             "default": {},
             "description": "Stable client model IDs mapped to local models, per-model aliases, peer models or selectors. Profile pins apply first. Top-level aliases cannot target one another.",
             "propertyNames": {
-                "pattern": "^\\S(.*\\S)?$"
+                "pattern": "^\\S(.*\\S)?$",
+                "not": { "pattern": "[\\x00-\\x1f\\x7f-\\x9f]" }
             },
             "additionalProperties": {
                 "type": "string",

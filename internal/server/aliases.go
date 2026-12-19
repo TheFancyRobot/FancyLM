@@ -66,16 +66,34 @@ func (s *Server) restoreAliases(edits map[string]string) {
 		// Later YAML changes may invalidate individual saved edits.
 		clear(cfg.ModelAliases)
 		maps.Copy(cfg.ModelAliases, s.cfg.ModelAliases)
+		// Retry related edits together so a stale, unrelated mapping
+		// cannot undo a valid swap of two selector targets.
+		retry := func(names []string) error {
+			candidate := cfg
+			candidate.ModelAliases = maps.Clone(cfg.ModelAliases)
+			for _, name := range names {
+				if target, ok := edits[name]; ok {
+					if err := s.setAlias(&candidate, name, target); err != nil {
+						return err
+					}
+				}
+			}
+			if err := candidate.ValidateAliasEdit(); err != nil {
+				return err
+			}
+			cfg = candidate
+			return nil
+		}
+		for _, id := range slices.Sorted(maps.Keys(cfg.Selectors)) {
+			// Failed groups are retried individually below.
+			_ = retry(cfg.Selectors[id].Targets)
+		}
 		for _, name := range slices.Sorted(maps.Keys(edits)) {
-			if err := s.setAlias(&cfg, name, edits[name]); err != nil {
+			if cfg.ModelAliases[name] == edits[name] {
 				continue
 			}
-			if err := cfg.ValidateAliasEdit(); err != nil {
+			if err := retry([]string{name}); err != nil {
 				s.logs.ProxyLogs.Warnf("skipping saved alias %q: %v", name, err)
-				delete(cfg.ModelAliases, name)
-				if target, ok := s.cfg.ModelAliases[name]; ok {
-					cfg.ModelAliases[name] = target
-				}
 			}
 		}
 	}

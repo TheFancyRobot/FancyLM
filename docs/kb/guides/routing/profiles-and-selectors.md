@@ -4,7 +4,7 @@ summary: Give integrations stable model IDs with aliases, switch sets of targets
 category: guides
 tags: [profiles, selectors, aliases, routing, virtual-models, fit, eviction, capacity]
 config_keys: [aliases, includeAliasesInList, models.*.aliases, hooks.on_startup.profile, hooks.on_startup.preload, profiles, profiles.*.pins, selectors, selectors.*.strategy, selectors.*.targets, selectors.*.settings.no_evict]
-updated: 2026-12-18
+updated: 2026-12-19
 ---
 
 # Model aliases, profiles and selectors
@@ -51,7 +51,9 @@ can also be a selector or a per-model alias such as a `setParamsByID`
 variant. Profile pins apply first. Duplicate names, unknown targets and
 chains of top-level aliases fail validation. For discovered models, copy
 the full `peer/model` or `library/…` ID from `/v1/models`. These targets
-become available after discovery.
+become available after discovery. A selector can reference an alias
+for a library model before the dashboard loads that model. On restart,
+check the router log for skipped alias edits if a target was removed.
 
 By default clients can request aliases directly. Set `includeAliasesInList`
 to show them as separate entries in `/v1/models` and `/models`. Aliases of

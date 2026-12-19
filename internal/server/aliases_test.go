@@ -321,6 +321,8 @@ selectors:
 	edits := map[string]string{"first": "b", "second": "a"}
 	s.restoreAliases(edits)
 	require.Equal(t, edits, s.aliasConfig().ModelAliases)
+	s.restoreAliases(map[string]string{"first": "b", "second": "a", "stale": "missing"})
+	require.Equal(t, edits, s.aliasConfig().ModelAliases)
 	s.restoreAliases(map[string]string{"new": "a", "stale": "missing"})
 	require.Equal(t, map[string]string{"first": "a", "second": "b", "new": "a"}, s.aliasConfig().ModelAliases)
 }
