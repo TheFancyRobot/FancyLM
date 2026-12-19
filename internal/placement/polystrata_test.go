@@ -239,14 +239,33 @@ func TestPlacement_V620VerifyDefaults(t *testing.T) {
 		require.NotNil(t, l)
 		return l.Env
 	}
-	require.Equal(t, map[string]string{"STRATA_VERIFY_COHERENT": "1", "STRATA_DOORBELL_STORE": "1", "STRATA_VERIFY_ALL_RESIDENT": "0", "STRATA_VERIFY_TRACE": "1"}, plan("hip", "{}"))
+	require.Equal(t, map[string]string{
+		"STRATA_VERIFY_COHERENT": "1", "STRATA_DOORBELL_STORE": "1",
+		"STRATA_VERIFY_ALL_RESIDENT": "0", "STRATA_VERIFY_TRACE": "1",
+		"GPU_MAX_HW_QUEUES": "2", "HSA_ENABLE_SDMA": "0",
+	}, plan("hip", "{}"))
 	require.Empty(t, plan("cuda", "{}"))
-	model.Env = []string{"STRATA_VERIFY_TRACE=0"}
-	got := plan("hip", `{"STRATA_VERIFY_ALL_RESIDENT":"1"}`)
+	model.Placement.PolyStrataMTP = "off"
+	off := plan("hip", "{}")
+	require.Equal(t, "1", off["STRATA_VERIFY_COHERENT"])
+	require.NotContains(t, off, "GPU_MAX_HW_QUEUES")
+	require.NotContains(t, off, "HSA_ENABLE_SDMA")
+	model.Placement.PolyStrataMTP = "on"
+	model.Placement.GPUCount = 2
+	enabled := plan("hip", "{}")
+	require.Equal(t, "2", enabled["GPU_MAX_HW_QUEUES"])
+	require.Equal(t, "0", enabled["HSA_ENABLE_SDMA"])
+	model.Placement.GPUCount = 3
+	model.Env = []string{"STRATA_VERIFY_TRACE=0", "GPU_MAX_HW_QUEUES=4"}
+	got := plan("hip", `{"STRATA_VERIFY_ALL_RESIDENT":"1","HSA_ENABLE_SDMA":"1"}`)
 	require.NotContains(t, got, "STRATA_VERIFY_ALL_RESIDENT")
 	require.NotContains(t, got, "STRATA_VERIFY_TRACE")
+	require.NotContains(t, got, "GPU_MAX_HW_QUEUES")
+	require.NotContains(t, got, "HSA_ENABLE_SDMA")
+	model.Env = nil
 	cards[1].Name = "AMD MI300X"
 	require.Empty(t, plan("hip", "{}"))
+	cards[1].Name = "AMD Radeon PRO V620"
 	model.Placement.GPUCount = 1
 	require.Empty(t, plan("hip", "{}"))
 }

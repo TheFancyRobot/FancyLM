@@ -382,7 +382,7 @@ def polystrata_size_mib(profile, context, parallel=1):
     return math.ceil(size / MIB) + polystrata_kv_mib(context, parallel)
 
 
-def verify_env(profile, cards):
+def verify_env(profile, cards, mtp):
     # PolyStrata #649. Keep every V620 stage on the same coherent HIP
     # handshake, even when an individual stage fits all experts in VRAM.
     args = profile["args"]
@@ -391,6 +391,11 @@ def verify_env(profile, cards):
         return {}
     defaults = {"STRATA_VERIFY_COHERENT": "1", "STRATA_DOORBELL_STORE": "1",
                 "STRATA_VERIFY_ALL_RESIDENT": "0", "STRATA_VERIFY_TRACE": "1"}
+    # Limit concurrent HIP queues and avoid SDMA transfers during split MTP
+    # verification on gfx1030 (ROCm/TheRock#9306). The profile still has
+    # --mtp when the dashboard disables drafting at launch.
+    if mtp != "off":
+        defaults.update(GPU_MAX_HW_QUEUES="2", HSA_ENABLE_SDMA="0")
     return {k: v for k, v in defaults.items() if k not in os.environ and k not in (profile.get("env") or {})}
 
 
@@ -915,7 +920,7 @@ def plan_worker(req):
             if parallel == 2 or model.get("overrideContext") or model.get("mtp") in ("on", "off"):
                 argv[1:1] = ["-c", POLYSTRATA_CONTEXT, str(model["context"]), model.get("mtp", "auto"),
                              str(parallel), str(reserve)]
-            env = verify_env(profile, [d for d in eligible if d["id"] in selected])
+            env = verify_env(profile, [d for d in eligible if d["id"] in selected], model.get("mtp"))
             if profile.get("fancylm_managed") and model.get("overrideContext"):
                 available = available_ram_mib() // 1024
                 budget = 52 if len(selected) == 1 and available >= 68 else 40

@@ -4,7 +4,7 @@ summary: Prepare weights, control GPU placement and run Qwen4 on one card alone 
 category: guides
 tags: [polystrata, mtp, gpu, placement, draft, shards]
 config_keys: [gpuPlacement.docker, gpuPlacement.devices, gpuPlacement.reserveMiB, gpuPlacement.waitSeconds, models.*.placement, models.*.placement.gpuCount, models.*.placement.minGpuCount, models.*.placement.vramMiB, models.*.placement.polystrataMtp, models.*.placement.parallel]
-updated: 2026-12-17
+updated: 2026-12-19
 ---
 
 # PolyStrata on demand
@@ -112,11 +112,21 @@ available inside the worker. The server starts offline.
 
 For HIP packs with MTP split across Radeon Pro V620 cards, FancyLM uses
 coherent host memory and GPU stores for verification. It disables the
-all-resident verification shortcut and enables stall tracing. This can
-reduce throughput. If a request stalls, check the PolyStrata log for the
-last verification step. Explicit profile `env` or worker environment values
-for `STRATA_VERIFY_COHERENT`, `STRATA_DOORBELL_STORE`,
-`STRATA_VERIFY_ALL_RESIDENT` and `STRATA_VERIFY_TRACE` take precedence.
+all-resident verification shortcut and enables stall tracing. To reduce
+queue contention, it also limits HIP hardware queues (`GPU_MAX_HW_QUEUES=2`)
+and disables SDMA copies (`HSA_ENABLE_SDMA=0`). This can slow prompt processing.
+Setting `placement.polystrataMtp: "off"` skips these two defaults while
+keeping the verification settings for packs with a prepared MTP draft.
+Single-card workers, including Qwen4 in the 3+1 setup, are unaffected.
+Explicit values in the run profile's `env` or worker environment take
+precedence for both settings and for `STRATA_VERIFY_COHERENT`,
+`STRATA_DOORBELL_STORE`, `STRATA_VERIFY_ALL_RESIDENT` and `STRATA_VERIFY_TRACE`.
+
+If a stream ends with `HSA_STATUS_ERROR_INVALID_PACKET_FORMAT`, save the
+PolyStrata log before the worker unloads. A subsequent `GPU coredump: execvp
+failed` means the crash reporter also failed. After editing the profile,
+unload the idle worker so the next request reads the new settings. Check
+the `strata verify trace` lines for the active queue and SDMA values.
 
 ## Run Qwen4 alongside DeepSeek on four V620s
 
