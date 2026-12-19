@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/TheFancyRobot/FancyLM/internal/modellibrary"
 	"gopkg.in/yaml.v3"
 )
 
@@ -79,10 +80,18 @@ func validateSelectors(config Config) error {
 		resolvedTargets := make([]string, 0, len(selector.Targets))
 		localTargets := make([]string, 0, len(selector.Targets))
 		for i, target := range selector.Targets {
+			requested := target
+			target = config.AliasTarget(target)
 			if _, found := config.Selectors[target]; found {
 				return fmt.Errorf("selectors.%s.targets[%d] references selector %q; selector chaining is not supported", selectorID, i, target)
 			}
 			if _, found := config.ResolveBaseModel(target); !found {
+				// The first YAML pass runs before the dashboard library opens.
+				// Keep the ID for duplicate checks. Validate residency when loaded.
+				if requested != target && modellibrary.IsModelID(target) {
+					resolvedTargets = append(resolvedTargets, target)
+					continue
+				}
 				return fmt.Errorf("selectors.%s.targets[%d] references unknown model %q", selectorID, i, target)
 			}
 

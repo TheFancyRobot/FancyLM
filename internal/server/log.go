@@ -48,7 +48,7 @@ func (s *Server) getLogger(logMonitorID string) (*logmon.Monitor, error) {
 	if log, ok := s.logs.Stream(logmon.StreamID(logMonitorID)); ok {
 		return log, nil
 	}
-	if _, modelID, _, found := swaputil.FindModelInPath(s.cfg, "/"+logMonitorID); found {
+	if _, modelID, _, found := swaputil.FindModelInPath(s.aliasConfig(), "/"+logMonitorID); found {
 		if log, ok := s.local.ProcessLogger(modelID); ok {
 			return log, nil
 		}

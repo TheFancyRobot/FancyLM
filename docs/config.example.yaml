@@ -434,6 +434,16 @@ upstream:
     - ^\/ws(\/|$)
     - ^\/api\/jobs$
 
+# aliases: stable model IDs for integrations
+# - change a target and reload the config to switch models for all clients using that name
+# - targets can be local models, per-model aliases, peer models or selectors
+# - each name must be unique and cannot point to another top-level alias
+# - set includeAliasesInList to true to list aliases as separate entries in /v1/models
+aliases:
+  "fancylm:text:large": "gpt-oss-120b"
+  "fancylm:code": "coding-model"
+  "fancylm:embed": "fancylm-peer/embeddings/model_c"
+
 # profiles: named model ID replacements switched at runtime through the UI or API
 # - optional, default: empty dictionary
 # - one profile or none is active; hooks.on_startup.profile selects the profile

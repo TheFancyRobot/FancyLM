@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/TheFancyRobot/FancyLM/internal/modellibrary"
 
@@ -365,6 +366,10 @@ func loadCatalog(r io.Reader, library modellibrary.Library) (Config, error) {
 	}
 	config.peerModels = newPeerModels(config)
 
+	if err := validateModelAliases(config); err != nil {
+		return Config{}, err
+	}
+
 	if err := validateSelectors(config); err != nil {
 		return Config{}, err
 	}
@@ -380,6 +385,39 @@ func loadCatalog(r io.Reader, library modellibrary.Library) (Config, error) {
 	return config, nil
 }
 
+func validateModelAliases(config Config) error {
+	for name, target := range config.ModelAliases {
+		if name == "" || strings.TrimSpace(name) != name || strings.IndexFunc(name, unicode.IsControl) >= 0 {
+			return fmt.Errorf("aliases: invalid alias name %q", name)
+		}
+		if target == "" || strings.TrimSpace(target) != target {
+			return fmt.Errorf("aliases.%s: invalid target %q", name, target)
+		}
+		if _, ok := config.Models[name]; ok {
+			return fmt.Errorf("aliases.%s conflicts with an existing model ID", name)
+		}
+		if _, ok := config.aliases[name]; ok {
+			return fmt.Errorf("aliases.%s conflicts with an existing model alias", name)
+		}
+		if _, ok := config.Selectors[name]; ok {
+			return fmt.Errorf("aliases.%s conflicts with a selector", name)
+		}
+		if _, ok := config.ModelAliases[target]; ok {
+			return fmt.Errorf("aliases.%s references top-level alias %q; alias chaining is not supported", name, target)
+		}
+		// The store containing the dashboard library is opened only after
+		// this first config load. Like discovered peers, these IDs can be
+		// temporarily absent from the catalog.
+		if _, ok := config.Selectors[target]; ok || modellibrary.IsModelID(target) {
+			continue
+		}
+		if _, found := config.ResolveBaseModel(target); !found {
+			return fmt.Errorf("aliases.%s references unknown model %q", name, target)
+		}
+	}
+	return nil
+}
+
 func validateProfiles(config Config) error {
 	for profileName, profile := range config.Profiles {
 		if strings.TrimSpace(profileName) == "" {
@@ -392,7 +430,7 @@ func validateProfiles(config Config) error {
 			if strings.TrimSpace(pin) == "" {
 				return fmt.Errorf("profiles.%s.pins: pin names cannot be empty", profileName)
 			}
-			if target == "" {
+			if _, alias := config.ModelAliases[target]; target == "" || alias {
 				continue
 			}
 			if _, found := config.ResolveBaseModel(target); !found {
@@ -440,6 +478,29 @@ func validateStore(st *Store) error {
 		if err := validateStorePath("store.persistCaptures", capturesPath); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+// ValidateAliasEdit checks a candidate routing snapshot without modifying the
+// catalog shared with active requests.
+func (c Config) ValidateAliasEdit() error {
+	if err := validateModelAliases(c); err != nil {
+		return err
+	}
+	if err := ValidatePeerNamespace(c); err != nil {
+		return err
+	}
+	if err := validateSelectors(c); err != nil {
+		return err
+	}
+	if err := validateProfiles(c); err != nil {
+		return err
+	}
+	if c.Tailcat != nil {
+		tc := *c.Tailcat
+		c.Tailcat = &tc
+		return validateTailcatConfig(&c)
 	}
 	return nil
 }

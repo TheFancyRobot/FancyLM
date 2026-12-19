@@ -1,16 +1,63 @@
 ---
-title: Profiles and selectors
-summary: Switch model sets at runtime with profiles, or resolve a virtual model ID per request with selectors.
+title: Model aliases, profiles and selectors
+summary: Give integrations stable model IDs with aliases, switch sets of targets with profiles, or choose a target per request with selectors.
 category: guides
 tags: [profiles, selectors, aliases, routing, virtual-models, fit, eviction, capacity]
-config_keys: [hooks.on_startup.profile, hooks.on_startup.preload, profiles, profiles.*.pins, selectors, selectors.*.strategy, selectors.*.targets, selectors.*.settings.no_evict]
-updated: 2026-12-14
+config_keys: [aliases, includeAliasesInList, models.*.aliases, hooks.on_startup.profile, hooks.on_startup.preload, profiles, profiles.*.pins, selectors, selectors.*.strategy, selectors.*.targets, selectors.*.settings.no_evict]
+updated: 2026-12-19
 ---
 
-# Profiles and selectors
+# Model aliases, profiles and selectors
 
-Both let a client ask for a stable model name and get a different real model
-behind it. They solve different problems.
+## Give an integration a stable model ID
+
+Open **Models → Aliases → Add alias**, enter a name and choose a target.
+Use **Edit** to change the target without interrupting active requests.
+Use **Delete** to remove the name. Renaming or deleting can break clients
+that still use the old ID.
+
+Dashboard changes persist in the settings database and take precedence
+over top-level YAML aliases. To undo an override, choose **Use YAML target**
+and save. To undo a deletion, open **Removed YAML aliases** and restore
+the mapping. Per-model aliases and filter variants are available as targets.
+
+If a YAML change appears to have no effect, compare the active mapping
+with its YAML default in **Models → Aliases**. Restoring the default
+clears the saved override so future YAML edits take effect on reload.
+Alias names cannot contain control characters or start or end with whitespace.
+
+### YAML example
+
+Set the client's `model` to `fancylm:text:large`. To move it to the peer,
+change the first target to `office/qwen` and reload FancyLM. Start with
+`-watch-config` for automatic reloads, or send `SIGHUP` on Unix.
+
+```yaml
+aliases:
+  "fancylm:text:large": local
+  "fancylm:code": office/qwen
+includeAliasesInList: true
+models:
+  local:
+    cmd: llama-server -m /models/local.gguf --port ${PORT}
+peers:
+  office:
+    proxy: http://192.168.1.23:8080
+    models: [qwen]
+```
+
+Use any number of names, including several for the same target. A target
+can also be a selector or a per-model alias such as a `setParamsByID`
+variant. Profile pins apply first. Duplicate names, unknown targets and
+chains of top-level aliases fail validation. For discovered models, copy
+the full `peer/model` or `library/…` ID from `/v1/models`. These targets
+become available after discovery. A selector can reference an alias
+for a library model before the dashboard loads that model. On restart,
+check the router log for skipped alias edits if a target was removed.
+
+By default clients can request aliases directly. Set `includeAliasesInList`
+to show them as separate entries in `/v1/models` and `/models`. Aliases of
+unlisted targets stay out of both lists.
 
 ## Profiles: switch a whole set at once
 
@@ -52,7 +99,6 @@ different model, with no client-side change.
   is left out of model listings. Existing local, alias and peer IDs stay
   reachable.
 - Pins are applied first, before aliases, filters and routing.
-- Startup and config reload select **no** profile.
 
 Switch at runtime:
 

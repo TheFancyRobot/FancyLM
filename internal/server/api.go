@@ -3,7 +3,9 @@ package server
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -116,8 +118,32 @@ func contains(ss []string, s string) bool {
 	return false
 }
 
-// handleListModels serves the OpenAI-compatible model listing: local models
-// (with optional aliases) plus peer models.
+// aliasesByModel groups the public names under their catalog IDs. Bare
+// peer IDs can become ambiguous when a peer refreshes its catalog.
+func aliasesByModel(cfg config.Config) map[string][]string {
+	aliases := make(map[string][]string)
+	for name, target := range cfg.ModelAliases {
+		id := target
+		if local, ok := cfg.RealModelName(target); ok {
+			id = local
+		} else if _, selector := cfg.Selectors[target]; !selector {
+			if peer, model, ok := cfg.ResolvePeerModel(target); ok {
+				id = config.PeerModelFQN(peer, model)
+			}
+		}
+		aliases[id] = append(aliases[id], name)
+	}
+	for _, names := range aliases {
+		slices.Sort(names)
+	}
+	for id, mc := range cfg.Models {
+		if len(mc.Aliases) > 0 {
+			aliases[id] = slices.Concat(mc.Aliases, aliases[id])
+		}
+	}
+	return aliases
+}
+
 func (s *Server) handleListModels(w http.ResponseWriter, r *http.Request) {
 	created := time.Now().Unix()
 	data := make([]modelRecord, 0, len(s.cfg.Models)+len(s.cfg.Selectors))
@@ -175,20 +201,48 @@ func (s *Server) handleListModels(w http.ResponseWriter, r *http.Request) {
 		return rec
 	}
 
+	cfg := s.aliasConfig()
+	aliases := aliasesByModel(cfg)
+	for _, names := range aliases {
+		for _, name := range names {
+			modelIDs[name] = struct{}{}
+		}
+	}
+
+	appendModel := func(rec modelRecord) {
+		names := aliases[rec.ID]
+		meta := rec.Meta["fancylm"].(map[string]any)
+		if len(names) > 0 {
+			meta["aliases"] = names
+		}
+		data = append(data, rec)
+		if !s.cfg.IncludeAliasesInList {
+			return
+		}
+		for _, name := range names {
+			name = strings.TrimSpace(name)
+			if name == "" {
+				continue
+			}
+			alias := rec
+			alias.ID = name
+			alias.Meta = maps.Clone(rec.Meta)
+			info := maps.Clone(meta)
+			delete(info, "aliases")
+			info["type"] = "alias"
+			info["modelID"] = rec.ID
+			alias.Meta["fancylm"] = info
+			data = append(data, alias)
+		}
+	}
+
 	for id, mc := range s.cfg.Models {
 		modelIDs[id] = struct{}{}
-		for _, alias := range mc.Aliases {
-			modelIDs[alias] = struct{}{}
-		}
-
 		if mc.Unlisted {
 			continue
 		}
 		status := modelStatus(id)
 		internalMetadata := map[string]any{"type": "model"}
-		if len(mc.Aliases) > 0 {
-			internalMetadata["aliases"] = mc.Aliases
-		}
 		// Resolved once and reused for the aliases, which describe the same
 		// upstream and must not disagree with the model they point at.
 		caps := s.resolveCapabilities(r.Context(), id, mc)
@@ -199,29 +253,7 @@ func (s *Server) handleListModels(w http.ResponseWriter, r *http.Request) {
 		name := s.modelName(id, mc.Name)
 		rec := newRecord(id, name, mc.Description, mc.Metadata, caps, status, internalMetadata)
 		rec.Pricing = s.catalogPricing(id)
-		data = append(data, rec)
-
-		if s.cfg.IncludeAliasesInList {
-			for _, alias := range mc.Aliases {
-				if alias := strings.TrimSpace(alias); alias != "" {
-					aliasMetadata := map[string]any{"type": "alias", "modelID": id}
-					if upstream != hint.Unknown {
-						aliasMetadata["upstream"] = string(upstream)
-					}
-					aliasRec := newRecord(
-						alias,
-						name,
-						mc.Description,
-						mc.Metadata,
-						caps,
-						status,
-						aliasMetadata,
-					)
-					aliasRec.Pricing = rec.Pricing
-					data = append(data, aliasRec)
-				}
-			}
-		}
+		appendModel(rec)
 	}
 
 	for peerID := range s.cfg.Peers {
@@ -241,7 +273,7 @@ func (s *Server) handleListModels(w http.ResponseWriter, r *http.Request) {
 				rec = newRecord(fqn, peerID+": "+modelID, "", nil, config.ModelCapConfig{}, "", map[string]any{"type": "peer", "peerID": peerID})
 			}
 			rec.Pricing = s.catalogPricing(fqn)
-			data = append(data, rec)
+			appendModel(rec)
 		}
 	}
 
@@ -255,7 +287,7 @@ func (s *Server) handleListModels(w http.ResponseWriter, r *http.Request) {
 		}
 		status := "unloaded"
 		for _, target := range selector.Targets {
-			modelID, local := s.cfg.RealModelName(target)
+			modelID, local := cfg.RealModelName(target)
 			if local {
 				state := running[modelID]
 				if state == process.StateReady || state == process.StateStarting {
@@ -277,7 +309,7 @@ func (s *Server) handleListModels(w http.ResponseWriter, r *http.Request) {
 		if selector.Strategy == config.SelectorStrategyFit {
 			internalMetadata["no_evict"] = selector.Settings.NoEvict
 		}
-		data = append(data, newRecord(
+		appendModel(newRecord(
 			selectorID,
 			selector.Name,
 			selector.Description,
@@ -471,10 +503,12 @@ func handleUpstreamRedirect(w http.ResponseWriter, r *http.Request) {
 
 // handleUpstream proxies ANY request under /upstream/<model>/<path> directly to
 // the model's process, bypassing model dispatch by body/query inspection.
-func (s *Server) handleUpstream(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleUpstream(aliases map[string]string, w http.ResponseWriter, r *http.Request) {
+	cfg := s.cfg
+	cfg.ModelAliases = aliases
 	upstreamPath := r.PathValue("upstreamPath")
 
-	searchName, modelID, remainingPath, found := swaputil.FindModelInPath(s.cfg, "/"+upstreamPath)
+	searchName, modelID, remainingPath, found := swaputil.FindModelInPath(cfg, "/"+upstreamPath)
 	if !found {
 		swaputil.SendResponse(w, r, http.StatusNotFound, "model not found")
 		return
@@ -597,7 +631,7 @@ func peerCatalogRecord(fqn, peerID, modelID string, record map[string]any, creat
 	if peerMeta, ok := rec.Meta["fancylm"].(map[string]any); ok {
 		for key, value := range peerMeta {
 			switch key {
-			case "type", "modelID", "peerID", "strategy":
+			case "type", "modelID", "peerID", "strategy", "aliases":
 				continue
 			}
 			fancyLM[key] = value

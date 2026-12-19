@@ -256,6 +256,9 @@ func buildPeerIndex(c *Config, discovered map[string][]DiscoveredPeerModel) (*pe
 		if _, ok := c.Models[fqn]; ok {
 			return true
 		}
+		if _, ok := c.ModelAliases[fqn]; ok {
+			return true
+		}
 		if _, ok := c.aliases[fqn]; ok {
 			return true
 		}

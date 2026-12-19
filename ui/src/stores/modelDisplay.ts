@@ -1,6 +1,7 @@
 import { derived } from "svelte/store";
 import { groupModelsByPeer } from "../lib/modelUtils";
 import { models, peerStatus, profiles, selectorModels } from "./api";
+import { aliasCatalog } from "./aliases";
 import { persistentStore } from "./persistent";
 
 export const showUnlistedModels = persistentStore<boolean>(
@@ -32,7 +33,7 @@ export const showCapabilityTags = persistentStore<boolean>(
   true,
 );
 
-export type ModelsDashTab = "local" | "peers" | "selectors" | "profiles";
+export type ModelsDashTab = "local" | "aliases" | "peers" | "selectors" | "profiles";
 
 // Tab last shown on the Models list. Persisted so returning to the page (or
 // coming back from a model's detail page) lands on the same tab.
@@ -51,14 +52,17 @@ export const peerGroups = derived([visibleModels, peerStatus], ([visible, status
 );
 
 export const modelsDashTabs = derived(
-  [visibleModels, localModels, peerGroups, selectorModels, profiles],
-  ([visible, local, peers, selectors, profiles]) => {
+  [visibleModels, localModels, peerGroups, selectorModels, profiles, aliasCatalog],
+  ([visible, local, peers, selectors, profiles, catalog]) => {
     const tabs: { id: ModelsDashTab; label: string; count: number }[] = [];
     if (local.length) tabs.push({ id: "local", label: "Local", count: local.length });
     if (peers.length) tabs.push({ id: "peers", label: "Peers", count: visible.length - local.length });
+    if (!tabs.length && !selectors.length && !profiles.length) tabs.push({ id: "local", label: "Local", count: 0 });
+    tabs.push({
+      id: "aliases", label: "Aliases", count: Object.keys(catalog?.aliases ?? {}).length,
+    });
     if (selectors.length) tabs.push({ id: "selectors", label: "Selectors", count: selectors.length });
     if (profiles.length) tabs.push({ id: "profiles", label: "Profiles", count: profiles.length });
-    if (!tabs.length) tabs.push({ id: "local", label: "Local", count: 0 });
     return tabs;
   },
 );

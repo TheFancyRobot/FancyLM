@@ -22,6 +22,8 @@ type Store interface {
 	ModelPricing(context.Context) (map[string]pricing.Rates, error)
 	PolyStrataOverrides(context.Context) (map[string]config.PolyStrataSplit, error)
 	ModelEngines(context.Context) (map[string]string, error)
+	ModelAliasEdits(context.Context) (map[string]string, error)
+	SaveModelAliasEdits(context.Context, map[string]*string) error
 	ModelLabels(context.Context) (map[string]string, error)
 	SaveModelSettings(context.Context, string, ModelSettings) error
 	ThinkingTagOverrides(ctx context.Context, modelID string) (global, model *bool, err error)

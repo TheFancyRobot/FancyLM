@@ -57,6 +57,7 @@ func newSelectorSpilloverTracker(cfg config.Config) *selectorSpilloverTracker {
 			inflight:  make(map[string]int, len(selector.Targets)),
 		}
 		for _, target := range selector.Targets {
+			target = cfg.AliasTarget(target)
 			modelID, local := cfg.RealModelName(target)
 			if !local {
 				if peerID, peerModelID, found := cfg.ResolvePeerModel(target); found {
@@ -95,10 +96,9 @@ func (t *selectorSpilloverTracker) release(selectorID, target string) {
 	state.mu.Unlock()
 }
 
-// CreateSelectorMiddleware resolves selector model IDs after profile rewrites
+// CreateSelectorMiddleware resolves aliases and selectors after profile rewrites
 // and before the normal request context, filters, routing, and metrics pipeline.
 func CreateSelectorMiddleware(s *Server) chain.Middleware {
-	spillovers := newSelectorSpilloverTracker(s.cfg)
 	var ignored []string
 	for selectorID, selector := range s.cfg.Selectors {
 		if !s.cfg.SelectorEnabled(selector) {
@@ -111,22 +111,33 @@ func CreateSelectorMiddleware(s *Server) chain.Middleware {
 	}
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if len(s.cfg.Selectors) == 0 {
+			routes := s.aliases.Load()
+			cfg, spillovers := routes.cfg, routes.spillovers
+			if len(cfg.Selectors) == 0 && len(cfg.ModelAliases) == 0 {
 				next.ServeHTTP(w, r)
 				return
 			}
 
-			model, err := swaputil.ExtractModel(r)
-			if err != nil || model == "" {
+			data, err := swaputil.FetchContext(r, cfg)
+			if err != nil {
 				next.ServeHTTP(w, r)
 				return
 			}
-			selector, found := s.cfg.Selectors[model]
+			requested := data.Model
+			model := cfg.AliasTarget(requested)
+			selector, found := cfg.Selectors[model]
 			if !found {
+				if model != requested {
+					r, err = swaputil.ReplaceRequestModel(r, requested, model)
+					if err != nil {
+						swaputil.SendResponse(w, r, http.StatusBadRequest, err.Error())
+						return
+					}
+				}
 				next.ServeHTTP(w, r)
 				return
 			}
-			if !s.cfg.SelectorEnabled(selector) {
+			if !cfg.SelectorEnabled(selector) {
 				// Answer here: passing it on could reach a peer model that
 				// shares the selector's bare name.
 				swaputil.SendResponse(w, r, http.StatusNotFound,
@@ -139,11 +150,11 @@ func CreateSelectorMiddleware(s *Server) chain.Middleware {
 			case config.SelectorStrategyPin:
 				target, err = strategyPin(selector)
 			case config.SelectorStrategyWarm:
-				target, err = strategyWarm(s.cfg, selector, s.local.RunningModels())
+				target, err = strategyWarm(cfg, selector, s.local.RunningModels())
 			case config.SelectorStrategySpillover:
 				target, err = strategySpillover(model, spillovers, s.local.RunningModels())
 			case config.SelectorStrategyFit:
-				target, err = strategyFit(r.Context(), s.cfg, selector, s.local)
+				target, err = strategyFit(r.Context(), cfg, selector, s.local)
 				if errors.Is(err, errNoFit) {
 					swaputil.SendResponse(w, r, http.StatusTooManyRequests, err.Error())
 					return
@@ -156,7 +167,7 @@ func CreateSelectorMiddleware(s *Server) chain.Middleware {
 				return
 			}
 
-			updated, err := swaputil.ReplaceRequestModel(r, model, target)
+			updated, err := swaputil.ReplaceRequestModel(r, requested, cfg.AliasTarget(target))
 			if err != nil {
 				if selector.Strategy == config.SelectorStrategySpillover {
 					spillovers.release(model, target)
@@ -168,7 +179,7 @@ func CreateSelectorMiddleware(s *Server) chain.Middleware {
 			s.logs.ProxyLogs.Debugf("selector: id=%s target=%s", model, target)
 
 			if selector.Strategy == config.SelectorStrategySpillover {
-				modelConfig, _, local := s.cfg.FindConfig(target)
+				modelConfig, _, local := cfg.FindConfig(target)
 				if local && modelConfig.Compat.IgnoreWebsockets && swaputil.IsWebSocketUpgrade(updated) {
 					// strategySpillover reserves while choosing. Release immediately
 					// so a long-lived ignored websocket does not affect later choices.

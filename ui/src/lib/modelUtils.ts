@@ -145,9 +145,9 @@ export function buildModelOptions(args: {
   return [
     ...optionsFor(grouped.localMatching, MODEL_GROUP_MATCHING, true),
     ...optionsFor(args.profiles ?? [], MODEL_GROUP_PROFILE, false),
-    ...optionsFor(args.selectors ?? [], MODEL_GROUP_SELECTORS, false),
+    ...optionsFor(args.selectors ?? [], MODEL_GROUP_SELECTORS, true),
     ...optionsFor(grouped.local, MODEL_GROUP_LOCAL, true),
-    ...optionsFor(grouped.peers, MODEL_GROUP_PEERS, false),
+    ...optionsFor(grouped.peers, MODEL_GROUP_PEERS, true),
   ];
 }
 

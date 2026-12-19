@@ -2,9 +2,9 @@
 title: Dashboard API and model settings
 summary: Inspect the catalog, change model overrides, manage engine images and check which worker served a request.
 category: guides
-tags: [api, dashboard, models, placement, engines, settings, reload, pricing]
-config_keys: [models.*.placement, gpuPlacement, store.path]
-updated: 2026-12-14
+tags: [api, dashboard, aliases, models, placement, engines, settings, reload, pricing]
+config_keys: [aliases, models.*.placement, gpuPlacement, store.path]
+updated: 2026-12-19
 ---
 
 # Dashboard API and model settings
@@ -33,6 +33,7 @@ in-flight snapshot can omit `requests`.
 
 | Endpoint | Behavior |
 | --- | --- |
+| `GET /api/aliases`, `PUT /api/aliases` | List stable names, YAML defaults and target choices, or change one mapping while models are serving. |
 | `GET /api/model-library`, `PUT /api/model-library` | Inspect directories or save and scan the server's catalog. |
 | `GET /api/models/configuration/{model}` | Read effective settings, saved overrides and editor availability. |
 | `PUT /api/models/configuration/{model}` | Replace the dedicated overrides. Preserve the fields you still want. Save with local workers unloaded. |
@@ -40,6 +41,17 @@ in-flight snapshot can omit `requests`.
 | `PUT /api/models/settings/{model}` | Supply both `label` and `seconds`. Optional fields include `engine`, `polystrata`, `pricing`, `priceMapping` and `suppressThinkingTags`. |
 | `PUT /api/models/idle-timeout/{model}` | Change only the timeout. Zero disables expiry. Null restores inheritance. |
 | `GET /api/profiles`, `PUT /api/profiles/active` | Inspect routing profiles or select the active profile. |
+
+Read `GET /api/aliases` before editing. The `aliases` map contains active
+mappings, `defaults` contains YAML mappings and `targets` lists choices.
+To reassign an alias, send its current mapping and its replacement together.
+Omit `before` to create or `after` to delete. If a mapping changed since
+you read it, the server returns 409. Fetch the latest list before retrying.
+
+```sh
+curl -fsS -X PUT "$base/api/aliases" -H 'Content-Type: application/json' \
+  -d '{"before":{"name":"fancylm:text:large","target":"chat"},"after":{"name":"fancylm:text:large","target":"office/qwen"}}'
+```
 
 For a managed model named `chat`, the following replaces its dedicated
 overrides with a 32K context. Check existing overrides first. An empty

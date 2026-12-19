@@ -70,6 +70,13 @@ func (m Model) ID() string {
 	return fmt.Sprintf("library/%s-%x", slug, hash[:6])
 }
 
+var modelIDPattern = regexp.MustCompile(`^library/[a-zA-Z0-9._-]*-[0-9a-f]{12}$`)
+
+// IsModelID recognizes a generated ID before the persisted library is loaded.
+func IsModelID(id string) bool {
+	return modelIDPattern.MatchString(id)
+}
+
 func Canonical(path string) string {
 	abs, err := filepath.Abs(path)
 	if err == nil {

@@ -124,6 +124,7 @@ func (s *Server) handleAPIActiveProfile(w http.ResponseWriter, r *http.Request) 
 // state (defaulting to "stopped"), followed by peer models.
 func (s *Server) modelStatus() []apiModel {
 	running := s.local.RunningStatus()
+	aliases := aliasesByModel(s.aliasConfig())
 
 	ids := make([]string, 0, len(s.cfg.Models))
 	for id := range s.cfg.Models {
@@ -171,7 +172,7 @@ func (s *Server) modelStatus() []apiModel {
 			Description:     mc.Description,
 			State:           state,
 			Unlisted:        mc.Unlisted,
-			Aliases:         mc.Aliases,
+			Aliases:         aliases[id],
 			Capabilities:    capsMap,
 			Modalities:      modalities,
 			ContextLength:   ctxLen,
@@ -185,6 +186,7 @@ func (s *Server) modelStatus() []apiModel {
 	for peerID := range s.cfg.Peers {
 		for _, modelID := range s.cfg.PeerModelIDs(peerID) {
 			m := apiModel{Id: config.PeerModelFQN(peerID, modelID), PeerID: peerID}
+			m.Aliases = aliases[m.Id]
 			if record, ok := s.cfg.PeerModelRecord(peerID, modelID); ok {
 				m.Name, _ = record["name"].(string)
 				m.Description, _ = record["description"].(string)
@@ -209,7 +211,8 @@ func (s *Server) handleAPIUnloadAll(w http.ResponseWriter, r *http.Request) {
 // handleAPIUnloadModel stops a single named local process.
 func (s *Server) handleAPIUnloadModel(w http.ResponseWriter, r *http.Request) {
 	requested := strings.TrimPrefix(r.PathValue("model"), "/")
-	realName, found := s.cfg.RealModelName(requested)
+	cfg := s.aliasConfig()
+	realName, found := cfg.RealModelName(requested)
 	if !found {
 		swaputil.SendResponse(w, r, http.StatusNotFound, "model not found")
 		return
@@ -413,6 +416,9 @@ func (s *Server) tailcatExposedModelIDs() []string {
 		for _, alias := range mc.Aliases {
 			candidates[alias] = struct{}{}
 		}
+	}
+	for name := range s.aliasConfig().ModelAliases {
+		candidates[name] = struct{}{}
 	}
 	for selectorID := range s.cfg.Selectors {
 		candidates[selectorID] = struct{}{}
@@ -641,7 +647,12 @@ func (s *Server) handleAPIEvents(w http.ResponseWriter, r *http.Request) {
 		unsubscribe := []context.CancelFunc{
 			event.On(func(e swaputil.ProcessStateChangeEvent) { sendModels() }),
 			event.On(func(e swaputil.ProcessLoadingEvent) { sendModels() }),
-			event.On(func(e swaputil.ModelSettingsChangedEvent) { sendModels() }),
+			event.On(func(e swaputil.ModelSettingsChangedEvent) {
+				sendModels()
+				if e.Aliases {
+					send(messageEnvelope{Type: "aliasesChanged"})
+				}
+			}),
 			event.On(func(e swaputil.ModelCapabilitiesChangedEvent) { sendModels() }),
 			event.On(func(e swaputil.ConfigFileChangedEvent) { sendModels() }),
 			event.On(func(e swaputil.PeerCatalogChangedEvent) { sendModels() }),
