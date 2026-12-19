@@ -170,7 +170,7 @@ func TestDocs_RealConfigExample_SectionKeys(t *testing.T) {
 		"metricsMaxInMemory", "captureBuffer", "ui", "performance", "helpagent", "startPort",
 		"sendLoadingState", "includeAliasesInList", "globalTTL", "suppressThinkingTags", "unloadTimeout",
 		"globalConcurrencyLimit", "maxRequestBodyMB", "macros", "apiKeys",
-		"security", "tailcat", "upstream", "profiles", "selectors", "models",
+		"security", "tailcat", "upstream", "aliases", "profiles", "selectors", "models",
 		"hooks", "routing", "peers",
 	}
 
@@ -217,7 +217,7 @@ func TestDocs_RealSchema_KnownPaths(t *testing.T) {
 		"models.*.capabilities", "models.*.capabilities.tools",
 		"routing", "routing.router.use", "peers", "peers.*.apiKey",
 		"tailcat", "tailcat.models", "peers.*.tailcatKey",
-		"profiles", "selectors", "macros", "apiKeys", "globalTTL",
+		"aliases", "profiles", "selectors", "macros", "apiKeys", "globalTTL",
 	} {
 		if _, ok := docs.SchemaFragment(path); !ok {
 			t.Errorf("SchemaFragment(%q) ok = false, want true", path)

@@ -140,6 +140,9 @@ func publicTailcatModelIDs(cfg Config) map[string]struct{} {
 			ids[alias] = struct{}{}
 		}
 	}
+	for id := range cfg.ModelAliases {
+		ids[id] = struct{}{}
+	}
 	for id := range cfg.Selectors {
 		ids[id] = struct{}{}
 	}

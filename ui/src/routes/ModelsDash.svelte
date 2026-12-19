@@ -49,6 +49,8 @@
   import { apiUrl } from "../lib/apiPath";
   import { gib, type Placement } from "../lib/placement";
   import ModelSettings from "../components/ModelSettings.svelte";
+  import ModelAliases from "../components/ModelAliases.svelte";
+  import { loadAliases } from "../stores/aliases";
   import ModelDirectories from "../components/ModelDirectories.svelte";
   import EngineManager from "../components/EngineManager.svelte";
 
@@ -118,6 +120,14 @@
   // Scheduled catalog fetches run in the background and only announce model
   // list changes, so poll the status to show their errors and recoveries.
   const PEER_STATUS_POLL_MS = 10_000;
+
+  // Refresh the choices after discovery or reconnect, without refetching
+  // them on every worker progress event.
+  const catalogIDs = $derived(JSON.stringify($models.map(({ id, name }) => [id, name])));
+  $effect(() => {
+    void catalogIDs;
+    void loadAliases();
+  });
 
   onMount(() => {
     void fetchPlaygroundModels();
@@ -739,6 +749,10 @@
 
     <TabsContent value="peers" class="mt-2">
       {@render peerSection()}
+    </TabsContent>
+
+    <TabsContent value="aliases" class="mt-2">
+      <ModelAliases />
     </TabsContent>
 
     <TabsContent value="selectors" class="mt-2">

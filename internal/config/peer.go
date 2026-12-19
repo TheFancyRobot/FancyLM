@@ -113,6 +113,9 @@ func ValidatePeerNamespace(c Config) error {
 				}
 			}
 		}
+		if _, ok := c.ModelAliases[fqn]; ok {
+			return fmt.Errorf("model alias %q conflicts with fully qualified peer model name", fqn)
+		}
 		if _, ok := c.aliases[fqn]; ok {
 			return fmt.Errorf("model alias %q conflicts with fully qualified peer model name", fqn)
 		}

@@ -15,7 +15,7 @@ const UpstreamDetectedEventID = 0x0C
 const PeerCatalogChangedEventID = 0x0D
 const ModelSettingsChangedEventID = 0x0E
 
-type ModelSettingsChangedEvent struct{}
+type ModelSettingsChangedEvent struct{ Aliases bool }
 
 func (ModelSettingsChangedEvent) Type() uint32 { return ModelSettingsChangedEventID }
 

@@ -79,6 +79,7 @@ func validateSelectors(config Config) error {
 		resolvedTargets := make([]string, 0, len(selector.Targets))
 		localTargets := make([]string, 0, len(selector.Targets))
 		for i, target := range selector.Targets {
+			target = config.AliasTarget(target)
 			if _, found := config.Selectors[target]; found {
 				return fmt.Errorf("selectors.%s.targets[%d] references selector %q; selector chaining is not supported", selectorID, i, target)
 			}

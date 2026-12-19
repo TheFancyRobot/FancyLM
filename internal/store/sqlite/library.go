@@ -12,6 +12,30 @@ import (
 	"github.com/TheFancyRobot/FancyLM/internal/store"
 )
 
+func (s *Store) ModelAliasEdits(ctx context.Context) (map[string]string, error) {
+	return s.modelStrings(ctx, "SELECT name,target FROM model_aliases")
+}
+
+// An empty target hides a YAML alias. A rename may change two rows.
+func (s *Store) SaveModelAliasEdits(ctx context.Context, changes map[string]*string) error {
+	tx, err := s.idleDB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for name, target := range changes {
+		if target == nil {
+			_, err = tx.ExecContext(ctx, "DELETE FROM model_aliases WHERE name=?", name)
+		} else {
+			_, err = tx.ExecContext(ctx, "INSERT OR REPLACE INTO model_aliases(name,target) VALUES(?,?)", name, target)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
 func (s *Store) ModelLabels(ctx context.Context) (map[string]string, error) {
 	return s.modelStrings(ctx, "SELECT model_id,label FROM model_labels")
 }

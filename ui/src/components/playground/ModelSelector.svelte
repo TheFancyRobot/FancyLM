@@ -15,9 +15,11 @@
     disabled?: boolean;
     /** What the tab needs from a model; matches are listed first. */
     match?: ModelMatcher;
+    choices?: ModelOption[];
+    label?: string;
   }
 
-  let { value = $bindable(), placeholder = "Select a model...", disabled = false, match }: Props = $props();
+  let { value = $bindable(), placeholder = "Select a model...", disabled = false, match, choices, label = "Model" }: Props = $props();
 
   let open = $state(false);
   // What has been typed into the search box. Cleared whenever the list opens,
@@ -25,7 +27,7 @@
   let query = $state("");
   let inputRef = $state<HTMLInputElement | null>(null);
 
-  let options = $derived(buildModelOptions({
+  let options = $derived(choices ?? buildModelOptions({
     models: $playgroundModels.filter((model) => model.playgroundType === "model" || model.playgroundType === "peer"),
     profiles: $profileModels,
     selectors: $selectorModels,
@@ -123,7 +125,7 @@
         bind:ref={inputRef}
         placeholder={hint}
         {disabled}
-        aria-label="Model"
+        aria-label={label}
         autocomplete="off"
         spellcheck={false}
         onfocus={openList}

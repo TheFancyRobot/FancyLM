@@ -232,9 +232,10 @@ type Config struct {
 
 	SuppressThinkingTags bool `yaml:"suppressThinkingTags"`
 
-	Models    map[string]ModelConfig    `yaml:"models"` /* key is model ID */
-	Profiles  map[string]ProfileConfig  `yaml:"profiles"`
-	Selectors map[string]SelectorConfig `yaml:"selectors"`
+	Models       map[string]ModelConfig    `yaml:"models"` /* key is model ID */
+	ModelAliases map[string]string         `yaml:"aliases"`
+	Profiles     map[string]ProfileConfig  `yaml:"profiles"`
+	Selectors    map[string]SelectorConfig `yaml:"selectors"`
 
 	// GlobalConcurrencyLimit caps the number of inference requests served at
 	// once across all models. 0 (default) means no limit. See issue #1086.
@@ -257,7 +258,7 @@ type Config struct {
 	// for key/value replacements in model's cmd, cmdStop, proxy, checkEndPoint
 	Macros MacroList `yaml:"macros"`
 
-	// map aliases to actual model IDs
+	// Local aliases declared by models and filters.setParamsByID.
 	aliases map[string]string
 
 	// peerModels indexes literal and discovered peer models. It is shared by
@@ -345,7 +346,17 @@ type RouterSettings struct {
 	Capacity *CapacityConfig        `yaml:"capacity"`
 }
 
+// AliasTarget applies the top-level rewrite only. A per-model alias must
+// survive until filters.setParamsByID has seen the requested variant.
+func (c *Config) AliasTarget(name string) string {
+	if target, ok := c.ModelAliases[name]; ok {
+		return target
+	}
+	return name
+}
+
 func (c *Config) RealModelName(search string) (string, bool) {
+	search = c.AliasTarget(search)
 	if _, found := c.Models[search]; found {
 		return search, true
 	} else if name, found := c.aliases[search]; found {
@@ -368,6 +379,10 @@ func (c *Config) FindConfig(modelName string) (ModelConfig, string, bool) {
 func (c *Config) ResolveBaseModel(search string) (string, bool) {
 	if realName, found := c.RealModelName(search); found {
 		return realName, true
+	}
+	search = c.AliasTarget(search)
+	if _, selector := c.Selectors[search]; selector {
+		return "", false
 	}
 	if _, _, found := c.ResolvePeerModel(search); found {
 		return search, true

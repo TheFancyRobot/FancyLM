@@ -19,6 +19,7 @@ import type {
 } from "../lib/types";
 import { appendActivityFilters, type ActivityFilters } from "../lib/activityFilters";
 import { apiUrl } from "../lib/apiPath";
+import { loadAliases } from "./aliases";
 import { connectionState } from "./theme";
 
 // Stores
@@ -150,6 +151,9 @@ export function enableAPIEvents(enabled: boolean): void {
 export function handleAPIEventMessage(data: string): void {
   const message = JSON.parse(data) as APIEventEnvelope;
   switch (message.type) {
+    case "aliasesChanged":
+      void loadAliases();
+      break;
     case "modelStatus": {
       const receivedAt = Date.now();
       const newModels = (JSON.parse(message.data) as Model[]).map((m) =>

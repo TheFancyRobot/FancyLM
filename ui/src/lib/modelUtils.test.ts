@@ -239,6 +239,15 @@ describe("buildModelOptions", () => {
     ]);
   });
 
+  it("includes aliases for peers and selectors in the playground", () => {
+    const options = buildModelOptions({
+      models: [makeModel({ id: "office/qwen", peerID: "office", aliases: ["vision"] })],
+      selectors: [makeModel({ id: "warm", aliases: ["chat"] })],
+    });
+    expect(options.find((o) => o.value === "vision")?.aliasOf).toBe("office/qwen");
+    expect(options.find((o) => o.value === "chat")?.aliasOf).toBe("warm");
+  });
+
   it("marks aliases with the model they point at", () => {
     const options = buildModelOptions({ models });
     expect(options.find((o) => o.value === "gpt-4o")?.aliasOf).toBe("vision-model");

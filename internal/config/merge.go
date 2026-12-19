@@ -19,6 +19,7 @@ import (
 var identityMapPaths = map[string]bool{
 	"models":                                 true,
 	"groups":                                 true,
+	"aliases":                                true,
 	"profiles":                               true,
 	"selectors":                              true,
 	"peers":                                  true,

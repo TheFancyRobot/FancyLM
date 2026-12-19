@@ -33,6 +33,8 @@ import (
 // dispatch. It supersedes router.Server: it builds the local and peer routers
 // directly and dispatches between them itself.
 type Server struct {
+	aliasMu        sync.Mutex
+	aliases        atomic.Pointer[aliasRoutes]
 	scanMu         sync.Mutex
 	engineJob      setupJob
 	catalogUse     sync.RWMutex
@@ -279,8 +281,15 @@ func New(cfg config.Config, logs *logmon.Group, perfCtl *perf.Controller, st sto
 // Prepare validates and builds a replacement without starting model workers.
 // Call Start after the previous server has released its ports and GPUs.
 func Prepare(cfg config.Config, logs *logmon.Group, st store.Store, build BuildInfo, hardware *hw.HardwareSnapshot, refs *docagent.Docs, code *sourcecode.Provider, pause *PauseState) (*Server, error) {
+	if st == nil {
+		return nil, fmt.Errorf("store is required")
+	}
+
+	edits, err := st.ModelAliasEdits(context.Background())
+	if err != nil {
+		return nil, fmt.Errorf("loading model aliases: %w", err)
+	}
 	var local router.LocalRouter
-	var err error
 
 	switch cfg.Routing.Router.Use {
 	case "capacity", "gpu":
@@ -303,10 +312,6 @@ func Prepare(cfg config.Config, logs *logmon.Group, st store.Store, build BuildI
 	peer, err := router.NewPeer(cfg, logs.ProxyLogs)
 	if err != nil {
 		return nil, fmt.Errorf("creating peer router: %w", err)
-	}
-
-	if st == nil {
-		return nil, fmt.Errorf("store is required")
 	}
 
 	if pause == nil {
@@ -393,6 +398,7 @@ func Prepare(cfg config.Config, logs *logmon.Group, st store.Store, build BuildI
 	s.tools = tools
 
 	s.routes()
+	s.restoreAliases(edits)
 	return s, nil
 }
 
@@ -472,7 +478,7 @@ func stripAudioAPIPrefix(r *http.Request) {
 // routes builds the mux, registers every route, and wraps the mux with the
 // global CORS middleware.
 func (s *Server) routes() {
-
+	s.publishAliases(s.cfg)
 	authMW := CreateAuthMiddleware(s.cfg)
 	modelMWs := []chain.Middleware{authMW, createContentTypeMiddleware(s.cfg.MaxRequestBodyBytes())}
 	// globalConcurrencyLimit guards the top of the inference chain; a limit of
@@ -481,14 +487,18 @@ func (s *Server) routes() {
 	if s.cfg.GlobalConcurrencyLimit > 0 {
 		modelMWs = append(modelMWs, CreateConcurrencyLimitMiddleware(s.cfg.GlobalConcurrencyLimit))
 	}
+	// The selector middleware resolves the current aliases once. The rest
+	// of the chain must never reapply a deleted or reassigned YAML alias.
+	base := s.cfg
+	base.ModelAliases = nil
 	modelMWs = append(modelMWs,
 		CreateProfileMiddleware(s),
 		CreateSelectorMiddleware(s),
-		CreateRequestContextMiddleware(s.cfg),
-		CreateInflightMiddleware(s.inflight, s.cfg),
-		CreateFilterMiddleware(s.cfg, s.store),
-		CreateFormFilterMiddleware(s.cfg),
-		CreateMetricsMiddleware(s.metrics, s.cfg),
+		CreateRequestContextMiddleware(base),
+		CreateInflightMiddleware(s.inflight, base),
+		CreateFilterMiddleware(base, s.store),
+		CreateFormFilterMiddleware(base),
+		CreateMetricsMiddleware(s.metrics, base),
 	)
 	modelChain := chain.New(modelMWs...)
 	// Custom endpoints only need auth.
@@ -557,15 +567,10 @@ func (s *Server) routes() {
 	mux.Handle("GET /unload", apiChain.ThenFunc(s.handleUnload))
 	mux.Handle("GET /running", apiChain.ThenFunc(s.handleRunning))
 
-	// Upstream passthrough. Meter only the model-dispatched endpoints that can
-	// produce token usage/timings.
-	upstreamChain := apiChain.Append(
-		CreateProfileMiddleware(s),
-		CreateUpstreamInflightMiddleware(s.inflight, s.cfg),
-		CreateMetricsMiddleware(s.metrics, s.cfg),
-	)
 	mux.HandleFunc("GET /upstream", handleUpstreamRedirect)
-	mux.Handle("/upstream/{upstreamPath...}", upstreamChain.ThenFunc(s.handleUpstream))
+	mux.Handle("/upstream/{upstreamPath...}", apiChain.ThenFunc(func(w http.ResponseWriter, r *http.Request) {
+		s.aliases.Load().upstream.ServeHTTP(w, r)
+	}))
 
 	// ComfyUI compatibility passthrough. This uses the fixed comfyui_auto model,
 	// whose compatibility settings are applied while loading config. A GET to
@@ -589,6 +594,8 @@ func (s *Server) routes() {
 	mux.Handle("POST /api/engines", apiChain.ThenFunc(s.handleEngines))
 	mux.Handle("GET /api/polystrata", apiChain.ThenFunc(s.handlePolyStrata))
 	mux.Handle("POST /api/polystrata", apiChain.ThenFunc(s.handlePolyStrata))
+	mux.Handle("GET /api/aliases", apiChain.ThenFunc(s.handleAliases))
+	mux.Handle("PUT /api/aliases", apiChain.ThenFunc(s.usingCatalog(s.handleEditAlias)))
 	mux.Handle("GET /api/model-library", apiChain.ThenFunc(s.handleLibrary))
 	mux.Handle("PUT /api/model-library", apiChain.ThenFunc(s.handleSaveLibrary))
 	mux.Handle("GET /api/settings/idle-timeout", apiChain.ThenFunc(s.handleGlobalIdleTimeout))
